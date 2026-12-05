@@ -1,0 +1,43 @@
+# 開発環境：PHP 8.3（Laravel）+ nginx + MySQL 8.0 + Node（Vite / Vue）
+# バージョンを変えるときは、このファイルと docker/php/Dockerfile だけを直す
+services:
+  app:                      # PHP（php-fpm）。artisan や composer もここで動かす
+    build: ./docker/php
+    volumes:
+      - ./src:/var/www/html
+    depends_on:
+      - db
+
+  web:                      # nginx。ブラウザで http://localhost:8080
+    image: nginx:1.27
+    ports:
+      - "8080:80"
+    volumes:
+      - ./src:/var/www/html
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+
+  node:                     # Vite の開発サーバ。Vue を直すとすぐ画面に反映される（5173 番）
+    image: node:22
+    working_dir: /var/www/html
+    command: sh -c "npm install && npm run dev"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./src:/var/www/html
+
+  db:                       # MySQL。データは db-data に残る
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: laravel
+      MYSQL_USER: laravel
+      MYSQL_PASSWORD: secret      # 開発用の値。本番の値はリポジトリに入れない
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3307:3306"         # 手元の MySQL とぶつからないよう 3307
+    volumes:
+      - db-data:/var/lib/mysql
+
+volumes:
+  db-data:

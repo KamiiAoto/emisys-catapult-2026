@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  php:
+    name: PHP（Pint・テスト）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'          # docker/php/Dockerfile とそろえる
+          tools: composer:v2
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: 準備
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+      - name: コードの書き方チェック（Pint）
+        run: ./vendor/bin/pint --test
+      - name: テスト（DB はメモリ上の SQLite。phpunit.xml で設定）
+        run: php artisan test
+
+  frontend:
+    name: フロント（ビルド）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'          # compose.yaml の node とそろえる
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+      - run: npm ci
+      - run: npm run build

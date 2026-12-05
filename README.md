@@ -1,0 +1,66 @@
+# emisys-catapult-2026
+
+NEXT ENGINEER CATAPULT 2026 のチーム開発（メンター企業：株式会社エミシス、4人チーム）。
+
+## 技術スタック
+| | 使うもの |
+|---|---|
+| バックエンド | PHP 8.3 / Laravel 13 |
+| フロントエンド | Vue 3（Vite でビルド、Tailwind CSS） |
+| DB | MySQL 8.0 |
+| 開発環境 | Docker（Compose） |
+| CI | GitHub Actions（Pint・テスト・フロントのビルド） |
+| 進め方 | AI エージェントに伴走してもらう（ルールは [AGENTS.md](AGENTS.md)） |
+
+> 開発の進み方によって変わることがある。変えたらこの表を直す。
+
+## フォルダ構成
+```
+.
+├── compose.yaml        # 開発環境（app / web / node / db）
+├── docker/             # PHP の Dockerfile と nginx の設定
+├── src/                # Laravel アプリ本体（Vue は src/resources/js/）
+├── docs/wireframes/    # 画面の紙芝居（画像）
+├── AGENTS.md           # AI エージェント向けのルール（CLAUDE.md はここを読み込む）
+└── .github/            # CI・PR / Issue のテンプレート
+```
+
+## はじめての準備（clone したあと 1 回だけ）
+必要なもの：Git、Docker Desktop（Windows は WSL2 も。コードは WSL の中に clone すると速い）
+
+```bash
+git clone https://github.com/KamiiAoto/emisys-catapult-2026.git
+cd emisys-catapult-2026
+cp src/.env.example src/.env
+docker compose up -d --build
+docker compose exec app composer install
+docker compose exec app php artisan key:generate
+docker compose exec app php artisan migrate
+```
+
+→ http://localhost:8080 を開いて「Laravel + Vue が動いています。」が出れば OK。
+（Vue の変更は保存するとすぐ反映される。`node` コンテナが初回に `npm install` するので、最初は 1 分ほどかかる）
+
+## よく使うコマンド
+| やりたいこと | コマンド |
+|---|---|
+| 起動 / 停止 | `docker compose up -d` / `docker compose down` |
+| artisan | `docker compose exec app php artisan <コマンド>` |
+| composer | `docker compose exec app composer <コマンド>` |
+| npm | `docker compose exec node npm <コマンド>` |
+| テスト | `docker compose exec app php artisan test` |
+| コードの整形 | `docker compose exec app ./vendor/bin/pint` |
+| ログを見る | `docker compose logs -f web app node` |
+| DB を空にしてやり直す | `docker compose down -v`（**データが消える**） |
+
+## 開発の流れ
+1. やることを Issue にする（テンプレートあり）。
+2. `main` からブランチを切る：`feature/<内容>`、`fix/<内容>`（例：`feature/login`）。
+3. 小さめにコミットして push し、PR を出す。PR テンプレートの **「確かめ方」** を必ず書く。
+4. CI が緑 + 1 人以上のレビューで `main` にマージ。`main` に直接 push しない。
+
+## つまずきやすいところ
+- **8080 / 5173 / 3307 が使用中**：`compose.yaml` の `ports` の左側の番号を変える。
+- **`storage` に書けないエラー**（Linux・WSL で出やすい）：`docker compose exec app chown -R www-data:www-data storage bootstrap/cache`
+- **画面が真っ白**：`docker compose logs node` で Vite が起動しているか見る。
+- **`.env` を変えたのに反映されない**：`docker compose exec app php artisan config:clear`
