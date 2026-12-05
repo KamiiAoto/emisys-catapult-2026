@@ -9,7 +9,7 @@ NEXT ENGINEER CATAPULT 2026 のチーム開発（メンター企業：株式会�
 | フロントエンド | Vue 3（Vite でビルド、Tailwind CSS） |
 | DB | MySQL 8.0 |
 | 開発環境 | Docker（Compose） |
-| CI | GitHub Actions（Pint・テスト・フロントのビルド） |
+| CI | GitHub Actions（Pint・PHPStan・テスト、ESLint・フロントのビルド） |
 | 進め方 | AI エージェントに伴走してもらう（ルールは [AGENTS.md](AGENTS.md)） |
 
 > 開発の進み方によって変わることがある。変えたらこの表を直す。
@@ -50,6 +50,8 @@ docker compose exec app php artisan migrate
 | npm | `docker compose exec node npm <コマンド>` |
 | テスト | `docker compose exec app php artisan test` |
 | コードの整形 | `docker compose exec app ./vendor/bin/pint` |
+| PHP の静的解析 | `docker compose exec app ./vendor/bin/phpstan analyse` |
+| JS / Vue の Lint | `docker compose exec node npm run lint`（自動修正は `npm run lint:fix`） |
 | ログを見る | `docker compose logs -f web app node` |
 | DB を空にしてやり直す | `docker compose down -v`（**データが消える**） |
 
