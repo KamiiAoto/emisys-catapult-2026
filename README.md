@@ -53,11 +53,24 @@ docker compose exec app php artisan migrate
 | ログを見る | `docker compose logs -f web app node` |
 | DB を空にしてやり直す | `docker compose down -v`（**データが消える**） |
 
-## 開発の流れ
+## 開発の流れ（ブランチ）
+```
+main     ──────────────●────────────────●──────→  節目ごとに develop を取り込む（動くことが確認できた版）
+                       ↑ PR             ↑ PR
+develop  ──●───●───●───●───●───●───●───●──────→  ふだんの開発の合流先（既定のブランチ）
+           ↑PR ↑PR ↑PR     ↑PR
+feature/…  ○───○   ○───○   ○───○                    1つの Issue ごとに develop から切る
+```
 1. やることを Issue にする（テンプレートあり）。
-2. `main` からブランチを切る：`feature/<内容>`、`fix/<内容>`（例：`feature/login`）。
-3. 小さめにコミットして push し、PR を出す。PR テンプレートの **「確かめ方」** を必ず書く。
-4. CI が緑 + 1 人以上のレビューで `main` にマージ。`main` に直接 push しない。
+2. **`develop` から**ブランチを切る：`feature/<内容>`（機能）、`fix/<内容>`（バグ直し）、`docs/<内容>`（文書）、`chore/<内容>`（設定など）。例：`feature/login`
+   ```bash
+   git switch develop && git pull
+   git switch -c feature/login
+   ```
+3. 小さめにコミットして push し、**`develop` 宛て**に PR を出す（既定のブランチが `develop` なので、そのまま作れば宛先は `develop`）。PR テンプレートの **「確かめ方」** を必ず書き、説明に `Closes #番号` を入れる。
+4. CI が緑 ＋ 1 人以上の承認で `develop` にマージ。
+5. マイルストーンの節目（メンターミーティングの前など）に、`develop` → `main` の PR を出して取り込む。`main` は「いつでもデモできる版」。
+6. `main` と `develop` には直接 push しない（どちらも保護している）。
 
 ## つまずきやすいところ
 - **8080 / 5173 / 3307 が使用中**：`compose.yaml` の `ports` の左側の番号を変える。
