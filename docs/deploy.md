@@ -1,6 +1,6 @@
 # 公開（デプロイ）の手順：Laravel Cloud
 
-[Laravel Cloud](https://cloud.laravel.com)（Laravel 公式のホスティング）で公開する。**`main` に取り込むと自動でデプロイ**される（Push to deploy）。
+[Laravel Cloud](https://cloud.laravel.com)（Laravel 公式のホスティング）で公開する。公開先：https://emisys-catapult-2026-develop-fixxpt.laravel.cloud （環境の名前は develop だが、`main` を公開している本番）。**`main` に取り込むと自動でデプロイ**される（Push to deploy）。
 
 ```
 feature/… ──PR──▶ develop ──PR（節目ごと）──▶ main ──自動──▶ Laravel Cloud（本番）
@@ -27,15 +27,26 @@ feature/… ──PR──▶ develop ──PR（節目ごと）──▶ main �
 | デプロイのコマンド | `php artisan migrate --force` | DB のテーブルを最新にする |
 
 ### 環境変数（Laravel Cloud の画面だけに入れる。リポジトリには入れない）
+環境の **Settings → Environment variables** に2つの欄がある。
+
+**Injected variables（Laravel Cloud が自動で入れる。編集できない）**
+| 名前 | 中身 |
+|---|---|
+| `APP_URL` | 公開した URL（`https://….laravel.cloud`）。`"…"` で囲まれて表示されるが、Laravel が読むときに外れる |
+| `DB_HOST`・`DB_PASSWORD` など | データベースをアプリにつなぐと入る |
+| そのほか | `APP_NAME`・ログの設定など。画面の Reveal secrets で確かめられる |
+
+**Custom environment variables（自分で入れる。`KEY=value` を1行ずつ）**
 | 名前 | 値 |
 |---|---|
-| `APP_ENV` | `production` |
-| `APP_DEBUG` | `false` |
-| `APP_URL` | 公開した URL（`https://….laravel.cloud`） |
-| DB の接続情報 | データベースをアプリにつなぐと Laravel Cloud が自動で入れる |
+| `APP_ENV` | `production`（Injected にあれば不要） |
+| `APP_DEBUG` | `false`（Injected にあれば不要） |
+| `APP_KEY` | `base64:…`（下を参照） |
+| `SESSION_DRIVER`・`QUEUE_CONNECTION` | `database`（データベースをつなぐときの画面で勧められ、チェックを入れたままにすると入る） |
 | AI の API キー | 使う AI が決まったら追記（`docs/ai.md` と同じ名前） |
 
-- `APP_KEY` は**自分で作って入れる**（Laravel の PHP アプリは自動では作られない）。手元で `docker compose exec app php artisan key:generate --show` を実行し、出てきた `base64:…` を貼る。開発用の `.env` の値は使い回さない。
+- `APP_KEY` は、Custom の欄にすでに入っていればそのままでよい。なければ手元で `docker compose exec app php artisan key:generate --show` を実行し、出てきた `base64:…` を貼る。開発用の `.env` の値は使い回さない。
+- Custom に Injected と同じ名前を書くと上書きになる（画面に「You are overwriting … injected variable」と出る）。わざと変えるとき以外は書かない。
 - 値を変えたら、もう一度デプロイしないと反映されない。
 
 ## 費用
