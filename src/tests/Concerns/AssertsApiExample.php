@@ -16,7 +16,7 @@ use Symfony\Component\HttpFoundation\Response;
  * - 例で null の値は「何の型でもよい」の意味になる
  * - 数値は整数と小数を区別しない
  *
- * 使い方は docs/architecture.md の「3. 例の JSON を「モック」と「テスト」で共有する」。
+ * 使い方は docs/architecture.md の「2. 例の JSON をモックとテストで共有する」。
  */
 trait AssertsApiExample
 {
@@ -26,7 +26,7 @@ trait AssertsApiExample
      */
     protected function assertMatchesApiExample(string $name, TestResponse|array $actual): void
     {
-        $path = resource_path("api-examples/{$name}.json");
+        $path = $this->apiExamplePath($name);
         $this->assertFileExists($path, "例の JSON がない：resources/api-examples/{$name}.json");
 
         $example = json_decode((string) file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
@@ -40,6 +40,11 @@ trait AssertsApiExample
             $errors,
             "レスポンスの形が例（resources/api-examples/{$name}.json）と違う：\n".implode("\n", $errors)
         );
+    }
+
+    protected function apiExamplePath(string $name): string
+    {
+        return resource_path("api-examples/{$name}.json");
     }
 
     /**
