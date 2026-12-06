@@ -21,7 +21,7 @@ feature/… ──PR──▶ develop ──PR（節目ごと）──▶ main �
 | **ルートディレクトリ** | **`src`** | Laravel 本体が `src/` にあるため。ここを間違えるとビルドが失敗する |
 | ブランチ | `main` | Push to deploy をオン |
 | 地域 | Tokyo（アプリとデータベースの両方） | |
-| PHP | 8.3 | `docker/php/Dockerfile` と CI（`.github/workflows/ci.yml`）にそろえる。変えるときは3か所とも |
+| PHP | 8.5 | `docker/php/Dockerfile` と CI（`.github/workflows/ci.yml`）にそろえる。変えるときは3か所とも |
 | データベース | Laravel MySQL 8.4 | 開発環境（`compose.yaml` の `mysql:8.4`）とそろえる |
 | ビルドのコマンド | `composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader`<br>`npm ci --audit false`<br>`npm run build` | Vue の画面はここで作られ、Laravel から配信される |
 | デプロイのコマンド | `php artisan migrate --force` | DB のテーブルを最新にする |

@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.3'          # docker/php/Dockerfile とそろえる
+          php-version: '8.5'          # docker/php/Dockerfile とそろえる
           tools: composer:v2
       - run: composer install --no-interaction --prefer-dist --no-progress
       - name: 準備

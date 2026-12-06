@@ -5,7 +5,7 @@ NEXT ENGINEER CATAPULT 2026 のチーム開発（メンター企業：株式会�
 ## 技術スタック
 | | 使うもの |
 |---|---|
-| バックエンド | PHP 8.3 / Laravel 13 |
+| バックエンド | PHP 8.5 / Laravel 13 |
 | フロントエンド | Vue 3（Vite でビルド、Tailwind CSS） |
 | DB | MySQL 8.4 |
 | 開発環境 | Docker（Compose） |
