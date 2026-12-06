@@ -20,7 +20,7 @@
 - 終える前に次を通す（CI でも同じものが走る）：
   - `docker compose exec app php artisan test`（テスト）
   - `docker compose exec app ./vendor/bin/pint --test`（PHP の書き方）
-  - `docker compose exec app ./vendor/bin/phpstan analyse`（PHP の静的解析。型の食い違いなど）
+  - `docker compose exec app ./vendor/bin/phpstan analyse --memory-limit=1G`（PHP の静的解析。型の食い違いなど）
   - `docker compose exec node npm run lint`（JavaScript / Vue の Lint。`npm run lint:fix` で自動修正）
 - PR の説明は `.github/pull_request_template.md` に沿って書き、**「確かめ方」** に実際に確かめた手順を書く。
 

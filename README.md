@@ -50,7 +50,7 @@ docker compose exec app php artisan migrate
 | npm | `docker compose exec node npm <コマンド>` |
 | テスト | `docker compose exec app php artisan test` |
 | コードの整形 | `docker compose exec app ./vendor/bin/pint` |
-| PHP の静的解析 | `docker compose exec app ./vendor/bin/phpstan analyse` |
+| PHP の静的解析 | `docker compose exec app ./vendor/bin/phpstan analyse --memory-limit=1G` |
 | JS / Vue の Lint | `docker compose exec node npm run lint`（自動修正は `npm run lint:fix`） |
 | ログを見る | `docker compose logs -f web app node` |
 | DB を空にしてやり直す | `docker compose down -v`（**データが消える**） |
