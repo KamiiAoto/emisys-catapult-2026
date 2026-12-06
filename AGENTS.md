@@ -10,7 +10,7 @@
 - バージョンを変えるときは `compose.yaml`・`docker/php/Dockerfile`・`.github/workflows/ci.yml` の 3 か所をそろえる。
 
 ## 書き方
-- PHP は Laravel の流儀に従う（ルーティング → コントローラ → モデル。DB の変更は必ずマイグレーションで）。
+- PHP は Laravel の流儀に従う（ルーティング → コントローラ → モデル。DB の変更は必ずマイグレーションで）。層と境界のルールは `docs/architecture.md`（API はモデルを直接返さず `JsonResource` を通す、など）。
 - 整形は Pint（`docker compose exec app ./vendor/bin/pint`）。CI で `pint --test` を通す。
 - Vue は `<script setup>` の Composition API で書く。
 - 秘密情報（API キー、パスワード）をコードやコミットに入れない。`.env` に書き、`.env.example` には項目名だけを足す。
@@ -24,3 +24,20 @@
 - `main` への直接 push、force push。
 - 頼まれていない大きなリファクタリングや、ライブラリの追加（足すときは PR で理由を書く）。
 - `docker compose down -v` など DB の中身を消す操作を、確認なしに行う。
+
+## Issue・PR・コミットの書き方
+誰がどの AI で作っても同じ形になるように、次にそろえる。Claude Code なら `/issue`・`/pr` でこの手順どおりに作れる（`.claude/skills/`）。
+
+| | 形 | 例 |
+|---|---|---|
+| Issue のタイトル | `[タスクID] 〜する`（ID がなければ省く）。バグは `[バグ] 起きたこと` | `[C1] DB 設計を確定する` |
+| Issue の本文 | `.github/ISSUE_TEMPLATE/` のテンプレートの見出しをそのまま使う（タスク：目的・作業内容・完了条件・依存・参考） | |
+| ラベル | タスク → `enhancement`、バグ → `bug`、文書だけ → `documentation` | |
+| ブランチ | `feature/`・`fix/`・`docs/`・`chore/` ＋ `タスクID-英小文字の短い説明` | `feature/C1-db-design` |
+| コミット | 日本語で1行目に「何をしたか」（〜する、50字くらいまで）。必要なら1行空けて理由 | `仮置き一覧の API を追加する` |
+| PR のタイトル | Issue と同じ `[タスクID] 〜する` | `[B3] 仮置き API を追加する` |
+| PR の本文 | `.github/pull_request_template.md` の見出しをそのまま使い、**`Closes #番号`** を必ず書く | |
+
+- 文章は日本語で、短く具体的に書く。テンプレートの見出しは消さない・名前を変えない（書くことがなければ「なし」）。
+- `gh` で作るときは、テンプレートの見出しを本文に含める（`gh issue create --template タスク` でも可）。
+- Issue は GitHub Projects（https://github.com/users/KamiiAoto/projects/1）に入れ、「区切り」「担当領域」を設定する。権限がなくて設定できなければ、そのことを PR や Issue に書けばリーダーが設定する。
