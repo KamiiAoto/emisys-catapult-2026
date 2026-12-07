@@ -97,14 +97,18 @@ public const SLOT_MINUTES = 30;
 ### 警告（`warnings`）
 拾えなかったもの・おかしなものは、止めずに `warnings` に入れて返す。
 
-| `type` | いつ | 例 |
-|---|---|---|
-| `invalid_format` | `KARI(` を含むのに書式に合わない | `// KARI(Q-1): …`（数字が 3 桁でない）、`$x = 30; // KARI(Q-001)` |
-| `no_snippet` | 目印のあとにコードの行がない（ファイルの最後） | |
-| `duplicate_code` | 同じ ID の目印が 2 か所以上ある | 両方とも `markers` に入れたうえで警告する |
+| `type` | いつ | 項目 | 例 |
+|---|---|---|---|
+| `invalid_format` | 読むファイルの中で、`KARI(` を含むのに書式に合わない行 | `file`・`line` | `// KARI(Q-1): …`（数字が 3 桁でない）、`$x = 30; // KARI(Q-001)` |
+| `no_snippet` | 目印のあとにコードの行がない（ファイルの最後）。`markers` には入れない | `code`・`file`・`line` | |
+| `duplicate_code` | 同じ ID の目印が 2 か所以上ある。どれも `markers` には入れたうえで、**2 つ目以降**について警告する | `code`・`file`・`line` | |
+
+- 警告の `line` は、**目印の行**（`KARI(` を含む行）の行番号。`markers` の `line`（抜粋の行）とは違うので注意。
+- `warnings` は `file` の順、同じファイルの中は `line` の順に並べる。
 
 ```json
 { "type": "invalid_format", "file": "app/Foo.php", "line": 8 }
+{ "type": "duplicate_code", "code": "Q-003", "file": "app/Bar.php", "line": 20 }
 ```
 
 ## 5. 入力と期待する出力の例
