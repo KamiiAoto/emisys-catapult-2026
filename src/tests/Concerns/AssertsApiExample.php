@@ -70,17 +70,20 @@ trait AssertsApiExample
                 return;
             }
             foreach ($actual as $i => $item) {
-                $best = null;
+                // 例の要素のどれか1つと同じ形なら通す。どれとも違えば、最初の候補との違いを報告する
+                $firstErrors = null;
                 foreach ($example as $candidate) {
                     $itemErrors = [];
                     $this->compareApiShape($candidate, $item, "{$path}[{$i}]", $itemErrors);
                     if ($itemErrors === []) {
-                        $best = [];
+                        $firstErrors = [];
                         break;
                     }
-                    $best ??= $itemErrors;
+                    $firstErrors ??= $itemErrors;
                 }
-                array_push($errors, ...$best);
+                foreach ($firstErrors ?? [] as $error) {
+                    $errors[] = $error;
+                }
             }
 
             return;

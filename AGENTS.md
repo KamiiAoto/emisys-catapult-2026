@@ -10,9 +10,10 @@
 - バージョンを変えるときは `compose.yaml`・`docker/php/Dockerfile`・`.github/workflows/ci.yml` の 3 か所をそろえる。
 
 ## 書き方
-- PHP は Laravel の流儀に従う（ルーティング → コントローラ → モデル。DB の変更は必ずマイグレーションで）。層と境界のルールは `docs/architecture.md`（API はモデルを直接返さず `JsonResource` を通す、など）。
+- PHP は Laravel の流儀に従う（ルーティング → コントローラ → モデル。DB の変更は必ずマイグレーションで）。
 - 整形は Pint（`docker compose exec app ./vendor/bin/pint`）。CI で `pint --test` を通す。
 - Vue は `<script setup>` の Composition API で書く。
+- 層と境界のルールは `docs/architecture.md` に従う（API はモデルを直接返さず `JsonResource` を通す、など）。
 - 秘密情報（API キー、パスワード）をコードやコミットに入れない。`.env` に書き、`.env.example` には項目名だけを足す。
 
 ## 変更したら
