@@ -1,0 +1,331 @@
+# コード構造グラフ仕様（G0）
+
+- 対象 Issue：[G0 #11](https://github.com/KamiiAoto/emisys-catapult-2026/issues/11)（関連：[G1 #29](https://github.com/KamiiAoto/emisys-catapult-2026/issues/29), [G2 #37](https://github.com/KamiiAoto/emisys-catapult-2026/issues/37), [G3 #38](https://github.com/KamiiAoto/emisys-catapult-2026/issues/38), [G5 #39](https://github.com/KamiiAoto/emisys-catapult-2026/issues/39)）
+- 照合基準：`develop` コミット `53eb9cc83a57a3f02e2576c1f8accf26cf192f2b`（C4 サンプル・PHP 8.5・MySQL 8.4・PHPStan L5・ESLint 反映済み）
+- 文書の位置づけ：**12月8日の班内レビューに向けた仕様案**。本書の「確定事項」「提案」「未決事項」を区別して記載する。物理 DB 設計（C1）および公開 API 仕様（C2）は各担当と協議して確定し、本書で無断確定しない。
+
+| 区分 | 現時点の扱い |
+|---|---|
+| **確定事項** | C4 サンプル（`src/samples/reservation-app/`、4版・各7ファイル）が `develop` にマージ済み（Issue #8 closed）。開発・CI 環境は PHP 8.5 / Laravel 13 / MySQL 8.4 / PHPStan L5 / ESLint。 |
+| **提案（本書で合意を求める内容）** | 12/22 最小版の対象範囲（C4 の `app/*.php`）、ノード型・辺型、グラフ契約・不変条件、DB 保存案、KARI 照合契約案（`direct` / `enclosing_fallback` 区別および `out_of_scope` / `unmatched` 分離）、部分グラフ表示の受け渡し案。 |
+| **未決事項（他担当・全体合意待ち）** | C1（#5）の確定 ER 図、C2（#6）の公開 API 仕様、C3（#7・PR #54 未マージ）の KARI 行・ハッシュ・重複 ID 規則、Q1（取込み方法）・Q3（仮置きタイミング）、解析対象言語の正式範囲、`CONSTANT` ノードを初期範囲に含めるか否か、使用する PHP 構文解析ライブラリの正式採用。 |
+
+---
+
+## 1. 目的と 12/22 最小版（MVP）の対象範囲
+
+### 1.1 目的
+お客様のプロジェクトのソースコードからファイル・クラス・関数・メソッドの構造と参照関係を抽出し、以下を他担当と並行して実装できる共通の土台とする。
+
+- 仮置き（KARI）がコードのどの実装要素に属しているかの特定（G2）
+- 仮置きに関連する呼び出し元・呼び出し先などの部分グラフ表示（G5）
+- 目印のない仮置き候補を調査するための根拠構造の提供（G3）
+
+> **重要な前提**：構造グラフはコードの静的構造を表すものであり、**仮置きの真偽や業務仕様の確定を単独で行うものではない**。
+
+### 1.2 12/22 までの最小版（提案）
+12月22日の MVP までの最小版として、**C4 サンプル（`src/samples/reservation-app/`）の PHP 静的構造解析**を提案する。
+
+- **初期解析対象（提案）**：C4 サンプルの `app/*.php`（4ファイル：`app/Reservation.php`, `app/ReservationRules.php`, `app/CancellationPolicy.php`, `app/PriceCalculator.php`）
+  - 正式な対象範囲（他言語を含めるか等）は班内合意で確定する。
+  - C4 サンプルには PHP 以外に SQL（`database/schema.sql`）、JS（`public/reserve.js`）、Blade（`resources/views/complete.blade.php`）が含まれるため、初期対象を `app/*.php` とする場合はこれらを**無言で無視せず「解析対象外」として明示記録する**。
+- **最小版の対象外**：実行時にしか決まらない動的呼び出し、任意言語の完全な意味解析、実行時の到達保証。
+- **構文解析と AI の役割分離**：
+  - G1 は構文解析（静的解析）により事実としての構造グラフを生成する（AI は使わない）。
+  - 解析ライブラリの採用（例：`composer.lock` に推移依存として含まれる `nikic/php-parser` の正式採用可否など）は、`AGENTS.md` の規則に従い理由を示した PR で協議する。
+
+### 1.3 ノード型と関係型（辺の型）
+
+| ノード型 | 12/22 最小版 | 意味 |
+|---|---|---|
+| `FILE` | **必須** | プロジェクトルートからの相対パスで特定されるソースファイル |
+| `CLASS` | **必須** | クラス定義 |
+| `FUNCTION` | **必須** | トップレベル（独立）の関数定義 |
+| `METHOD` | **必須** | クラスに所属するメソッド定義 |
+| クラス定数（`CONSTANT`）・式・制御構造・機能単位 | 拡張予約 | 最小版では未実装であることを明示する。クラス定数（例：`Q-001` の `SLOT_MINUTES`）の扱いは 3.1 節・4.2 節で明示的に分離する（提案：初期範囲に `CONSTANT` を含めず、包含する `CLASS` ノードへの粗粒度接続として区別して扱う）。 |
+
+| 関係型（辺の型） | 方向 | 12/22 最小版 | 意味・扱い |
+|---|---|---|---|
+| `CONTAINS` | 親 → 直接の子 | **必須** | 構文上の包含関係（例：`FILE → CLASS`、`CLASS → METHOD`、`FILE → FUNCTION`） |
+| `CALLS` | 呼出し元 → 呼出し先 | **必須** | 静的に解決できた関数・メソッド呼び出し（例：同一クラス内の `$this->...` や型付き引数経由の呼出し） |
+| `IMPORTS` | 参照側 → 解決先 | 拡張 | `use` / `import` 等の静的な取り込み関係 |
+| `REFERENCES` | 利用側 → 定義側 | 拡張 | 定数・プロパティ・型などの参照関係（`CALLS` と混同しない） |
+| データフロー・制御構造・要求対応 | 各定義に従う | 拡張 | データの流れや実行順序・業務要求との対応。`CALLS` と別型として管理する |
+
+---
+
+## 2. グラフ契約と不変条件
+
+### 2.1 グラフの基本性質（DAG 化しない）
+- 1 つの取込み版に対して生成する元グラフは、**型付き有向多重グラフ**とする。
+- **元グラフを無理に DAG（非巡回有向グラフ）化しない**。
+  - 再帰呼び出し（自己辺）や相互呼び出し（循環）は実コードの事実であり、削除しない。
+  - 同じ 2 ノード間に複数の呼び出し箇所がある場合は、呼び出し位置（`site`）ごとに別々の多重辺として保持する。
+- 画面表示や順序付けのために非巡回グラフ（DAG）が必要な場合は、元グラフを破壊せず、辺の型を指定した別ビュー（強連結成分の縮約など）として生成し、元のノード・辺への対応を保持する。
+- 異なる関係型（例：`CONTAINS` と `CALLS`）を無条件に混ぜて「依存がある」と解釈しない。探索時は許可する辺の型と方向を明示する。
+
+### 2.2 同一版の識別とソース位置
+- **同一版の識別（`snapshot`）**：
+  - `project_id`・`import_id`（A/B 担当が管理する取込み ID）
+  - `revision`（取得元の版識別子。Git ならコミット SHA、ZIP 等なら版ラベル）
+  - `manifest_sha256`（入力対象ファイル一覧と各ファイル内容ハッシュを正規化して計算した SHA-256）
+  - Git 以外の取込み方法（Q1 未決）でも、バイト列ベースで不変な取込み版を一意に特定できるようにする。
+- **相対パスと行範囲**：
+  - `path` は取込みルートからの相対パス（区切りは `/`）。絶対パス、`..` を含むパス、シンボリックリンクによるルート外参照は拒否する。
+  - `start_line`・`end_line` は **1 始まり・両端を含む整数**とし、`1 <= start_line <= end_line <= ファイル行数` を満たす。
+- **安全性**：解析対象ファイルの内容を解析器内で実行しない（読み取り専用スナップショットとして扱う）。
+
+### 2.3 事実と候補の分離・未解決参照
+- 辺および解析要素の確度 `status` は、構文解析で確定した **`confirmed`**（`origin: "parser"`）と、AI 等による未承認提案である **`candidate`** を厳密に分離する。
+  - `confirmed` は「宣言された静的解析規則の範囲で解決できた」という意味であり、「実行時に必ず呼ばれる」ことまでは意味しない。
+  - AI による候補（G3 等）は解析事実とは別の候補レコードとして保持し、人間の承認前に `confirmed` へ昇格させない。
+- 動的なメソッド名や外部ライブラリなど静的に解決できない呼び出しは、**架空ノードへ誤結合せず `unresolved_references` に記録する**。
+
+### 2.4 対象外・未解析・失敗および解析被覆の区別
+解析の成否と対象範囲を混同しないため、出力に必ず `coverage` を含める。
+
+| 区分 | 記録先 | 意味 |
+|---|---|---|
+| **対象外** | `excluded_paths` / `unsupported` | `vendor/` 等の除外ディレクトリ、または初期対象外言語（例：`.sql`, `.js`, `.blade.php`）。理由を添えて明示する。 |
+| **未解決参照** | `unresolved_references` | 対象ファイル内の構文は読めたが、呼び出し先等を静的に特定できなかった参照。 |
+| **失敗・打切り** | `diagnostics` | 構文エラー、読取不能、不正文字コード、ファイル数・サイズ・時間・件数の上限到達。 |
+
+- `coverage.status` は以下の 3 値で厳密に区別する。
+  - **`complete_for_declared_scope`**：宣言した解析対象範囲・対応構文について、失敗・打切り・未解析なしで抽出が完了した状態。**「実コードの実行時挙動や業務意味、未記録仮置きの完全な抽出」を意味しない**（解析被覆と実コード完全性の区別）。明示した対象外言語の記録とは両立しうるが、要求範囲内の解析失敗・打切り・未解決参照がある場合は `complete_for_declared_scope` にしない。
+  - **`partial`**：一部のファイル失敗、未解決参照、上限による打切り等があり、部分的結果のみ得られた状態。
+  - **`failed`**：入力不正・致命的障害等により有効なグラフを生成できなかった状態。空グラフを成功と誤認しない。
+
+### 2.5 主な不変条件（維持すべき検証基準）
+1. **ID の一意性と決定性**：ノード ID・辺 ID は 1 つの取込み（`graph_run`）内で一意とし、同一入力・同一抽出器版に対して決定的に生成する（例：`snapshot`・型・パス・修飾名・範囲・出現順等の正規化値から算出）。行移動や改名後の ID 連続性は自動保証せず、別版の同名ノードを自動同一視しない。
+2. **参照整合性**：辺の `source` と `target` は同一取込み内に実在するノード ID でなければならない。欠損端点・別版参照・重複 ID・不正な行範囲・未知の列挙値・文字列 `"false"` の真偽値扱い等の型不整合は拒否する。
+3. **上限と打切り**：ファイル数・総バイト数・ノード数・辺数・探索深さ・実行時間の上限を設定可能とし、上限到達時は無言省略せず `partial` / `failed` または `truncated: true` として記録する。
+
+---
+
+## 3. C4 サンプルに基づく入出力例（説明用の契約案）
+
+> **注意**：以下の JSON 出力例は、最新 `develop`（`53eb9cc8`）の C4 サンプル（`src/samples/reservation-app/`）のソースを手作業で照合して作成した**説明用の契約案**であり、実解析器（G1）による生成結果ではない。ID やハッシュは説明用の短縮表記。
+
+### 3.1 C4 の `Q-001` に関する 4 版の実ソース照合とノード粒度
+対象ファイル：`app/ReservationRules.php` および呼び出し先 `app/Reservation.php`（`Reservation::minutes` は 4 版すべて **23–26行**、`class Reservation` は **11–27行**）。
+
+- **`Q-001` の対象要素と初期ノード粒度の関係**：
+  - `Q-001` の対象コード（13行目：`public const SLOT_MINUTES = 30;`）は **クラス定数（`CONSTANT`）** である。
+  - 初期ノード型（`FILE / CLASS / FUNCTION / METHOD`）に `CONSTANT` を含めない場合、`SLOT_MINUTES` を直接表すノードは存在しない。
+  - そのため本仕様案では、**包含する `CLASS` ノード（`ReservationRules`）への粗粒度フォールバック接続（`match_level: "enclosing_fallback"`, `precision: "class"`）** として接続し、**直接対象ノードへの接続（`match_level: "direct"`：例としてメソッド本体内行→`METHOD`、あるいは拡張で `CONSTANT` ノードを導入した場合の `SLOT_MINUTES` 直接接続）と明確に区別する**。
+  - なお、班内合意で「直接対象ノードが存在しない要素は包含フォールバックせず未接続にする」方針を採る場合は、`status: "unmatched"`（`reason: "target_granularity_not_in_mvp"`）として扱う（6 章で確認）。
+
+| C4 の版 | `app/ReservationRules.php` の実ソース確認（`53eb9cc8`） | G1・G2 で期待する扱い（案） |
+|---|---|---|
+| **`marked`** | ファイル 1–56行、`class ReservationRules` 10–56行。<br>**12行目**：目印コメント `// KARI(Q-001): ...`<br>**13行目**：対象コード行 `public const SLOT_MINUTES = 30;`（クラス定数）<br>`errors()` 31–55行（35行目で `$reservation->minutes()` 呼出し） | `FILE`・`CLASS`・`METHOD` と `CONTAINS` / `CALLS` を生成。B 担当から受けた対象コード行（13行目）とハッシュが同一版で一致すれば、包含する `ReservationRules` に **`match_level: "enclosing_fallback"`, `precision: "class"`** で接続する（`CONSTANT` を直接表す接続と混同しない）。拡張で `CONSTANT` ノードを採る場合は `SLOT_MINUTES` へ `match_level: "direct"`, `precision: "constant"` で接続する。 |
+| **`unmarked`** | ファイル 1–52行、`class ReservationRules` 10–52行。<br>目印4行を削除（コード変更なし）。**12行目**：`public const SLOT_MINUTES = 30;`<br>`errors()` 27–51行（31行目で呼出し） | 構造・辺型は維持し、行範囲を新版へ更新。新版に新規 KARI リンクは作らないが、旧版（`marked`）のリンク履歴は保持する。「目印だけ消えてコード同一」の警告判定は B 担当（K2/K3）の責務。 |
+| **`fixed`** | ファイル 1–52行、`class ReservationRules` 10–52行。<br>**12行目**：`public const SLOT_MINUTES = 15;`（値が 30 → 15 に変更。同ファイル内で Q-002/003/007 も変更あり）<br>`errors()` 27–51行（31行目で呼出し） | 構造・辺型は維持。定数変更はソース上の事実だが、複数仮置きが同時に変わっているためファイル単位の差分で解決扱いしない。回答内容との照合・修正完了判定は B 担当の規則に従う。 |
+| **`refactored`** | ファイル 1–59行、`class ReservationRules` 10–59行。<br>見出しコメント追加、`Q-001` 目印は消滅し **14行目**で `public const SLOT_LENGTH_MINUTES = 30;` へ改名（値 30 は残存）。<br>`errors()` 34–58行（38行目で呼出し） | 改名・行ずれを新版構造として記録。証拠なしに旧版リンクを新版へ自動付け替えしない。未回答時の消失警告は B 担当の責務。 |
+
+> **目印行と対象コード行の区別**：`marked/app/ReservationRules.php` では **12行目が目印コメント行**、**13行目が仮置き対象のコード行**である。PR #54（未マージの C3 案）では `line` を対象コード行（13）とする提案になっているが、G2 照合側は C3 の確定仕様に従い、推測で行番号を加減算しない。
+
+### 3.2 G1 出力例（`marked` 版の `ReservationRules.php`・`Reservation.php` 抜粋＋対象外 `database/schema.sql` 対照）
+
+```json
+{
+  "schema_version": "0.1",
+  "snapshot": {
+    "project_id": "sample-reservation-app",
+    "import_id": "imp-marked-001",
+    "revision": "53eb9cc8:marked",
+    "manifest_sha256": "<sha256-of-normalized-manifest>"
+  },
+  "extractor": {
+    "language": "php",
+    "version": "0.1-proposal"
+  },
+  "nodes": [
+    {"id": "n-file-rules", "type": "FILE", "name": "app/ReservationRules.php", "path": "app/ReservationRules.php", "start_line": 1, "end_line": 56},
+    {"id": "n-cls-rules", "type": "CLASS", "name": "Sample\\ReservationApp\\ReservationRules", "path": "app/ReservationRules.php", "start_line": 10, "end_line": 56},
+    {"id": "n-m-errors", "type": "METHOD", "name": "Sample\\ReservationApp\\ReservationRules::errors", "path": "app/ReservationRules.php", "start_line": 31, "end_line": 55},
+    {"id": "n-file-res", "type": "FILE", "name": "app/Reservation.php", "path": "app/Reservation.php", "start_line": 1, "end_line": 27},
+    {"id": "n-cls-res", "type": "CLASS", "name": "Sample\\ReservationApp\\Reservation", "path": "app/Reservation.php", "start_line": 11, "end_line": 27},
+    {"id": "n-m-ctor", "type": "METHOD", "name": "Sample\\ReservationApp\\Reservation::__construct", "path": "app/Reservation.php", "start_line": 13, "end_line": 20},
+    {"id": "n-m-minutes", "type": "METHOD", "name": "Sample\\ReservationApp\\Reservation::minutes", "path": "app/Reservation.php", "start_line": 23, "end_line": 26}
+  ],
+  "edges": [
+    {"id": "e1", "source": "n-file-rules", "target": "n-cls-rules", "type": "CONTAINS", "status": "confirmed", "origin": "parser"},
+    {"id": "e2", "source": "n-cls-rules", "target": "n-m-errors", "type": "CONTAINS", "status": "confirmed", "origin": "parser"},
+    {"id": "e3", "source": "n-file-res", "target": "n-cls-res", "type": "CONTAINS", "status": "confirmed", "origin": "parser"},
+    {"id": "e4", "source": "n-cls-res", "target": "n-m-ctor", "type": "CONTAINS", "status": "confirmed", "origin": "parser"},
+    {"id": "e5", "source": "n-cls-res", "target": "n-m-minutes", "type": "CONTAINS", "status": "confirmed", "origin": "parser"},
+    {"id": "e6", "source": "n-m-errors", "target": "n-m-minutes", "type": "CALLS", "status": "confirmed", "origin": "parser", "site": {"path": "app/ReservationRules.php", "line": 35}}
+  ],
+  "coverage": {
+    "status": "partial",
+    "requested_paths": ["app/ReservationRules.php", "app/Reservation.php", "database/schema.sql"],
+    "parsed_paths": ["app/ReservationRules.php", "app/Reservation.php"],
+    "excluded_paths": [],
+    "unsupported": [
+      {"path": "database/schema.sql", "reason": "non_php_out_of_mvp_scope"}
+    ],
+    "unresolved_references": [
+      {"path": "app/ReservationRules.php", "line": 39, "expression": "$reservation->startsAt->format('G')", "reason": "external_builtin_type"}
+    ],
+    "diagnostics": []
+  }
+}
+```
+
+> **対照例（`Q-008`：`database/schema.sql`）の位置づけ**：`marked/database/schema.sql` には 12行目に `-- KARI(Q-008)`、13行目に `phone VARCHAR(20) NULL,` がある。PHP 最小版（`app/*.php`）では `database/schema.sql` を解析対象外（`unsupported`）として明示記録し、G2 で `Q-008` のリンクを照会された場合は解析対象内での照合失敗（`unmatched`）と混同せず、**`status: "out_of_scope"`（`reason: "unsupported_language"`）** を返す。`Q-009`（`.js`）・`Q-010`（`.blade.php`）も同様に対照例として使用できる。
+
+### 3.3 G2（KARI 照合）入出力例（`Q-001`・`Q-008`・対象内照合失敗の 3 対照）
+
+入力例（B 担当の KARI 位置情報を B/D 境界アダプタで正規化した契約案：`Q-001`）：
+```json
+{
+  "project_id": "sample-reservation-app",
+  "import_id": "imp-marked-001",
+  "code": "Q-001",
+  "file": "app/ReservationRules.php",
+  "target_line": 13,
+  "snippet": "public const SLOT_MINUTES = 30;",
+  "snippet_hash": "32deb8b1ce7ca289678f60f48118d0bf40813709d648f2a75bba1c8ee9855d71"
+}
+```
+
+出力例 1（`Q-001`：クラス定数に対して包含 `CLASS` へ粗粒度接続した場合）：
+```json
+{
+  "import_id": "imp-marked-001",
+  "code": "Q-001",
+  "status": "linked",
+  "match_level": "enclosing_fallback",
+  "node_ids": ["n-cls-rules"],
+  "precision": "class",
+  "basis": "enclosing_class_fallback_for_constant",
+  "reason": null
+}
+```
+
+出力例 2（`Q-008`：解析対象外言語のため未解析）：
+```json
+{
+  "import_id": "imp-marked-001",
+  "code": "Q-008",
+  "status": "out_of_scope",
+  "match_level": null,
+  "node_ids": [],
+  "precision": null,
+  "basis": "declared_scope_exclusion",
+  "reason": "unsupported_language"
+}
+```
+
+出力例 3（解析対象内 `app/*.php` だが、対応ノード・抜粋照合に失敗した場合）：
+```json
+{
+  "import_id": "imp-marked-001",
+  "code": "Q-001",
+  "status": "unmatched",
+  "match_level": null,
+  "node_ids": [],
+  "precision": null,
+  "basis": "in_scope_lookup_failed",
+  "reason": "snippet_hash_mismatch"
+}
+```
+
+---
+
+## 4. 他担当との接続契約（協議案）
+
+### 4.1 A 担当（C1・D1：DB 設計・永続化）との接続案
+物理テーブル名・カラム型・外部キー制約の最終決定は C1（#5）に従う。担当 D からは以下 4 単位の論理保存案を提案する。
+
+| 論理エンティティ（案） | 主な保持項目（案） | 必要な不変条件・制約 |
+|---|---|---|
+| `graph_runs` | `id`, `project_id`, `import_id`（A 管理の `imports` を参照）, `revision`, `manifest_sha256`, `extractor_version`, `coverage_status`, `coverage_detail` | 1 つの取込み版と解析実行を紐づける。検証完了前の途中結果を公開しない（原子的公開または公開フラグ）。 |
+| `graph_nodes` | `graph_run_id`, `node_id`, `type`, `name`, `path`, `start_line`, `end_line` | `(graph_run_id, node_id)` の一意性、`project_id` / `import_id` の隔離。 |
+| `graph_edges` | `graph_run_id`, `edge_id`, `source_node_id`, `target_node_id`, `type`, `status`, `origin`, `site_path`, `site_line` | `source`・`target` は必ず**同一 `graph_run_id`** の `graph_nodes` を参照（別 run 間の混在禁止）。 |
+| `graph_kari_links` | `graph_run_id`, `kari_location_id`（B/A 管理の `kari_locations` を参照）, `node_id`（未接続時は NULL 可）, `status`, `match_level`, `precision`, `basis`, `reason` | 旧版リンクは旧 `graph_run_id` の参照を保持し、再取込みで自動消去しない。 |
+
+- `imports` と `kari_locations` のライフサイクル管理は A/B 担当が所有し、D 側は再実装しない。
+- G3 等の AI 候補は上記テーブルの確定事実（`confirmed`）と混ぜず、別レコードとして保存する。
+
+### 4.2 B 担当（C3・K1〜K3：KARI 読取り・状態管理）との接続案
+- **受け渡し項目**：B 担当の出力（`code, file, line, snippet, snippet_hash`）を B/D 境界アダプタで受け取る（C3 の公開 JSON へ新しい必須キーを追加要求しない）。
+- **照合規則**：同一の `project_id` / `import_id`（同一版）を前提に、相対パス・対象行・抜粋ハッシュを照合し、対象行を含む最も粒度の細かい実装ノード（`METHOD` / `FUNCTION` → `CLASS` → `FILE`）を選ぶ。
+  - 直接対象ノードが存在する場合（`METHOD` / `FUNCTION` 内、または拡張採用時の `CONSTANT`）は `match_level: "direct"`、初期ノード型にない要素（クラス定数等）を親ノードで受ける場合は `match_level: "enclosing_fallback"` とし、両者を混同しない。
+  - PR #54（未マージの C3 案）では `line` を対象コード行としているが、C3 確定まで行番号を推測で加算・減算しない。
+  - 同じ `code` が重複した場合（PR #54 の `duplicate_code` 等）の扱いも、C3/K2 の確定仕様に合わせてアダプタ側を追従する。
+- **リンク状態（`status`：5 値で明確に分離）**：
+  - `linked`：同一版・ハッシュ一致で一意のノードに紐づいた（`match_level` で `direct` と `enclosing_fallback` を区別）
+  - `ambiguous`：解析対象内で同順位の候補ノードが複数あり一意に決まらない
+  - `out_of_scope`：**解析対象外**（`unsupported_language`：`Q-008` の `.sql` 等、または `excluded_path`：`vendor/` 等）のため対象ファイルのグラフが存在しない
+  - `unmatched`：**解析対象内であるにもかかわらず対応ノードを特定できなかった**（`no_containing_node` / `line_out_of_range` / `snippet_hash_mismatch` / `parse_failed`、または包含フォールバックを禁止する運用を選んだ場合の `target_granularity_not_in_mvp`）
+  - `stale`：グラフと KARI の取込み版が一致しない（別版を自動紐付けしない）
+- **責務分離**：KARI レコードの作成、消失（`removed_at`）、警告判定（K3）、質問・回答状態は B 担当の責務であり、D 側は KARI の状態を直接変更しない。逆向き `CALLS` 探索で影響候補を提示できるが、全修正箇所の保証にはしない。
+
+### 4.3 C 担当（C2・G5：API・画面表示）との接続案
+URL・HTTP メソッド・認可・エラー形式の最終決定は C2（#6）に委ねる。画面表示（G5）のために公開 API で受け渡したい情報は以下の通り。
+
+- **入力パラメータ（案）**：開始ノード（または対象の `kari_location`）、取得する辺の型、探索方向（呼び出し元 / 呼び出し先 / 両方向）、深さ上限、最大ノード・辺件数、対象 `snapshot`（または `import_id`）。
+- **返却情報（案）**：`snapshot`、`center`、`nodes[]`、`edges[]`、`link`、`coverage`、`truncated`。
+  - **重要**：`coverage`（静的解析の被覆状況・対象外・未解決参照数）と `truncated`（画面表示の深さ・件数上限による探索打切り）を**必ず別フィールドで返し、画面でも区別して表示する**。
+  - 確定辺（`confirmed`）と候補辺（`candidate`）は表示上明確に区別する。
+  - `link` についても `match_level`（直接接続か包含フォールバックか）および `out_of_scope`（対象外言語）と `unmatched`（照合失敗）を画面上で区別できる情報を渡す。
+- 内部のグラフ表現と公開 JSON 形式は分離し、Laravel の `JsonResource` 等で変換する（公開 JSON 例の配置や検証方式は C2・C6 の合意後に合わせる）。
+
+```json
+{
+  "snapshot": {"import_id": "imp-marked-001", "revision": "53eb9cc8:marked"},
+  "center": "pub-cls-rules",
+  "nodes": [
+    {"id": "pub-cls-rules", "type": "CLASS", "name": "ReservationRules", "path": "app/ReservationRules.php", "start_line": 10, "end_line": 56}
+  ],
+  "edges": [],
+  "link": {
+    "code": "Q-001",
+    "status": "linked",
+    "match_level": "enclosing_fallback",
+    "precision": "class",
+    "node_ids": ["pub-cls-rules"]
+  },
+  "coverage": {"status": "partial", "unsupported_count": 1, "unresolved_reference_count": 1},
+  "truncated": false
+}
+```
+※上例は深さ 0 の説明用抜粋であり、公開 API の正式レスポンス形状は C2 と合意して確定する。
+
+---
+
+## 5. 最小限の受入検証観点（G1・G2 実装時の確認項目・未実行）
+
+| ID | 検証観点 | 期待結果 |
+|---|---|---|
+| G0-T01 | C4 `marked` 版の `app/*.php` 抽出 | `FILE`/`CLASS`/`METHOD` と `CONTAINS`/`CALLS`（例：`ReservationRules::errors → Reservation::minutes` 35行目）が期待範囲で生成される |
+| G0-T02 | 自己呼び出し・相互呼び出し（循環） | 循環・自己辺を削除せず保持し、探索は無限ループせず停止する |
+| G0-T03 | 同一2ノード間の複数呼出し箇所・未解決呼出し | 呼出し位置ごとに多重辺を保持し、未解決参照は架空ノードを作らず `unresolved_references` に記録する |
+| G0-T04 | 対象外言語（`database/schema.sql` 等）・構文エラー・上限超過 | 無言除外や虚偽の `complete_for_declared_scope` にせず、`unsupported` / `partial` / `failed` と診断を記録する |
+| G0-T05 | 欠損端点・重複 ID・別版参照・範囲外行・パス越境（`..` 等） | 検証段階で拒否する |
+| G0-T06 | 同一スナップショットの再抽出 | 正規化後のノード・辺構造が決定的に一致する |
+| G0-T07 | KARI 照合（`Q-001`・`Q-008`・対象内不一致・同順位複数・版ずれ） | `linked`（`direct` / `enclosing_fallback` 区別）・`out_of_scope`・`unmatched`・`ambiguous`・`stale` を正しく区別する |
+| G0-T08 | `unmarked`・`fixed`・`refactored` の再取込み | 旧版リンク履歴を消さず、改名（`SLOT_LENGTH_MINUTES`）を無根拠に自動付け替えしない |
+
+---
+
+## 6. 12/8 班内レビューでの確認事項と G0 受入条件
+
+### 班員への確認事項
+- **A 担当（C1・D1）**
+  - [ ] `graph_runs` / `graph_nodes` / `graph_edges` / `graph_kari_links` の 4 論理エンティティ構成で `imports`・`kari_locations` と接続可能か。
+  - [ ] 同一 `graph_run` 内の端点整合性・原子的公開・旧版履歴の保持方針に問題はないか。
+- **B 担当（C3・K1〜K3）**
+  - [ ] 初期のグラフ解析対象を C4 の `app/*.php`（SQL・JS・Blade は `out_of_scope` として明示）としてよいか。
+  - [ ] `Q-001` のようなクラス定数について、初期範囲に `CONSTANT` ノードを含めない場合「包含 `CLASS` への `enclosing_fallback` 接続（提案）」とするか「未接続 `unmatched`」とするか。
+  - [ ] KARI 出力（`code, file, line, snippet, snippet_hash`）との同一版照合、`linked / ambiguous / out_of_scope / unmatched / stale` の 5 状態、および KARI 状態管理との責務分離で実装上支障がないか。
+  - [ ] PR #54（C3 案）の `line`（対象コード行）および `duplicate_code` の確定方針と齟齬がないか。
+- **C 担当（C2・G5）**
+  - [ ] 部分グラフ取得 API で `nodes` / `edges` / `link`（`match_level` および `out_of_scope` / `unmatched` 区別を含む）に加え `coverage`（解析被覆）と `truncated`（表示打切り）を分離返却する前提で画面設計可能か。
+- **全員（12/22 最小版の合意）**
+  - [ ] 12/22 最小版のノード型を `FILE / CLASS / FUNCTION / METHOD`、関係型を `CONTAINS / CALLS` とし、`CONSTANT` や `IMPORTS / REFERENCES` は拡張枠とする方針でよいか。
+  - [ ] PHP 構文解析ライブラリの採用方針（例：`nikic/php-parser` の正式追加 PR を別途出すこと）に異論がないか。
+
+### G0（#11）の受入条件
+Issue #11 の完了条件に従い、**本書の内容について A 担当（DB）および B 担当（仮置きプログラム）の両名から「この仕様で実装できる」と合意が得られたこと**をもって G0 の受入条件とする（本 PR は仕様レビュー用の初稿であり、合意完了まで Issue #11 は閉じない）。
