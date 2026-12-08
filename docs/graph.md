@@ -262,8 +262,9 @@
   - `stale`：グラフと KARI の取込み版が一致しない（別版を自動紐付けしない）
 - **責務分離**：KARI レコードの作成、消失（`removed_at`）、警告判定（K3）、質問・回答状態は B 担当の責務であり、D 側は KARI の状態を直接変更しない。逆向き `CALLS` 探索で影響候補を提示できるが、全修正箇所の保証にはしない。
 
-### 4.3 C 担当（C2・G5：API・画面表示）との接続案
-URL・HTTP メソッド・認可・エラー形式の最終決定は C2（#6）に委ねる。画面表示（G5）のために公開 API で受け渡したい情報は以下の通り。
+### 4.3 G5（部分グラフAPI・描画部品）とC2・F4の接続案
+
+G5（#39）はD担当（田中）が、部分グラフAPIと独立したVue描画部品を作る。C担当（青木）はF4（#17）で、仮置き詳細画面に部品を組み込む。URL・HTTPメソッド・認可・エラー形式はC2（#6）の方針に合わせる。描画部品に渡すデータと表示領域の条件は、D担当からF4担当へ共有する。
 
 - **入力パラメータ（案）**：開始ノード（または対象の `kari_location`）、取得する辺の型、探索方向（呼び出し元 / 呼び出し先 / 両方向）、深さ上限、最大ノード・辺件数、対象 `snapshot`（または `import_id`）。
 - **返却情報（案）**：`snapshot`、`center`、`nodes[]`、`edges[]`、`link`、`coverage`、`truncated`。
@@ -321,8 +322,9 @@ URL・HTTP メソッド・認可・エラー形式の最終決定は C2（#6）�
   - [ ] `Q-001` のようなクラス定数について、初期範囲に `CONSTANT` ノードを含めない場合「包含 `CLASS` への `enclosing_fallback` 接続（提案）」とするか「未接続 `unmatched`」とするか。
   - [ ] KARI 出力（`code, file, line, snippet, snippet_hash`）との同一版照合、`linked / ambiguous / out_of_scope / unmatched / stale` の 5 状態、および KARI 状態管理との責務分離で実装上支障がないか。
   - [ ] PR #54（C3 案）の `line`（対象コード行）および `duplicate_code` の確定方針と齟齬がないか。
-- **C 担当（C2・G5）**
-  - [ ] 部分グラフ取得 API で `nodes` / `edges` / `link`（`match_level` および `out_of_scope` / `unmatched` 区別を含む）に加え `coverage`（解析被覆）と `truncated`（表示打切り）を分離返却する前提で画面設計可能か。
+- **D担当（G5）・C担当（C2・F4）**
+  - [ ] D担当が部分グラフAPIと独立した描画部品を用意し、C担当がF4の詳細画面に組み込む分担で齟齬がないか。
+  - [ ] APIと描画部品の受け渡しで、coverage（解析被覆）と truncated（表示打切り）、out_of_scope（対象外）と unmatched（照合失敗）を区別できるか。
 - **全員（12/22 最小版の合意）**
   - [ ] 12/22 最小版のノード型を `FILE / CLASS / FUNCTION / METHOD`、関係型を `CONTAINS / CALLS` とし、`CONSTANT` や `IMPORTS / REFERENCES` は拡張枠とする方針でよいか。
   - [ ] PHP 構文解析ライブラリの採用方針（例：`nikic/php-parser` の正式追加 PR を別途出すこと）に異論がないか。
