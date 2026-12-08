@@ -5,12 +5,13 @@ NEXT ENGINEER CATAPULT 2026 のチーム開発（メンター企業：株式会�
 ## 技術スタック
 | | 使うもの |
 |---|---|
-| バックエンド | PHP 8.3 / Laravel 13 |
+| バックエンド | PHP 8.5 / Laravel 13 |
 | フロントエンド | Vue 3（Vite でビルド、Tailwind CSS） |
-| DB | MySQL 8.0 |
+| DB | MySQL 8.4 |
 | 開発環境 | Docker（Compose） |
 | CI | GitHub Actions（Pint・PHPStan・テスト、ESLint・フロントのビルド） |
 | 進め方 | AI エージェントに伴走してもらう（ルールは [AGENTS.md](AGENTS.md)） |
+| 公開 | Laravel Cloud（`main` に取り込むと自動でデプロイ。手順は [docs/deploy.md](docs/deploy.md)） |
 
 > 開発の進み方によって変わることがある。変えたらこの表を直す。
 

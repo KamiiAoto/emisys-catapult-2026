@@ -1,0 +1,62 @@
+# 公開（デプロイ）の手順：Laravel Cloud
+
+[Laravel Cloud](https://cloud.laravel.com)（Laravel 公式のホスティング）で公開する。公開先：https://emisys-catapult-2026-develop-fixxpt.laravel.cloud （環境の名前は develop だが、`main` を公開している本番）。**`main` に取り込むと自動でデプロイ**される（Push to deploy）。
+
+```
+feature/… ──PR──▶ develop ──PR（節目ごと）──▶ main ──自動──▶ Laravel Cloud（本番）
+```
+
+- `main` は保護されていて、CI（Pint・PHPStan・テスト・ESLint・ビルド）が通り、1人が承認しないとマージできない → **CI を通ったものだけが公開される**。
+
+## 公開し直すとき
+1. `develop` から `main` への PR を出し、レビューを受けて取り込む。
+2. Laravel Cloud の **Deployments** で、デプロイが「Deployed」になったことを確かめる。
+3. 公開した URL を開いて、ログインと主な画面が動くことを確かめる。
+
+## Laravel Cloud の設定（最初に1回、リポジトリの持ち主が行う）
+
+| 項目 | 値 | 補足 |
+|---|---|---|
+| リポジトリ | `KamiiAoto/emisys-catapult-2026` | GitHub と連携して選ぶ |
+| **ルートディレクトリ** | **`src`** | Laravel 本体が `src/` にあるため。アプリを作るときに、リポジトリのフォルダ一覧から選ぶ（モノレポの扱い）。ここを間違えるとビルドが失敗する |
+| ブランチ | `main` | Push to deploy をオン |
+| 地域 | Tokyo（アプリとデータベースの両方） | |
+| PHP | 8.5 | **既定は 8.6 なので 8.5 に変える**（環境の General Settings → Runtime）。`docker/php/Dockerfile` と CI（`.github/workflows/ci.yml`）にそろえる。変えるときは3か所とも |
+| データベース | Laravel MySQL 8.4 | 開発環境（`compose.yaml` の `mysql:8.4`）とそろえる |
+| ビルドのコマンド | `composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader`<br>`npm ci --audit false`<br>`npm run build` | Vue の画面はここで作られ、Laravel から配信される |
+| デプロイのコマンド | `php artisan migrate --force` | DB のテーブルを最新にする |
+
+### 環境変数（Laravel Cloud の画面だけに入れる。リポジトリには入れない）
+環境の **Settings → Environment variables** に2つの欄がある。
+
+**Injected variables（Laravel Cloud が自動で入れる。編集できない）**
+| 名前 | 中身 |
+|---|---|
+| `APP_URL` | 公開した URL（`https://….laravel.cloud`）。`"…"` で囲まれて表示されるが、Laravel が読むときに外れる |
+| `DB_HOST`・`DB_PASSWORD` など | データベースをアプリにつなぐと入る |
+| そのほか | `APP_NAME`・ログの設定など。画面の Reveal secrets で確かめられる |
+
+**Custom environment variables（自分で入れる。`KEY=value` を1行ずつ）**
+| 名前 | 値 |
+|---|---|
+| `APP_ENV` | `production`（Injected にあれば不要） |
+| `APP_DEBUG` | `false`（Injected にあれば不要） |
+| `APP_KEY` | `base64:…`（下を参照） |
+| `SESSION_DRIVER`・`QUEUE_CONNECTION` | `database`（データベースをつなぐときの画面で勧められ、チェックを入れたままにすると入る） |
+| AI の API キー | 使う AI が決まったら追記（`docs/ai.md` と同じ名前） |
+
+- `APP_KEY` は、Custom の欄にすでに入っていればそのままでよい。なければ手元で `docker compose exec app php artisan key:generate --show` を実行し、出てきた `base64:…` を貼る。開発用の `.env` の値は使い回さない。
+- Custom に Injected と同じ名前を書くと上書きになる（画面に「You are overwriting … injected variable」と出る）。わざと変えるとき以外は書かない。
+- 値を変えたら、もう一度デプロイしないと反映されない。
+
+## 費用
+- 最初の 1 か月（31 日）は無料（$5 分の利用クレジット付き）。その後は Starter プラン（月額＋使った分）。最新の料金は [料金ページ](https://laravel.com/cloud/pricing) で確認する。
+- 使っていないときに止まる設定（アプリ・データベースのスケールトゥゼロ）をオンにすると安く済む。最初のアクセスが少し遅くなる。
+
+## うまくいかないとき
+- **ビルドが失敗する**：ルートディレクトリが `src` になっているか。`npm run build` が手元（`docker compose exec node npm run build`）で通るか。
+- **500 エラー**：Laravel Cloud の Logs を見る。`APP_KEY`・DB の接続・`migrate` の失敗が多い。
+- **画面が真っ白**：ビルドのコマンドに `npm run build` が入っているか。
+
+## 検証環境（必要になったら）
+`develop` 用の環境を Laravel Cloud に足せば、`develop` に取り込むたびに検証環境へ自動でデプロイできる。環境ごとに費用がかかるので、今は `main`（本番）だけにしている。
