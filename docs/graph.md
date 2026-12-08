@@ -1,21 +1,28 @@
 # コード構造グラフ仕様（G0）
 
-- 対象 Issue：[G0 #11](https://github.com/KamiiAoto/emisys-catapult-2026/issues/11)（関連：[G1 #29](https://github.com/KamiiAoto/emisys-catapult-2026/issues/29), [G2 #37](https://github.com/KamiiAoto/emisys-catapult-2026/issues/37), [G3 #38](https://github.com/KamiiAoto/emisys-catapult-2026/issues/38), [G5 #39](https://github.com/KamiiAoto/emisys-catapult-2026/issues/39)）
+- 対象 Issue：[G0 #11](https://github.com/KamiiAoto/emisys-catapult-2026/issues/11)（関連：[G1 #29](https://github.com/KamiiAoto/emisys-catapult-2026/issues/29), [G2 #37](https://github.com/KamiiAoto/emisys-catapult-2026/issues/37), [G3 #38](https://github.com/KamiiAoto/emisys-catapult-2026/issues/38), [G5 #39](https://github.com/KamiiAoto/emisys-catapult-2026/issues/39), [G6 #63](https://github.com/KamiiAoto/emisys-catapult-2026/issues/63)）
 - 照合基準：`develop` コミット `53eb9cc83a57a3f02e2576c1f8accf26cf192f2b`（C4 サンプル・PHP 8.5・MySQL 8.4・PHPStan L5・ESLint 反映済み）
 - 文書の位置づけ：**12月8日の班内レビューに向けた仕様案**。本書の「確定事項」「提案」「未決事項」を区別して記載する。物理 DB 設計（C1）および公開 API 仕様（C2）は各担当と協議して確定し、本書で無断確定しない。
 
 | 区分 | 現時点の扱い |
 |---|---|
-| **確定事項** | C4 サンプル（`src/samples/reservation-app/`、4版・各7ファイル）が `develop` にマージ済み（Issue #8 closed）。開発・CI 環境は PHP 8.5 / Laravel 13 / MySQL 8.4 / PHPStan L5 / ESLint。 |
+| **確定事項** | C4 サンプル（`src/samples/reservation-app/`、4版・各7ファイル）が `develop` にマージ済み（Issue #8 closed）。開発・CI 環境は PHP 8.5 / Laravel 13 / MySQL 8.4 / PHPStan L5 / ESLint。C3 の目印仕様（PR #54）がマージ済み。G2（#37）は単体照合、G6（#63）は照合結果の DB 保存を担当する。GitHub OAuth・GitHub API による取込み方針が決定済み。 |
 | **提案（本書で合意を求める内容）** | 12/22 最小版の対象範囲（C4 の `app/*.php`）、ノード型・辺型、グラフ契約・不変条件、DB 保存案、KARI 照合契約案（`direct` / `enclosing_fallback` 区別および `out_of_scope` / `unmatched` 分離）、部分グラフ表示の受け渡し案。 |
-| **未決事項（他担当・全体合意待ち）** | C1（#5）の確定 ER 図、C2（#6）の公開 API 仕様、C3（#7・PR #54 未マージ）の KARI 行・ハッシュ・重複 ID 規則、Q1（取込み方法）・Q3（仮置きタイミング）、解析対象言語の正式範囲、`CONSTANT` ノードを初期範囲に含めるか否か、使用する PHP 構文解析ライブラリの正式採用。 |
+| **未決事項（他担当・全体合意待ち）** | C1（#5・PR #66）の確定 ER 図、C2（#6・PR #62）の公開 API 仕様、K2・K3 の詳細な状態管理・警告判定、ZIP 取込みを予備として残すか（Q1）、Q3（仮置きタイミング）、解析対象言語の正式範囲、`CONSTANT` ノードを初期範囲に含めるか否か、使用する PHP 構文解析ライブラリの正式採用。 |
 ### 担当間の確認状況（12/8）
 
 - A担当（C1・D1）から、グラフ用の4テーブル構成、取込み単位の kari_locations との接続、端点整合性、公開制御、旧版履歴の保持について実装可能との回答を得た。
 - C1では4テーブルの名前と接続関係をER図に反映し、物理カラム・制約の詳細はG1の実装時に協議する。
 - A担当は、12/22最小版のノード型・辺型と、構文解析ライブラリを別PRで追加する方針にも賛同している。
-- B担当とのG0接続契約の正式合意、およびC2との公開API仕様の確定は引き続き必要とする。
-- 参照：[PR #55へのA担当の回答](https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#issuecomment-7504153650)
+- G2（#37）は12/15までのDB非依存の単体照合、G6（#63）は12/22までの照合結果のDB保存を担当する。
+- C担当（C2・F4）から、G5とF4の担当分担、および coverage と truncated、out_of_scope と unmatched の区別について合意を得た。
+- C3の目印仕様（PR #54）はマージ済み。B担当とのG0接続契約の正式合意、およびC2との公開API仕様の確定は引き続き必要とする。
+
+参照：
+- [A担当の回答](https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#issuecomment-7504153650)
+- [C担当の承認](https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#pullrequestreview-6241924498)
+- [G2 #37](https://github.com/KamiiAoto/emisys-catapult-2026/issues/37)
+- [G6 #63](https://github.com/KamiiAoto/emisys-catapult-2026/issues/63)
 ---
 
 ## 1. 目的と 12/22 最小版（MVP）の対象範囲
@@ -23,7 +30,8 @@
 ### 1.1 目的
 お客様のプロジェクトのソースコードからファイル・クラス・関数・メソッドの構造と参照関係を抽出し、以下を他担当と並行して実装できる共通の土台とする。
 
-- 仮置き（KARI）がコードのどの実装要素に属しているかの特定（G2）
+- 仮置き（KARI）がコードのどの実装要素に属しているかの特定（G2：DB 非依存の単体照合）
+- 照合結果と取込みごとの仮置きの場所を紐づけ、DB に保存する（G6：永続化・参照整合性の検証）
 - 仮置きに関連する呼び出し元・呼び出し先などの部分グラフ表示（G5）
 - 目印のない仮置き候補を調査するための根拠構造の提供（G3）
 
@@ -129,7 +137,7 @@
 | **`fixed`** | ファイル 1–52行、`class ReservationRules` 10–52行。<br>**12行目**：`public const SLOT_MINUTES = 15;`（値が 30 → 15 に変更。同ファイル内で Q-002/003/007 も変更あり）<br>`errors()` 27–51行（31行目で呼出し） | 構造・辺型は維持。定数変更はソース上の事実だが、複数仮置きが同時に変わっているためファイル単位の差分で解決扱いしない。回答内容との照合・修正完了判定は B 担当の規則に従う。 |
 | **`refactored`** | ファイル 1–59行、`class ReservationRules` 10–59行。<br>見出しコメント追加、`Q-001` 目印は消滅し **14行目**で `public const SLOT_LENGTH_MINUTES = 30;` へ改名（値 30 は残存）。<br>`errors()` 34–58行（38行目で呼出し） | 改名・行ずれを新版構造として記録。証拠なしに旧版リンクを新版へ自動付け替えしない。未回答時の消失警告は B 担当の責務。 |
 
-> **目印行と対象コード行の区別**：`marked/app/ReservationRules.php` では **12行目が目印コメント行**、**13行目が仮置き対象のコード行**である。PR #54（未マージの C3 案）では `line` を対象コード行（13）とする提案になっているが、G2 照合側は C3 の確定仕様に従い、推測で行番号を加減算しない。
+> **目印行と対象コード行の区別**：`marked/app/ReservationRules.php` では **12行目が目印コメント行**、**13行目が仮置き対象のコード行**である。マージ済みの C3 仕様（PR #54、`docs/marker.md`）に従い、`line` は対象コード行（13）を表す。G2 の単体照合では、この行番号を使用し、推測で加減算しない。
 
 ### 3.2 G1 出力例（`marked` 版の `ReservationRules.php`・`Reservation.php` 抜粋＋対象外 `database/schema.sql` 対照）
 
@@ -258,19 +266,19 @@ A 担当から、以下の4論理エンティティ構成で実装可能との�
 - `graph_runs.status` は作成中・完了・失敗を区別する。検証済みデータの保存完了後にのみ公開可能とする。具体的な列挙値と原子的公開の実装方式は G1 で決める。
 - 保存・実行状態の `status` と解析被覆状態の `coverage_status` は分離する。保存が完了しても解析被覆が `partial` であれば、その状態を明示する。`failed` の結果を有効なグラフとして公開しない。
 - `coverage_detail` は JSON として保存する案とする。
-- `ambiguous` の場合は候補ノードごとに行を保存する案とする。ただし、同一の `graph_run_id`・`kari_location_id` に対する候補集合として扱い、確定リンクと混同しない。候補集合内の重複防止や状態整合性の制約は G1・G2 で協議する。
-- `graph_kari_links` の参照先ノードが同一 run に属すること、および `graph_run` と `kari_location` が同一取込みに属することを保証する。後者は G2 側で必ず検証する。
+- `ambiguous` の場合は候補ノードごとに行を保存する案とする。ただし、同一の `graph_run_id`・`kari_location_id` に対する候補集合として扱い、確定リンクと混同しない。候補集合内の重複防止や状態整合性については、G2 で論理照合結果の契約を定め、G1・G6 で永続化時の制約を協議する。
+- `graph_kari_links` の参照先ノードが同一 run に属すること、および `graph_run` と `kari_location` が同一取込みに属することを保証する。G2 では入力の版整合性を検証し、G6 では DB 保存時に同一取込みであることを必ず再検証する。
 - `imports` と `kari_locations` のライフサイクル管理は A/B 担当が所有し、D 側は再実装しない。
 - G3 等の AI 候補は上記テーブルの確定事実（`confirmed`）と混ぜず、別レコードとして保存する。保存方式の詳細は G3 で決める。
 
 ### 4.2 B 担当（C3・K1〜K3：KARI 読取り・状態管理）との接続案
 
-- **受け渡し項目**：B 担当の出力（`code, file, line, snippet, snippet_hash`）を B/D 境界アダプタで受け取る。C3 の公開 JSON へ新しい必須キーを追加要求しない。永続化時には `kari_location_id` と、その取込み情報を用いる。
+- **受け渡し項目**：G2 は B 担当の出力（`code, file, line, snippet, snippet_hash`）を B/D 境界アダプタで受け取る。C3 の公開 JSON へ新しい必須キーを追加要求せず、DB 非依存で照合する。G6 では照合結果を `kari_location_id` および取込み情報と対応付けて永続化する。
 - **照合規則**：同一の `project_id` / `import_id`（同一版）を前提に、相対パス・対象行・抜粋ハッシュを照合し、対象行を含む最も粒度の細かい実装ノード（`METHOD` / `FUNCTION` → `CLASS` → `FILE`）を選ぶ。
   - 直接対象ノードが存在する場合（`METHOD` / `FUNCTION` 内、または拡張採用時の `CONSTANT`）は `match_level: "direct"`、初期ノード型にない要素（クラス定数等）を親ノードで受ける場合は `match_level: "enclosing_fallback"` とし、両者を混同しない。
-  - PR #54 の仕様案に従い、`line` は目印コメントではなく対象コード行の行番号として扱う。行番号を推測で加算・減算しない。
-  - 同じ `code` が複数箇所に存在する場合も、各 `kari_location_id` を独立した照合対象とする。目印 ID の重複と、単一箇所に対するグラフ照合候補の複数性を混同しない。
-  - グラフと `kari_location` の取込みが一致しない場合は接続を拒否する。この条件は G2 で必ず検証する。
+  - マージ済みの C3 仕様（PR #54）に従い、`line` は目印コメントではなく対象コード行の行番号として扱う。行番号を推測で加算・減算しない。
+  - 同じ `code` が複数箇所に存在する場合も、G2 では各場所を独立した照合対象とし、G6 では各 `kari_location_id` に対応付けて保存する。目印 ID の重複と、単一箇所に対するグラフ照合候補の複数性を混同しない。
+  - G2 では入力の版整合性を検証し、異なる版の照合結果を確定リンクとして扱わない。G6 では `graph_run` と `kari_location` が同一取込みに属することを再検証し、一致しない場合は永続化を拒否する。
 - **リンク状態（`status`：5 値で明確に分離）**：
   - `linked`：同一版・ハッシュ一致で一意のノードに紐づいた（`match_level` で `direct` と `enclosing_fallback` を区別）
   - `ambiguous`：解析対象内で同順位の候補ノードが複数あり一意に決まらない。候補集合を保持し、確定リンクとは扱わない。
@@ -279,7 +287,7 @@ A 担当から、以下の4論理エンティティ構成で実装可能との�
   - `stale`：グラフと KARI の取込み版が一致しない（別版を自動紐付けしない）
 - **責務分離**：KARI レコードの作成、取込みごとの場所の記録、`marker_present` に基づく状態判定、消失・変更・警告の判定および質問・回答状態の管理は A/B 側の担当契約に従う。D 側は KARI の状態を直接変更しない。
   - 読み取り不能や警告による判定不能を、仮置きの消失と独自に判断しない。
-  - `marker_present = false` の場所を G2 の照合対象に含めるかは、K2 との接続時に協議する。
+    - `marker_present = false` の場所を照合対象に含めるかは、K2・G6 との接続時に協議する。G2 の単体照合契約への影響も併せて確認する。
   - 逆向き `CALLS` 探索で影響候補を提示できるが、全修正箇所の保証にはしない。
 
 ### 4.3 G5（部分グラフAPI・描画部品）とC2・F4の接続案
@@ -316,7 +324,7 @@ G5（#39）はD担当（田中）が、部分グラフAPIと独立したVue描�
 
 ---
 
-## 5. 最小限の受入検証観点（G1・G2 実装時の確認項目・未実行）
+## 5. 最小限の受入検証観点（G1・G2・G6 実装時の確認項目・未実行）
 
 | ID | 検証観点 | 期待結果 |
 |---|---|---|
@@ -329,10 +337,10 @@ G5（#39）はD担当（田中）が、部分グラフAPIと独立したVue描�
 | G0-T07 | KARI 照合（`Q-001`・`Q-008`・対象内不一致・同順位複数・版ずれ） | `linked`（`direct` / `enclosing_fallback` 区別）・`out_of_scope`・`unmatched`・`ambiguous`・`stale` を正しく区別する |
 | G0-T08 | `unmarked`・`fixed`・`refactored` の再取込み | 旧版リンク履歴を消さず、改名（`SLOT_LENGTH_MINUTES`）を無根拠に自動付け替えしない |
 | G0-T09 | DB 主キーと論理識別子の分離 | DB 内部の連番 ID が異なっても、同一入力・同一抽出器版では `node_key`・`edge_key` が決定的に一致する |
-| G0-T10 | DB 保存時の参照整合性 | 別 `graph_run` のノードを端点とする辺、および取込み版の異なる KARI との接続を拒否する |
+| G0-T10 | DB 保存時の参照整合性（G1・G6） | G1 では別 `graph_run` のノードを端点とする辺を拒否し、G6 では取込み版の異なる KARI との接続を拒否する |
 | G0-T11 | 保存状態と解析被覆の分離 | 作成中・失敗のグラフを有効な結果として公開せず、保存完了した `partial` は不完全な結果として明示する |
-| G0-T12 | 同一 `code` の複数箇所 | 各 `kari_location_id` を独立して照合し、他の場所のリンクを上書きしない |
-| G0-T13 | `ambiguous` の候補集合保存 | 複数候補を保持し、確定リンクとして扱わない。候補集合内の重複を防止する |
+| G0-T12 | 同一 `code` の複数箇所（G2・G6） | G2 では各場所を独立して照合し、G6 では各 `kari_location_id` に対応付けて保存し、他の場所のリンクを上書きしない |
+| G0-T13 | `ambiguous` の候補集合管理（G2・G6） | G2 では複数候補を確定リンクと区別して返し、G6 では候補集合を保持して保存する。候補集合内の重複を防止する |
 ---
 
 ## 6. 12/8 班内レビューでの確認事項と G0 受入条件
@@ -349,19 +357,23 @@ G5（#39）はD担当（田中）が、部分グラフAPIと独立したVue描�
   - [ ] 初期のグラフ解析対象を C4 の app/*.php とする方針の確認。
   - [ ] CONSTANT を初期範囲に含めない場合の enclosing_fallback / unmatched の選択。
   - [ ] KARI 出力との同一版照合、5 種類のリンク状態、および KARI 状態管理との責務分離の確認。
-  - [ ] PR #54 の仕様案に基づく対象コード行・kari_location_id 単位の照合契約の確認。
-  - [ ] marker_present = false の場所を G2 の照合対象に含めるかの確認。
-
+   - [ ] マージ済みの C3 仕様（PR #54）に基づく対象コード行の単体照合（G2）と kari_location_id 単位の永続化（G6）の接続契約の確認。
+  - [ ] marker_present = false の場所を照合対象に含めるかの確認（K2・G2・G6）。
+    
 - **D 担当（G5）・C 担当（C2・F4）**
-  - [ ] D 担当が部分グラフ API と独立した描画部品を用意し、C 担当が F4 の詳細画面に組み込む分担で齟齬がないか。
-  - [ ] API と描画部品の受け渡しで、coverage（解析被覆）と truncated（表示打切り）、out_of_scope（対象外）と unmatched（照合失敗）を区別できるか。
-
+  - [x] D 担当が部分グラフ API と独立した描画部品を用意し、C 担当が F4 の詳細画面に組み込む分担に合意。
+  - [x] API と描画部品の受け渡しで、coverage（解析被覆）と truncated（表示打切り）、out_of_scope（対象外）と unmatched（照合失敗）を区別できることを確認。
+        
 - **全員（12/22 最小版の合意）**
   - [ ] 12/22 最小版のノード型を FILE / CLASS / FUNCTION / METHOD、関係型を CONTAINS / CALLS とし、CONSTANT や IMPORTS / REFERENCES は拡張枠とする方針の確認（A 担当は賛同済み）。
   - [ ] PHP 構文解析ライブラリの正式追加 PR を別途出す方針の確認（A 担当は賛同済み）。
 
-A 担当の回答：
-https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#issuecomment-7504153650
-
+担当間の合意・分担の参照先：
+- [A 担当の回答](https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#issuecomment-7504153650)
+- [C 担当の承認](https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#pullrequestreview-6241924498)
+- [C3 目印仕様（マージ済み）](https://github.com/KamiiAoto/emisys-catapult-2026/pull/54)
+- [G2 単体照合（#37）](https://github.com/KamiiAoto/emisys-catapult-2026/issues/37)
+- [G6 DB 保存（#63）](https://github.com/KamiiAoto/emisys-catapult-2026/issues/63)
+- 
 ### G0（#11）の受入条件
 Issue #11 の完了条件に従い、**本書の内容について A 担当（DB）および B 担当（仮置きプログラム）の両名から「この仕様で実装できる」と合意が得られたこと**をもって G0 の受入条件とする（本 PR は仕様レビュー用の初稿であり、合意完了まで Issue #11 は閉じない）。
