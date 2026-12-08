@@ -1,0 +1,291 @@
+# DB 設計
+
+- タスク：C1（Issue #5）。マイグレーション・モデルは D1（Issue #12）でこの文書どおりに作る。
+- 2026-12-07 のチーム MTG で決めた形（案 v2）に、12/08 に決まったこと（PR #54・#55・#56 でのやりとり、取込みは GitHub の OAuth）を重ねた版。
+- **15 の表**：アプリの本体 10 表＋AI の呼び出し記録 1 表＋コード構造グラフ 4 表。
+- グラフの 4 表は、**表の名前とつながりだけを確定**する。列の細部は G1（#29）、AI の候補の表は G3（#38）を作るときに決める。
+- 変えたいところがあれば、黙って外さずに、先にこの文書を直す PR を出す（`docs/architecture.md` と同じ）。
+
+## 1. ER 図
+```mermaid
+erDiagram
+    users ||--o{ project_user : ""
+    projects ||--o{ project_user : ""
+    projects ||--o{ imports : "取り込む"
+    projects ||--o{ karis : "持つ"
+    imports ||--o{ karis : "初めて見つけた"
+    imports ||--o{ kari_locations : "その回に見つけた目印"
+    karis ||--o{ kari_locations : "場所の記録"
+    karis ||--o{ kari_status_histories : "状態の履歴"
+    karis ||--o{ questions : "持つ"
+    questions ||--o{ question_options : "選択肢"
+    questions ||--o{ answers : "受け取る"
+    question_options |o--o{ answers : "選ばれる"
+    karis ||--o{ ai_requests : "AI を呼んだ記録"
+    questions |o--o{ ai_requests : "作った案"
+    imports ||--o{ graph_runs : "その版の地図"
+    graph_runs ||--o{ graph_nodes : "点"
+    graph_runs ||--o{ graph_edges : "辺"
+    graph_nodes ||--o{ graph_edges : "両端"
+    graph_runs ||--o{ graph_kari_links : ""
+    kari_locations ||--o{ graph_kari_links : "目印の場所"
+    graph_nodes |o--o{ graph_kari_links : "結び付いた点"
+
+    users {
+        bigint id PK
+        string name "名前"
+        string email UK "メアド"
+        datetime email_verified_at "（使わない・Laravel 標準のまま）"
+        string password "ハッシュ（GitHub だけでログインするなら空。§7）"
+        string remember_token "ログインしたまま用"
+        bigint github_id UK "GitHub のユーザー ID（連携したとき）"
+        string github_login "GitHub のユーザー名"
+        text github_token "リポジトリを読むトークン（暗号化して保存）"
+    }
+    project_user {
+        bigint project_id PK,FK
+        bigint user_id PK,FK
+        datetime created_at "メンバーになった日時"
+    }
+    projects {
+        bigint id PK
+        string name "プロジェクト名"
+        text description "説明（空でもよい）"
+        string repository_url "GitHub のリポジトリの URL"
+        bigint created_by FK "users"
+    }
+    imports {
+        bigint id PK
+        bigint project_id FK
+        bigint imported_by FK "users（この人のトークンで読む）"
+        string source_type "git（zip は予備。§8）"
+        string source "URL かファイル名"
+        string commit_sha "読んだコミット（空でもよい）"
+        char manifest_sha256 "取り込んだファイル一覧の指紋"
+        string status "processing／succeeded／failed"
+        json warnings "K1 の warnings と、K2 が足す警告"
+        text error_message "失敗した理由（空でもよい）"
+        datetime created_at "取り込んだ日時"
+    }
+    karis {
+        bigint id PK
+        bigint project_id FK
+        string code "Q-001（project_id と組で一意）"
+        text description "目印の説明（最新で上書き）"
+        text reason "理由（画面で入力）"
+        text alternatives "ほかの候補（画面で入力）"
+        string status "unasked／asked／answered／fixed"
+        bigint first_import_id FK "初めて見つけた取込み（空にできない）"
+    }
+    kari_locations {
+        bigint id PK
+        bigint import_id FK
+        bigint kari_id FK
+        string file_path "一番上からの相対パス（/ 区切り・1024 文字まで）"
+        int line "拾ったコード行の行番号"
+        text snippet "拾ったコード行"
+        char snippet_hash "SHA-256"
+        text description "その回の目印の説明"
+        boolean marker_present "false は目印だけ消えた"
+    }
+    kari_status_histories {
+        bigint id PK
+        bigint kari_id FK
+        string from_status "前（最初は空）"
+        string to_status "後"
+        string cause "import／question_sent／question_withdrawn／answered／manual"
+        bigint changed_by FK "users（自動のときは空）"
+        text note "メモ（空でもよい）"
+        datetime created_at "変えた日時"
+    }
+    questions {
+        bigint id PK
+        bigint kari_id FK
+        text ai_body "AI の案（そのまま残す）"
+        text body "送った文"
+        text dev_note "開発者向けメモ"
+        string status "draft／sent／closed"
+        bigint created_by FK "users"
+        bigint sent_by FK "users（送信＝承認）"
+        datetime sent_at "送信日時"
+        string answer_token_hash UK "回答 URL のトークンのハッシュ"
+        datetime answer_token_expires_at "回答 URL の期限"
+    }
+    question_options {
+        bigint id PK
+        bigint question_id FK
+        string label "A／B／C"
+        text body "選択肢の文（AI の label）"
+        int sort_order "並び順"
+    }
+    answers {
+        bigint id PK
+        bigint question_id FK
+        bigint question_option_id FK "選んだ選択肢（空でもよい）"
+        text body "自由記述（空でもよい）"
+        string respondent_name "回答者の名前（任意）"
+        datetime created_at "回答日"
+    }
+    ai_requests {
+        bigint id PK
+        bigint kari_id FK
+        bigint question_id FK "作った質問（失敗なら空）"
+        bigint requested_by FK "users"
+        string status "candidate／not_configured／invalid_input／invalid_output／timeout／provider_error／budget_exceeded"
+        string provider "使ったサービス"
+        string model "使ったモデル"
+        string prompt_version "プロンプトの版"
+        char input_hash "AI に渡した入力の指紋"
+        int input_tokens "入力トークン数"
+        int output_tokens "出力トークン数"
+        json response "AI の返事全体"
+        datetime created_at "呼んだ日時"
+    }
+    graph_runs {
+        bigint id PK
+        bigint import_id FK
+        string status "作成中／完了／失敗"
+    }
+    graph_nodes {
+        bigint id PK
+        bigint graph_run_id FK
+        string node_key "run と組で一意"
+    }
+    graph_edges {
+        bigint id PK
+        bigint graph_run_id FK
+        bigint source_node_id FK "(graph_run_id, id) で参照"
+        bigint target_node_id FK "(graph_run_id, id) で参照"
+    }
+    graph_kari_links {
+        bigint id PK
+        bigint graph_run_id FK
+        bigint kari_location_id FK
+        bigint node_id FK "(graph_run_id, id) で参照・空でもよい"
+        string status "linked／ambiguous／out_of_scope／unmatched／stale"
+    }
+```
+- `created_at`・`updated_at` はどの表にも Laravel が付ける（図には意味のあるものだけ書いた）。
+- グラフの 4 表は、つながりに要る列だけを書いた。ほかの列は `docs/graph.md`（PR #55 §4.1）の案をもとに G1 で決める。
+
+## 2. 表の役割
+| 表 | 何を持つか | 主に使う Issue |
+|---|---|---|
+| `users` | 開発者（お客様はログインしないので入らない）。GitHub と連携したトークン | B1 #20 |
+| `project_user` | プロジェクトのメンバー。役割は持たない。作った人も入れる | B2 #21 |
+| `projects` | お客様の案件。取り込む GitHub のリポジトリ | B2 #21 |
+| `imports` | 取込み 1 回ごとの記録（成功も失敗も残す） | K2 #30 |
+| `karis` | 仮置き（目印の番号 1 つにつき 1 行） | B3 #22 |
+| `kari_locations` | 取込みごとの、目印の場所・抜粋・ハッシュ | K2 #30・K3 #31 |
+| `kari_status_histories` | 仮置きの状態を、いつ・誰が・なぜ変えたか | B3 #22 |
+| `questions` | お客様への質問（AI の案と、送った文） | B4 #23・A2 #32 |
+| `question_options` | 送った質問の選択肢 | B4 #23 |
+| `answers` | お客様の回答（選んだ選択肢＋自由記述） | B5 #24 |
+| `ai_requests` | AI を呼んだ記録（古くなった判定・費用の上限） | A1 #28・A2 #32 |
+| `graph_runs`・`graph_nodes`・`graph_edges`・`graph_kari_links` | 取込みごとのコード構造グラフと、目印との結び付き | G1 #29・G6 #63 |
+
+## 3. 制約（外部キーと一意）
+外部キーは、どれも**消せないようにする**（`restrict`）。MVP ではプロジェクトを消さない（2026-12-07 の決定）。
+
+| 表 | 一意・主キー・索引 | ひとこと |
+|---|---|---|
+| `users` | `unique(email)`、`unique(github_id)` | 同じ GitHub のアカウントを 2 人に結び付けない |
+| `project_user` | 主キー `(project_id, user_id)` | プロジェクトを作ったときに、作った人の行も作る |
+| `karis` | `unique(project_id, code)`、索引 `(project_id, status)` | 番号はプロジェクトの中で一意。`first_import_id` は空にできない（仮置きは必ず取込みから生まれる） |
+| `kari_status_histories` | 索引 `(kari_id, created_at)` | 状態を変える処理は 1 か所（例：`Kari::changeStatus()`）にまとめ、そこで必ず 1 行足す |
+| `kari_locations` | 索引 `(import_id, kari_id)`。一意なし | 同じ取込みに同じ仮置きが 2 行ありうる（同じ番号が 2 か所＝`duplicate_code`） |
+| `questions` | `unique(answer_token_hash)` | 送信中（`sent`）の質問は仮置き 1 つにつき 1 つまで。DB では守れないので、送信の API で仮置きの行をロックして確かめる |
+| `answers` | — | 選択肢がその質問のものかは、B5 の入力チェックで確かめる |
+| `graph_nodes` | `unique(graph_run_id, node_key)`、`unique(graph_run_id, id)` | 後者は、辺とリンクから組で参照するため |
+| `graph_edges` | 外部キー `(graph_run_id, source_node_id)` → `graph_nodes(graph_run_id, id)`（target も同じ） | 別の地図の点と結べない |
+| `graph_kari_links` | 外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)` | 「同じ取込みの目印とだけ結ぶ」は外部キーで守れないので、G6 で確かめる。`ambiguous` は候補の点ごとに 1 行 |
+
+## 4. 取込みのルール（K2・K3）
+`docs/marker.md`（PR #54）の決まりと同じ。
+
+1. 取り込むたびに `imports` に 1 行足す。失敗しても行は残す（`status = failed`、`error_message` に理由）。
+2. GitHub から、取り込む人（`imported_by`）のトークンでリポジトリを読む（§7）。読んだコミットを `commit_sha` に入れる。
+3. K1 の `markers` を 1 件ずつ見る：
+   - DB にない番号 → `karis` を作る（`first_import_id` は今回、`status = unasked`、履歴に `cause = import`）。
+   - `kari_locations` に `marker_present = true` で 1 行足す。`karis.description` を最新で上書きする。
+4. 前回あって今回 `markers` にない番号：
+   - `warnings` に同じ番号の `no_snippet` か `invalid_format`（`code` 付き）がある → **要確認**（行は作らない）。
+   - それ以外 → 前回と同じファイルの、前回の行の前後 10 行で、前回の `snippet_hash` と同じ行を探す。
+     - ちょうど 1 か所 → その場所を `marker_present = false` で記録する（**目印だけ消えた**）。
+     - 2 か所以上 → **要確認**。行は作らず、`imports.warnings` に `removal_unclear`（`code`・`file`・`line` 付き）を K2 が足す。
+     - 0 か所 → 行を作らない（**目印ごと消えた**）。
+5. 同じ番号が 2 か所（`duplicate_code`）→ どれも `marker_present = true` で記録し、その番号は消えた・変わったの判定をせず **要確認**。
+6. `warnings` は `imports.warnings` にそのまま入れる（K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file` と、K2 が足す `removal_unclear`）。
+7. 分かっている限界：ファイルを移動すると「目印ごと消えた」になる。値を定数に切り出すと、目印と値が離れる（サンプルの `refactored/` の Q-006）。X2・グラフで精度を上げる。
+
+## 5. この形で答えられること
+| 知りたいこと | 取り方 |
+|---|---|
+| 今の目印の場所 | 最新の成功した取込みの `kari_locations`（`marker_present = true`） |
+| 目印が消えた仮置き | 最新の成功した取込みに `marker_present = true` の行がない（要確認のものを除く） |
+| 目印だけ消えた | 最新の成功した取込みに `marker_present = false` の行がある |
+| 要確認 | 最新の取込みで、同じ仮置きの `marker_present = true` の行が 2 つ以上／`imports.warnings` にその番号が出ている |
+| 中身が変わった | 前回と最新の `snippet_hash` が違う（要確認の番号は除く） |
+| 回答のあとにコードが変わったか | 回答日時より前の最後の取込みと、最新の取込みの `snippet_hash` を比べる |
+| 回答済みなのに未修正 | `karis.status = answered` |
+| 誰がいつ状態を変えたか | `kari_status_histories` |
+| 質問をいつ送り、誰が承認したか | `questions.sent_at`・`sent_by` |
+| AI の案が古くなったか | その質問を作った `ai_requests.input_hash` と、今の仮置きの情報の指紋が違う |
+| AI の費用・回数（上限） | `ai_requests` のトークン数・件数を数える |
+| 仮置きがコードのどの関数にあるか | 同じ取込みの `graph_runs`（完了）の `graph_kari_links` |
+| 次に使える番号 | そのプロジェクトの `karis.code` の最大＋1 |
+
+## 6. 仮置きの状態の流れ
+```mermaid
+stateDiagram-v2
+    [*] --> unasked: 取込みで新しい番号を見つけた
+    unasked --> asked: 質問を送信
+    asked --> unasked: 質問を取り下げ
+    asked --> answered: お客様が回答
+    answered --> fixed: 開発者が「修正済み」に
+    fixed --> answered: 開発者が取り消す（押し間違い・直っていなかった）
+    fixed --> [*]
+```
+- 質問は 1 往復で終わる：回答が入ったら質問は `closed` になり、回答 URL も使えなくなる。
+- 送信中の質問は、仮置き 1 つにつき 1 つまで。2 つ目を送るには、1 つ目を取り下げるか、答えてもらう。
+- 回答 URL は送ったときの返事でだけ見せる。DB にはハッシュしか持たないので、あとから見せることはできない。コピーしそこねたら、取り下げて作り直す（2026-12-08 の決定）。
+- 履歴の `cause`：`import`（取込みで作った）／`question_sent`（送信）／`question_withdrawn`（取り下げ）／`answered`（お客様の回答）／`manual`（開発者の操作：修正済みにする・取り消す）。`import`・`answered` のときは `changed_by` が空。
+- AI の案を採らないときは、作り直す（新しい `ai_requests`）か、手で書く。「却下」は記録せず、「送信＝承認」とする。
+
+## 7. GitHub との連携（OAuth）
+取込みは、GitHub の OAuth でアカウントを連携し、GitHub API でリポジトリを読む（2026-12-08 の決定）。
+
+- 開発者は GitHub と連携し、`users.github_id`・`github_login`・`github_token` に保存する。
+- `github_token` は Laravel の `encrypted` キャストで暗号化して保存し、API では絶対に返さない（モデルの `$hidden` に入れる）。
+- 取込みは、取り込む人（`imports.imported_by`）のトークンで読む。その人がリポジトリを読めなければ失敗し、`error_message` に理由が入る。
+- 公開リポジトリなら、トークンがなくても読める（デモで、このリポジトリ自身を取り込むとき）。
+- 取り込むブランチは、MVP ではリポジトリの既定のブランチにする（`projects` に列を足さない）。
+- OAuth には Laravel Socialite を使う想定。ライブラリを足すので、B1 の PR で理由を書く（AGENTS.md）。
+
+## 8. まだ決まっていないこと
+| 決まっていないこと | 影響する所 | どこで決まる |
+|---|---|---|
+| ログインを GitHub だけにするか（パスワードのログインを残すか）。GitHub だけなら `users.password` は空でよく、登録・パスワード再設定の画面が要らない | `users`、B1 #20、F1 #14、`docs/api.md` のログイン | B1 #20（担当A）と F1 #14（担当C） |
+| 非公開のリポジトリを読むための権限（OAuth の scope）。`repo` は書き込みまで含む広い権限 | §7 | B1 #20 |
+| zip を予備に残すか | `imports.source_type` | Q1 |
+| push での自動取込みを足すとき、`imports` に「きっかけ（手動／push）」の列を足す | `imports` | M3 以降。足すときにマイグレーションを 1 本 |
+| Q5（使う AI・費用の負担・上限・キーの管理者） | `ai_requests` で数えられる形にしてある | C5 #9（PR #56） |
+| AI の候補の表（グラフの確定した事実と混ぜない） | グラフの表 | G3 #38 |
+
+## 9. API 仕様（`docs/api.md`、PR #62）とそろえること
+`docs/api.md` は「DB に同じ意味の列があるものは、列名と同じにする」としているので、次をそろえたい。
+
+| 項目 | `docs/api.md`（PR #62） | この文書 |
+|---|---|---|
+| 取込みが失敗した理由 | `failure_reason`（DB に列がない、と未決） | `imports.error_message`（2026-12-08 の決定）。API の名前も `error_message` に |
+| プロジェクトの説明 | 外した | `projects.description` を持つ（2026-12-08 の決定。プロジェクト一覧の画面の構想にある） |
+| メンバーを足せる人 | 作った人だけ（未決） | そのプロジェクトのメンバーなら誰でも（2026-12-08 の決定） |
+| 「目印だけ消えたか判断できない」をどこから出すか | 未決 | K2 が `imports.warnings` に `removal_unclear` を足す（§4 の 4） |
+| 非公開のリポジトリのトークン | どの画面で入れるか未決 | 画面では入れない。GitHub と連携したトークンを使う（§7） |
+
+## 10. 変更の履歴
+| 日付 | 何を変えたか |
+|---|---|
+| 2026-12-05 | 手書きの 5 表（ユーザー・プロジェクト・仮置き・質問・回答） |
+| 2026-12-07 | 案 v2（10 表）。チーム MTG で決定 |
+| 2026-12-08 | PR #54・#55・#56 のやりとりと 12/08 の決定を反映して 15 表に（`ai_requests` とグラフの 4 表、`imports.error_message`、`projects.description` など）。取込みは GitHub の OAuth にし、`users` に GitHub の列を足した。この文書を `docs/db.md` として初めてリポジトリに入れた |
