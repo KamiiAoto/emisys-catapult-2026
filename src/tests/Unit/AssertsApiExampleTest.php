@@ -266,6 +266,27 @@ class AssertsApiExampleTest extends TestCase
         $this->assertMatchesApiExample('broken', '{"a": 1}');
     }
 
+    public function test_例を複数渡したとき_先の例と同じ形でも_あとの例がなければ落ちる(): void
+    {
+        $this->expectShapeError('例の JSON がない：tests/Fixtures/api-examples/missing-example.json');
+        $this->assertMatchesApiExample(['show', 'missing-example'], '{"data": {"id": 2, "name": "b", "archived_at": null}}');
+    }
+
+    public function test_例を複数渡したとき_先の例と同じ形でも_あとの例が壊れていれば落ちる(): void
+    {
+        $this->writeExample('ok', '{"a": 1}');
+        $this->writeExample('broken', '{"a": 1,}');
+
+        $this->expectShapeError('例の JSON が読めない');
+        $this->assertMatchesApiExample(['ok', 'broken'], '{"a": 2}');
+    }
+
+    public function test_例に問題があれば_レスポンスより先に知らせる(): void
+    {
+        $this->expectShapeError('例の JSON がない：tests/Fixtures/api-examples/nope.json');
+        $this->assertMatchesApiExample('nope', '<h1>Server Error</h1>');
+    }
+
     public function test_一覧で違うときは_違いがいちばん少ない例の要素との差を出す(): void
     {
         // 2つ目の例の要素（updated_at が null）とは id だけが違う。1つ目とは id と updated_at の2つが違う

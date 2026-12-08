@@ -38,6 +38,13 @@ trait AssertsApiExample
         $names = (array) $names;
         $this->assertNotEmpty($names, '例のファイル名を1つ以上渡す');
 
+        // 比べる前に、渡された例をすべて読む。途中の例と一致して通っても、
+        // あとの例がない・壊れているのを見逃さないため（基準が正しいかと、形が合うかを分ける）
+        $examples = [];
+        foreach ($names as $name) {
+            $examples[] = [$name, $this->loadApiExample($name)];
+        }
+
         $json = $actual instanceof TestResponse ? (string) $actual->getContent() : $actual;
         try {
             // オブジェクトは stdClass のまま読み、配列と区別する
@@ -49,9 +56,9 @@ trait AssertsApiExample
 
         // 例ごとに比べ、どれか1つと同じ形なら通す。どれとも違えば、違いがいちばん少ない例を報告する
         $best = null;
-        foreach ($names as $name) {
+        foreach ($examples as [$name, $example]) {
             $errors = [];
-            $this->compareApiShape($this->loadApiExample($name), $actualData, '$', $errors);
+            $this->compareApiShape($example, $actualData, '$', $errors);
             if ($errors === []) {
                 $this->addToAssertionCount(1);
 

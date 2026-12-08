@@ -12,6 +12,7 @@ DB・API・画面を別々の人が作っても、1か所の変更がほかの�
 - バックのテストでは `Tests\Concerns\AssertsApiExample` の `assertMatchesApiExample('<リソース>/<名前>', $response)` で、レスポンスが例と同じ形（キーと型）かを確かめる。値は比べない。
   - 例にないキーがあると落ちる。例の null は「null だけ」の意味。null になりうる値は、配列の中なら値が入った要素と null の要素を例に並べ、単体のレスポンスなら例のファイルを分けて `assertMatchesApiExample(['projects/show', 'projects/show-archived'], $response)` のように複数渡す（どれか1つと同じ形なら通る。詳しくはトレイトのコメント）。
   - 見るのは形だけ。ステータスコードは `$response->assertOk()` などで別に確かめる。
+  - 形が合っても、API の約束をすべて満たすとは限らない。値の範囲（`open`・`closed` のどちらかだけ、日時の書式など）、ID の指す先があるか、状態どうしの決まりは、それぞれのテストで確かめる。null になりうる項目や、ある時だけ出るキーの組み合わせが増えてきたら、JSON Schema に乗り換えるかを C2 で決め直す。
   - `{}` と `[]` を区別するため、レスポンス（`TestResponse`）か JSON の文字列を渡す。PHP の配列は渡せない。
 
 ## 3. そのほか
