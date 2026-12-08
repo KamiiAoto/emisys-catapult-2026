@@ -16,6 +16,10 @@
 - 層と境界のルールは `docs/architecture.md` に従う（API はモデルを直接返さず `JsonResource` を通す、など）。合わないところは黙って外さず、先に PR でルールのほうを直す。
 - 秘密情報（API キー、パスワード）をコードやコミットに入れない。`.env` に書き、`.env.example` には項目名だけを足す。
 
+## ブランチ
+- 作業は **`develop` から**切ったブランチで行う。名前は `feature/`・`fix/`・`docs/`・`chore/` ＋ `タスクID-英小文字の短い説明`（例：`feature/C1-db-design`）。タスク ID のない作業は `chore/英小文字の短い説明`。PR の宛先は **`develop`**。
+- `main` へは、節目に `develop` からの PR でだけ取り込む。この PR は **Merge commit** でマージする（Squash・Rebase にしない）。
+
 ## 変更したら
 - 機能を足したらテスト（`src/tests/Feature/`）も足す。
 - 終える前に次を通す（CI でも同じものが走る）：
@@ -26,7 +30,7 @@
 - PR の説明は `.github/pull_request_template.md` に沿って書き、**「確かめ方」** に実際に確かめた手順を書く。
 
 ## やらないこと
-- `main` への直接 push、force push。
+- `main`・`develop` への直接 push、force push。
 - 頼まれていない大きなリファクタリングや、ライブラリの追加（足すときは PR で理由を書く）。
 - `docker compose down -v` など DB の中身を消す操作を、確認なしに行う。
 

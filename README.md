@@ -56,11 +56,25 @@ docker compose exec app php artisan migrate
 | ログを見る | `docker compose logs -f web app node` |
 | DB を空にしてやり直す | `docker compose down -v`（**データが消える**） |
 
-## 開発の流れ
+## 開発の流れ（ブランチ）
+```
+main     ──────────────●────────────────●──────→  節目ごとに develop を取り込む（動くことが確認できた版）
+                       ↑ PR             ↑ PR
+develop  ──●───●───●───●───●───●───●───●──────→  ふだんの開発の合流先（既定のブランチ）
+           ↑PR ↑PR ↑PR     ↑PR
+feature/…  ○───○   ○───○   ○───○                    1つの Issue ごとに develop から切る（例：feature/F1-login）
+```
 1. やることを Issue にする（テンプレートあり）。
-2. `main` からブランチを切る：`feature/<内容>`、`fix/<内容>`（例：`feature/login`）。
-3. 小さめにコミットして push し、PR を出す。PR テンプレートの **「確かめ方」** を必ず書く。
-4. CI が緑 + 1 人以上のレビューで `main` にマージ。`main` に直接 push しない。
+2. **`develop` から**ブランチを切る：`feature/`（機能）・`fix/`（バグ直し）・`docs/`（文書）・`chore/`（設定など）＋ `タスクID-英小文字の短い説明`。例：`feature/F1-login`。タスク ID のない作業は `chore/英小文字の短い説明`（例：`chore/ci-cache`）
+   ```bash
+   git switch develop && git pull
+   git switch -c feature/F1-login
+   ```
+3. 小さめにコミットして push し、**`develop` 宛て**に PR を出す（既定のブランチが `develop` なので、そのまま作れば宛先は `develop`）。PR テンプレートの **「確かめ方」** を必ず書き、説明には、Issue を終わらせる PR なら `Closes #番号`、途中の PR なら `関連 #番号` を書く（`Closes` はマージした瞬間に Issue を閉じるため）。
+4. CI が緑 ＋ 1 人以上の承認で `develop` にマージ。
+5. マイルストーンの節目（メンターミーティングの前など）に、`develop` → `main` の PR を出して取り込む。`main` は「いつでもデモできる版」。
+   - この PR は **「Create a merge commit」でマージする**（Squash・Rebase にしない）。Squash・Rebase だと、GitHub が develop と main を別の履歴と見なし、次の取り込みで同じ変更が差分に出たり、不要なコンフリクトが起きたりする。
+6. `main` と `develop` には直接 push しない（どちらも保護している）。
 
 ## つまずきやすいところ
 - **8080 / 5173 / 3307 が使用中**：`compose.yaml` の `ports` の左側の番号を変える。

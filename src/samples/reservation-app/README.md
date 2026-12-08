@@ -19,9 +19,10 @@
 - `fixed/` は `unmarked/` に下の表の「直した中身」を当てたもの。
 - `refactored/` は `marked/` をもとに手で書き換えたもの（3 ファイルだけ）。
 - 版どうしの関係は `src/tests/Unit/SampleProjectTest.php` で確かめている。
+- `expected/marked.json` は、`marked/` を読み取ったときに期待する出力（書式は `docs/marker.md`）。`marked/` を直したら、これも直すこと（ずれると `MarkerExampleTest` が落ちる）。
 
 ## 仕込んだ目印
-行番号は `marked/` のもの。目印の書式は C3（`docs/marker.md`）で正式に決める。それまでは `コメント記号 KARI(Q-数字3桁): 説明` で書いている。
+行番号は `marked/` の目印の行。目印の書式は `docs/marker.md`。
 
 | ID | ファイル | 行 | コメント記号 | すぐ下の行（仮置きした値） | お客様の回答（想定） | `fixed/` で直した中身 |
 |---|---|---|---|---|---|---|
