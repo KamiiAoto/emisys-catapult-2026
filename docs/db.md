@@ -23,6 +23,7 @@ erDiagram
     question_options |o--o{ answers : "選ばれる"
     karis ||--o{ ai_requests : "AI を呼んだ記録"
     questions |o--o{ ai_requests : "作った案"
+    ai_requests |o--o{ questions : "今の下書きに使っている案"
     imports ||--o{ graph_runs : "その版の地図"
     graph_runs ||--o{ graph_nodes : "点"
     graph_runs ||--o{ graph_edges : "辺"
@@ -99,8 +100,9 @@ erDiagram
     questions {
         bigint id PK
         bigint kari_id FK
+        bigint ai_request_id FK "今の下書きに使っている AI 案（手で書いたら空）"
         text ai_body "AI の案（そのまま残す）"
-        text body "送った文"
+        text body "質問の文（下書きの間は直せる）"
         text dev_note "開発者向けメモ"
         string status "draft／sent／closed"
         bigint created_by FK "users"
@@ -111,14 +113,14 @@ erDiagram
     }
     question_options {
         bigint id PK
-        bigint question_id FK
+        bigint question_id FK "下書きの間から持つ"
         string label "A／B／C"
         text body "選択肢の文（AI の label）"
         int sort_order "並び順"
     }
     answers {
         bigint id PK
-        bigint question_id FK
+        bigint question_id FK "1 つの質問に 1 行（unique）"
         bigint question_option_id FK "選んだ選択肢（空でもよい）"
         text body "自由記述（空でもよい）"
         string respondent_name "回答者の名前（任意）"
@@ -177,7 +179,7 @@ erDiagram
 | `kari_locations` | 取込みごとの、目印の場所・抜粋・ハッシュ | K2 #30・K3 #31 |
 | `kari_status_histories` | 仮置きの状態を、いつ・誰が・なぜ変えたか | B3 #22 |
 | `questions` | お客様への質問（AI の案と、送った文） | B4 #23・A2 #32 |
-| `question_options` | 送った質問の選択肢 | B4 #23 |
+| `question_options` | 質問の選択肢。下書きの間から持ち、下書きの間だけ直せる（AI の元の案は `ai_requests.response` に残す） | B4 #23 |
 | `answers` | お客様の回答（選んだ選択肢＋自由記述） | B5 #24 |
 | `ai_requests` | AI を呼んだ記録（古くなった判定・費用の上限） | A1 #28・A2 #32 |
 | `graph_runs`・`graph_nodes`・`graph_edges`・`graph_kari_links` | 取込みごとのコード構造グラフと、目印との結び付き | G1 #29・G6 #63 |
@@ -192,8 +194,8 @@ erDiagram
 | `karis` | `unique(project_id, code)`、索引 `(project_id, status)` | 番号はプロジェクトの中で一意。`first_import_id` は空にできない（仮置きは必ず取込みから生まれる） |
 | `kari_status_histories` | 索引 `(kari_id, created_at)` | 状態を変える処理は 1 か所（例：`Kari::changeStatus()`）にまとめ、そこで必ず 1 行足す |
 | `kari_locations` | 索引 `(import_id, kari_id)`。一意なし | 同じ取込みに同じ仮置きが 2 行ありうる（同じ番号が 2 か所＝`duplicate_code`） |
-| `questions` | `unique(answer_token_hash)` | 送信中（`sent`）の質問は仮置き 1 つにつき 1 つまで。DB では守れないので、送信の API で仮置きの行をロックして確かめる |
-| `answers` | — | 選択肢がその質問のものかは、B5 の入力チェックで確かめる |
+| `questions` | `unique(answer_token_hash)` | 終わっていない質問（`draft`・`sent`）は仮置き 1 つにつき 1 つまで。DB の一意制約では書けないので、作る・送る API で仮置きの行をロックしてから確かめる（`lockForUpdate`）。`ai_request_id` は AI で作る・作り直すと新しい `ai_requests` に書き換え、失敗したときは変えない |
+| `answers` | `unique(question_id)` | 質問は 1 往復なので、二重登録は DB で止める。選択肢がその質問のものかは、B5 の入力チェックで確かめる |
 | `graph_nodes` | `unique(graph_run_id, node_key)`、`unique(graph_run_id, id)` | 後者は、辺とリンクから組で参照するため |
 | `graph_edges` | 外部キー `(graph_run_id, source_node_id)` → `graph_nodes(graph_run_id, id)`（target も同じ） | 別の地図の点と結べない |
 | `graph_kari_links` | 外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)` | 「同じ取込みの目印とだけ結ぶ」は外部キーで守れないので、G6 で確かめる。`ambiguous` は候補の点ごとに 1 行 |
@@ -203,16 +205,16 @@ erDiagram
 
 1. 取り込むたびに `imports` に 1 行足す。失敗しても行は残す（`status = failed`、`error_message` に理由）。
 2. GitHub から、取り込む人（`imported_by`）のトークンでリポジトリを読む（§7）。読んだコミットを `commit_sha` に入れる。
-3. K1 の `markers` を 1 件ずつ見る：
-   - DB にない番号 → `karis` を作る（`first_import_id` は今回、`status = unasked`、履歴に `cause = import`）。
-   - `kari_locations` に `marker_present = true` で 1 行足す。`karis.description` を最新で上書きする。
-4. 前回あって今回 `markers` にない番号：
-   - `warnings` に同じ番号の `no_snippet` か `invalid_format`（`code` 付き）がある → **要確認**（行は作らない）。
-   - それ以外 → 前回と同じファイルの、前回の行の前後 10 行で、前回の `snippet_hash` と同じ行を探す。
-     - ちょうど 1 か所 → その場所を `marker_present = false` で記録する（**目印だけ消えた**）。
-     - 2 か所以上 → **要確認**。行は作らず、`imports.warnings` に `removal_unclear`（`code`・`file`・`line` 付き）を K2 が足す。
-     - 0 か所 → 行を作らない（**目印ごと消えた**）。
-5. 同じ番号が 2 か所（`duplicate_code`）→ どれも `marker_present = true` で記録し、その番号は消えた・変わったの判定をせず **要確認**。
+3. K1 の `markers` にある場所は、判定に関係なく `kari_locations` に `marker_present = true` で 1 行ずつ足す（同じ番号が 2 か所なら 2 行）。DB にない番号は `karis` を作る（`first_import_id` は今回、`status = unasked`、履歴に `cause = import`）。`karis.description` は最新で上書きする。
+4. 仮置きごとに、前回（その仮置きの `kari_locations` が最後に記録された取込み）と突き合わせる。**上から順に見て、最初に当てはまった判定にする。要確認は正常な突き合わせより先に見る**（`docs/marker.md` §6 の表と同じ順）。
+   1. 前回の場所のファイルが `unreadable_file` → **要確認**（`markers` にこの番号がなくても「消えた」にしない）。
+   2. この番号の警告（`duplicate_code`・`no_snippet`・`code` のある `invalid_format`）がある → **要確認**。正常な目印が 1 か所あっても、こちらを先にする。
+   3. `markers` に 1 か所だけある → 変わらず／場所が移った／中身が変わった。
+   4. どこにもない → 前回と同じファイルの、前回の行の前後 10 行で、前回の `snippet_hash` と同じ行を探す。
+      - ちょうど 1 か所 → その場所を `marker_present = false` で記録する（**目印だけ消えた**）。
+      - 2 か所以上 → **要確認**。行は作らず、`imports.warnings` に `removal_unclear`（`code`・`file`・`line` 付き）を K2 が足す。
+      - 0 か所 → 行を作らない（**目印ごと消えた**）。
+5. 前回 2 か所以上に記録されていた番号を、今回の場所とどう比べるかは K2 で決める。DB は前回の行を全部残すので、どの比べ方でも作れる。
 6. `warnings` は `imports.warnings` にそのまま入れる（K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file` と、K2 が足す `removal_unclear`）。
 7. 分かっている限界：ファイルを移動すると「目印ごと消えた」になる。値を定数に切り出すと、目印と値が離れる（サンプルの `refactored/` の Q-006）。X2・グラフで精度を上げる。
 
@@ -220,15 +222,15 @@ erDiagram
 | 知りたいこと | 取り方 |
 |---|---|
 | 今の目印の場所 | 最新の成功した取込みの `kari_locations`（`marker_present = true`） |
-| 目印が消えた仮置き | 最新の成功した取込みに `marker_present = true` の行がない（要確認のものを除く） |
+| 目印が消えた仮置き | 最新の成功した取込みに `marker_present = true` の行がなく、要確認でもない（§4 の 4 を順に見た結果。行がないだけでは「消えた」にしない） |
 | 目印だけ消えた | 最新の成功した取込みに `marker_present = false` の行がある |
-| 要確認 | 最新の取込みで、同じ仮置きの `marker_present = true` の行が 2 つ以上／`imports.warnings` にその番号が出ている |
+| 要確認 | 最新の取込みの `imports.warnings` に、その番号の警告（`duplicate_code`・`no_snippet`・`invalid_format`・`removal_unclear`）がある／前回の場所のファイルが `unreadable_file` にある |
 | 中身が変わった | 前回と最新の `snippet_hash` が違う（要確認の番号は除く） |
 | 回答のあとにコードが変わったか | 回答日時より前の最後の取込みと、最新の取込みの `snippet_hash` を比べる |
 | 回答済みなのに未修正 | `karis.status = answered` |
 | 誰がいつ状態を変えたか | `kari_status_histories` |
 | 質問をいつ送り、誰が承認したか | `questions.sent_at`・`sent_by` |
-| AI の案が古くなったか | その質問を作った `ai_requests.input_hash` と、今の仮置きの情報の指紋が違う |
+| AI の案が古くなったか | `questions.ai_request_id` がさす `ai_requests.input_hash` と、今の仮置きの情報の指紋が違う（下書きだけ） |
 | AI の費用・回数（上限） | `ai_requests` のトークン数・件数を数える |
 | 仮置きがコードのどの関数にあるか | 同じ取込みの `graph_runs`（完了）の `graph_kari_links` |
 | 次に使える番号 | そのプロジェクトの `karis.code` の最大＋1 |
@@ -245,7 +247,9 @@ stateDiagram-v2
     fixed --> [*]
 ```
 - 質問は 1 往復で終わる：回答が入ったら質問は `closed` になり、回答 URL も使えなくなる。
-- 送信中の質問は、仮置き 1 つにつき 1 つまで。2 つ目を送るには、1 つ目を取り下げるか、答えてもらう。
+- 終わっていない質問（`draft`・`sent`）は、仮置き 1 つにつき 1 つまで。2 つ目を作るには、1 つ目を取り下げるか、答えてもらう。
+- お客様の回答は、`answers` を足す・質問を `closed`・仮置きを `answered`・履歴を足す、の 4 つを 1 つのトランザクションで行う。
+- AI で作っている間に下書きが変わったときの扱い（後から返った案で上書きしない条件）は A1・A2 で決める。DB は `questions.ai_request_id` と `updated_at` で確かめられる形にしてある。
 - 回答 URL は送ったときの返事でだけ見せる。DB にはハッシュしか持たないので、あとから見せることはできない。コピーしそこねたら、取り下げて作り直す（2026-12-08 の決定）。
 - 履歴の `cause`：`import`（取込みで作った）／`question_sent`（送信）／`question_withdrawn`（取り下げ）／`answered`（お客様の回答）／`manual`（開発者の操作：修正済みにする・取り消す）。`import`・`answered` のときは `changed_by` が空。
 - AI の案を採らないときは、作り直す（新しい `ai_requests`）か、手で書く。「却下」は記録せず、「送信＝承認」とする。
@@ -283,6 +287,10 @@ stateDiagram-v2
 | 「目印だけ消えたか判断できない」をどこから出すか | 未決 | K2 が `imports.warnings` に `removal_unclear` を足す（§4 の 4） |
 | 非公開のリポジトリのトークン | どの画面で入れるか未決 | 画面では入れない。GitHub でログインしたときのトークンを使う（§7） |
 | 登録・ログイン（4-1・4-2） | メールとパスワード | GitHub でログインだけ（§7）。4-1 登録はなくなり、4-2 は GitHub へ移る入口と、戻ってくる先の 2 つになる。4-3 ログアウト・4-4 ログイン中の人はそのまま |
+| 「修正済み」の取消し（6-4） | なし | 開発者が取り消せる（`fixed` → `answered`。2026-12-08 の決定、§6）。6-4 で `answered` も送れるように |
+| 取り下げ（7-6）の履歴の `cause` | `manual` | `question_withdrawn`（2026-12-08 の決定、§6。開発者の操作と見分けるため） |
+| 送る前の選択肢 | 7-2・7-3 で直せる | そのまま。DB も下書きの間から `question_options` に持つ（§3） |
+| `ai_stale`（7-5） | `ai_requests.input_hash` と比べる | `questions.ai_request_id` がさす `ai_requests` と比べる（§5） |
 | メンバーを足す（5-4） | 登録済みの開発者をメールで探す | 足したい人が一度 GitHub でログインしていれば、メールで探せる。GitHub のユーザー名（`github_login`）でも探せるようにするかは C2 で決める |
 
 ## 10. 変更の履歴
@@ -292,3 +300,4 @@ stateDiagram-v2
 | 2026-12-07 | 案 v2（10 表）。チーム MTG で決定 |
 | 2026-12-08 | PR #54・#55・#56 のやりとりと 12/08 の決定を反映して 15 表に（`ai_requests` とグラフの 4 表、`imports.error_message`、`projects.description` など）。取込みは GitHub の OAuth にし、`users` に GitHub の列を足した。この文書を `docs/db.md` として初めてリポジトリに入れた |
 | 2026-12-08 | ログインを GitHub だけにした。`users` からパスワードの列を外し、ログインの流れを §7 に書いた。API 仕様への影響を §9 に足した |
+| 2026-12-09 | PR #66 の担当D のレビューを受けて直した。`questions.ai_request_id` を足した（`ai_stale` の判定に使う案を 1 つに決める）。選択肢は下書きの間から `question_options` に持つ。終わっていない質問（`draft`・`sent`）は仮置き 1 つにつき 1 つまで。`answers` に `unique(question_id)`。回答の更新は 1 つのトランザクション。§4 の突き合わせを `docs/marker.md` §6（6d019f3）の順にそろえた（`unreadable_file`・同じ番号の警告を先に見る） |
