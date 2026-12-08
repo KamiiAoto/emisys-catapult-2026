@@ -1,0 +1,11 @@
+# PHPStan（Larastan）の設定。レベルは 0〜10。上げるほど厳しい
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    level: 5
+    paths:
+        - app/
+        - routes/
+        - database/
+        - tests/

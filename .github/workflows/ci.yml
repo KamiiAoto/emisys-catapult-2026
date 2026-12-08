@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.3'          # docker/php/Dockerfile とそろえる
+          php-version: '8.5'          # docker/php/Dockerfile とそろえる
           tools: composer:v2
       - run: composer install --no-interaction --prefer-dist --no-progress
       - name: 準備
@@ -25,6 +25,8 @@ jobs:
           php artisan key:generate
       - name: コードの書き方チェック（Pint）
         run: ./vendor/bin/pint --test
+      - name: 静的解析（PHPStan / Larastan、設定は phpstan.neon）
+        run: ./vendor/bin/phpstan analyse --no-progress --memory-limit=1G
       - name: テスト（DB はメモリ上の SQLite。phpunit.xml で設定）
         run: php artisan test
 
@@ -42,4 +44,6 @@ jobs:
           cache: npm
           cache-dependency-path: src/package-lock.json
       - run: npm ci
+      - name: Lint（ESLint、設定は eslint.config.js）
+        run: npm run lint
       - run: npm run build

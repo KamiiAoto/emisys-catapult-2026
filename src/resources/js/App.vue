@@ -7,7 +7,9 @@ const count = ref(0);
 
 <template>
     <main class="min-h-screen flex flex-col items-center justify-center gap-4">
-        <h1 class="text-2xl font-semibold">emisys-catapult-2026</h1>
+        <h1 class="text-2xl font-semibold">
+            emisys-catapult-2026
+        </h1>
         <p>Laravel + Vue が動いています。</p>
         <button
             class="rounded bg-blue-600 px-4 py-2 text-white hover:bg-blue-700"

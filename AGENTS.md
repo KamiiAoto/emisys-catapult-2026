@@ -11,14 +11,18 @@
 
 ## 書き方
 - PHP は Laravel の流儀に従う（ルーティング → コントローラ → モデル。DB の変更は必ずマイグレーションで）。
-- 整形は Pint（`docker compose exec app ./vendor/bin/pint`）。CI で `pint --test` を通す。
+- 整形は Pint（`docker compose exec app ./vendor/bin/pint`）。静的解析は PHPStan（Larastan、レベル 5）、フロントは ESLint。
 - Vue は `<script setup>` の Composition API で書く。
 - 層と境界のルールは `docs/architecture.md` に従う（API はモデルを直接返さず `JsonResource` を通す、など）。
 - 秘密情報（API キー、パスワード）をコードやコミットに入れない。`.env` に書き、`.env.example` には項目名だけを足す。
 
 ## 変更したら
 - 機能を足したらテスト（`src/tests/Feature/`）も足す。
-- 終える前に `docker compose exec app php artisan test` と `./vendor/bin/pint --test` を通す。
+- 終える前に次を通す（CI でも同じものが走る）：
+  - `docker compose exec app php artisan test`（テスト）
+  - `docker compose exec app ./vendor/bin/pint --test`（PHP の書き方）
+  - `docker compose exec app ./vendor/bin/phpstan analyse --memory-limit=1G`（PHP の静的解析。型の食い違いなど）
+  - `docker compose exec node npm run lint`（JavaScript / Vue の Lint。`npm run lint:fix` で自動修正）
 - PR の説明は `.github/pull_request_template.md` に沿って書き、**「確かめ方」** に実際に確かめた手順を書く。
 
 ## やらないこと
