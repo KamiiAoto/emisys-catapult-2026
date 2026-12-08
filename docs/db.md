@@ -154,6 +154,7 @@ erDiagram
     graph_edges {
         bigint id PK
         bigint graph_run_id FK
+        string edge_key "run と組で一意"
         bigint source_node_id FK "(graph_run_id, id) で参照"
         bigint target_node_id FK "(graph_run_id, id) で参照"
     }
@@ -197,7 +198,7 @@ erDiagram
 | `questions` | `unique(answer_token_hash)` | 終わっていない質問（`draft`・`sent`）は仮置き 1 つにつき 1 つまで。DB の一意制約では書けないので、作る・送る API で仮置きの行をロックしてから確かめる（`lockForUpdate`）。`ai_request_id` は AI で作る・作り直すと新しい `ai_requests` に書き換え、失敗したときは変えない |
 | `answers` | `unique(question_id)` | 質問は 1 往復なので、二重登録は DB で止める。選択肢がその質問のものかは、B5 の入力チェックで確かめる |
 | `graph_nodes` | `unique(graph_run_id, node_key)`、`unique(graph_run_id, id)` | 後者は、辺とリンクから組で参照するため |
-| `graph_edges` | 外部キー `(graph_run_id, source_node_id)` → `graph_nodes(graph_run_id, id)`（target も同じ） | 別の地図の点と結べない |
+| `graph_edges` | `unique(graph_run_id, edge_key)`、外部キー `(graph_run_id, source_node_id)` → `graph_nodes(graph_run_id, id)`（target も同じ） | 別の地図の点と結べない |
 | `graph_kari_links` | 外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)` | 「同じ取込みの目印とだけ結ぶ」は外部キーで守れないので、G6 で確かめる。`ambiguous` は候補の点ごとに 1 行 |
 
 ## 4. 取込みのルール（K2・K3）
@@ -301,3 +302,4 @@ stateDiagram-v2
 | 2026-12-08 | PR #54・#55・#56 のやりとりと 12/08 の決定を反映して 15 表に（`ai_requests` とグラフの 4 表、`imports.error_message`、`projects.description` など）。取込みは GitHub の OAuth にし、`users` に GitHub の列を足した。この文書を `docs/db.md` として初めてリポジトリに入れた |
 | 2026-12-08 | ログインを GitHub だけにした。`users` からパスワードの列を外し、ログインの流れを §7 に書いた。API 仕様への影響を §9 に足した |
 | 2026-12-09 | PR #66 の担当D のレビューを受けて直した。`questions.ai_request_id` を足した（`ai_stale` の判定に使う案を 1 つに決める）。選択肢は下書きの間から `question_options` に持つ。終わっていない質問（`draft`・`sent`）は仮置き 1 つにつき 1 つまで。`answers` に `unique(question_id)`。回答の更新は 1 つのトランザクション。§4 の突き合わせを `docs/marker.md` §6（6d019f3）の順にそろえた（`unreadable_file`・同じ番号の警告を先に見る） |
+| 2026-12-09 | `graph_edges` に `edge_key`（`graph_run_id` と組で一意）を足した。PR #55 §4.1 の、DB の連番 ID と論理識別子を分ける案に合わせた |
