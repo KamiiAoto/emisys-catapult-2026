@@ -9,7 +9,13 @@
 | **確定事項** | C4 サンプル（`src/samples/reservation-app/`、4版・各7ファイル）が `develop` にマージ済み（Issue #8 closed）。開発・CI 環境は PHP 8.5 / Laravel 13 / MySQL 8.4 / PHPStan L5 / ESLint。 |
 | **提案（本書で合意を求める内容）** | 12/22 最小版の対象範囲（C4 の `app/*.php`）、ノード型・辺型、グラフ契約・不変条件、DB 保存案、KARI 照合契約案（`direct` / `enclosing_fallback` 区別および `out_of_scope` / `unmatched` 分離）、部分グラフ表示の受け渡し案。 |
 | **未決事項（他担当・全体合意待ち）** | C1（#5）の確定 ER 図、C2（#6）の公開 API 仕様、C3（#7・PR #54 未マージ）の KARI 行・ハッシュ・重複 ID 規則、Q1（取込み方法）・Q3（仮置きタイミング）、解析対象言語の正式範囲、`CONSTANT` ノードを初期範囲に含めるか否か、使用する PHP 構文解析ライブラリの正式採用。 |
+### 担当間の確認状況（12/8）
 
+- A担当（C1・D1）から、グラフ用の4テーブル構成、取込み単位の kari_locations との接続、端点整合性、公開制御、旧版履歴の保持について実装可能との回答を得た。
+- C1では4テーブルの名前と接続関係をER図に反映し、物理カラム・制約の詳細はG1の実装時に協議する。
+- A担当は、12/22最小版のノード型・辺型と、構文解析ライブラリを別PRで追加する方針にも賛同している。
+- B担当とのG0接続契約の正式合意、およびC2との公開API仕様の確定は引き続き必要とする。
+- 参照：[PR #55へのA担当の回答](https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#issuecomment-7504153650)
 ---
 
 ## 1. 目的と 12/22 最小版（MVP）の対象範囲
@@ -69,7 +75,8 @@
   - `project_id`・`import_id`（A/B 担当が管理する取込み ID）
   - `revision`（取得元の版識別子。Git ならコミット SHA、ZIP 等なら版ラベル）
   - `manifest_sha256`（入力対象ファイル一覧と各ファイル内容ハッシュを正規化して計算した SHA-256）
-  - Git 以外の取込み方法（Q1 未決）でも、バイト列ベースで不変な取込み版を一意に特定できるようにする。
+  - 永続化では、版情報を `imports` 側で管理し、`graph_runs.import_id` から参照する。論理契約上の `snapshot` の構成は維持し、DB に同じ情報を重複保存する必要はない。
+  - Git 以外の取込み方法でも、バイト列ベースで不変な取込み版を一意に特定できるようにする。マニフェストの対象範囲・正規化規則は A/B/D 担当で協議する。
 - **相対パスと行範囲**：
   - `path` は取込みルートからの相対パス（区切りは `/`）。絶対パス、`..` を含むパス、シンボリックリンクによるルート外参照は拒否する。
   - `start_line`・`end_line` は **1 始まり・両端を含む整数**とし、`1 <= start_line <= end_line <= ファイル行数` を満たす。
@@ -96,8 +103,8 @@
   - **`failed`**：入力不正・致命的障害等により有効なグラフを生成できなかった状態。空グラフを成功と誤認しない。
 
 ### 2.5 主な不変条件（維持すべき検証基準）
-1. **ID の一意性と決定性**：ノード ID・辺 ID は 1 つの取込み（`graph_run`）内で一意とし、同一入力・同一抽出器版に対して決定的に生成する（例：`snapshot`・型・パス・修飾名・範囲・出現順等の正規化値から算出）。行移動や改名後の ID 連続性は自動保証せず、別版の同名ノードを自動同一視しない。
-2. **参照整合性**：辺の `source` と `target` は同一取込み内に実在するノード ID でなければならない。欠損端点・別版参照・重複 ID・不正な行範囲・未知の列挙値・文字列 `"false"` の真偽値扱い等の型不整合は拒否する。
+1. **ID の一意性と決定性**：ノード・辺の論理識別子（永続化時の `node_key`・`edge_key`）は `graph_run` 内でそれぞれ一意とし、同一入力・同一抽出器版に対して決定的に生成する。DB 内部の連番主キーとは分離する。行移動や改名後の ID 連続性は自動保証せず、別版の同名ノードを自動同一視しない。
+2. **参照整合性**：辺の `source` と `target` は同一 `graph_run` 内に実在するノードを参照する。DB では `(graph_run_id, id)` を用いた複合外部キーによって端点の整合性を保証する案とする。欠損端点・別 run 参照・重複論理識別子・不正な行範囲・未知の列挙値・文字列 `"false"` の真偽値扱い等の型不整合は拒否する。
 3. **上限と打切り**：ファイル数・総バイト数・ノード数・辺数・探索深さ・実行時間の上限を設定可能とし、上限到達時は無言省略せず `partial` / `failed` または `truncated: true` として記録する。
 
 ---
@@ -235,32 +242,45 @@
 
 ## 4. 他担当との接続契約（協議案）
 
-### 4.1 A 担当（C1・D1：DB 設計・永続化）との接続案
-物理テーブル名・カラム型・外部キー制約の最終決定は C1（#5）に従う。担当 D からは以下 4 単位の論理保存案を提案する。
+### 4.1 A 担当（C1・D1：DB 設計・永続化）との接続
 
-| 論理エンティティ（案） | 主な保持項目（案） | 必要な不変条件・制約 |
+A 担当から、以下の4論理エンティティ構成で実装可能との回答を得た。C1（#5）ではテーブル名と接続関係を ER 図に反映し、物理カラム型・外部キー・一意制約等の詳細は G1 の実装時に協議する。
+
+| 論理エンティティ | 主な保持項目（案） | 必要な不変条件・制約 |
 |---|---|---|
-| `graph_runs` | `id`, `project_id`, `import_id`（A 管理の `imports` を参照）, `revision`, `manifest_sha256`, `extractor_version`, `coverage_status`, `coverage_detail` | 1 つの取込み版と解析実行を紐づける。検証完了前の途中結果を公開しない（原子的公開または公開フラグ）。 |
-| `graph_nodes` | `graph_run_id`, `node_id`, `type`, `name`, `path`, `start_line`, `end_line` | `(graph_run_id, node_id)` の一意性、`project_id` / `import_id` の隔離。 |
-| `graph_edges` | `graph_run_id`, `edge_id`, `source_node_id`, `target_node_id`, `type`, `status`, `origin`, `site_path`, `site_line` | `source`・`target` は必ず**同一 `graph_run_id`** の `graph_nodes` を参照（別 run 間の混在禁止）。 |
-| `graph_kari_links` | `graph_run_id`, `kari_location_id`（B/A 管理の `kari_locations` を参照）, `node_id`（未接続時は NULL 可）, `status`, `match_level`, `precision`, `basis`, `reason` | 旧版リンクは旧 `graph_run_id` の参照を保持し、再取込みで自動消去しない。 |
+| `graph_runs` | `id`, `import_id`（A 管理の `imports` を参照）, `extractor_version`, `status`, `coverage_status`, `coverage_detail` | 取込み版と解析実行を紐づけ、検証完了前の途中結果を公開しない。 |
+| `graph_nodes` | `id`, `graph_run_id`, `node_key`, `type`, `name`, `path`, `start_line`, `end_line` | `(graph_run_id, node_key)` の一意性を保証する。 |
+| `graph_edges` | `id`, `graph_run_id`, `edge_key`, `source_node_id`, `target_node_id`, `type`, `status`, `origin`, `site_path`, `site_line` | `(graph_run_id, edge_key)` の一意性と、複合外部キーによる同一 run 内の端点整合性を保証する。 |
+| `graph_kari_links` | `graph_run_id`, `kari_location_id`, `node_id`（未接続時は NULL 可）, `status`, `match_level`, `precision`, `basis`, `reason` | 同一取込みの KARI とノードだけを結ぶ。旧版リンクの履歴を保持する。 |
 
+- `project_id`・`revision`・`manifest_sha256` は `imports` 側の情報から取得する。論理契約上の `snapshot` は維持する。
+- DB 内部の連番主キーと、決定的な論理識別子 `node_key`・`edge_key` を分離する。
+- `graph_runs.status` は作成中・完了・失敗を区別する。検証済みデータの保存完了後にのみ公開可能とする。具体的な列挙値と原子的公開の実装方式は G1 で決める。
+- 保存・実行状態の `status` と解析被覆状態の `coverage_status` は分離する。保存が完了しても解析被覆が `partial` であれば、その状態を明示する。`failed` の結果を有効なグラフとして公開しない。
+- `coverage_detail` は JSON として保存する案とする。
+- `ambiguous` の場合は候補ノードごとに行を保存する案とする。ただし、同一の `graph_run_id`・`kari_location_id` に対する候補集合として扱い、確定リンクと混同しない。候補集合内の重複防止や状態整合性の制約は G1・G2 で協議する。
+- `graph_kari_links` の参照先ノードが同一 run に属すること、および `graph_run` と `kari_location` が同一取込みに属することを保証する。後者は G2 側で必ず検証する。
 - `imports` と `kari_locations` のライフサイクル管理は A/B 担当が所有し、D 側は再実装しない。
-- G3 等の AI 候補は上記テーブルの確定事実（`confirmed`）と混ぜず、別レコードとして保存する。
+- G3 等の AI 候補は上記テーブルの確定事実（`confirmed`）と混ぜず、別レコードとして保存する。保存方式の詳細は G3 で決める。
 
 ### 4.2 B 担当（C3・K1〜K3：KARI 読取り・状態管理）との接続案
-- **受け渡し項目**：B 担当の出力（`code, file, line, snippet, snippet_hash`）を B/D 境界アダプタで受け取る（C3 の公開 JSON へ新しい必須キーを追加要求しない）。
+
+- **受け渡し項目**：B 担当の出力（`code, file, line, snippet, snippet_hash`）を B/D 境界アダプタで受け取る。C3 の公開 JSON へ新しい必須キーを追加要求しない。永続化時には `kari_location_id` と、その取込み情報を用いる。
 - **照合規則**：同一の `project_id` / `import_id`（同一版）を前提に、相対パス・対象行・抜粋ハッシュを照合し、対象行を含む最も粒度の細かい実装ノード（`METHOD` / `FUNCTION` → `CLASS` → `FILE`）を選ぶ。
   - 直接対象ノードが存在する場合（`METHOD` / `FUNCTION` 内、または拡張採用時の `CONSTANT`）は `match_level: "direct"`、初期ノード型にない要素（クラス定数等）を親ノードで受ける場合は `match_level: "enclosing_fallback"` とし、両者を混同しない。
-  - PR #54（未マージの C3 案）では `line` を対象コード行としているが、C3 確定まで行番号を推測で加算・減算しない。
-  - 同じ `code` が重複した場合（PR #54 の `duplicate_code` 等）の扱いも、C3/K2 の確定仕様に合わせてアダプタ側を追従する。
+  - PR #54 の仕様案に従い、`line` は目印コメントではなく対象コード行の行番号として扱う。行番号を推測で加算・減算しない。
+  - 同じ `code` が複数箇所に存在する場合も、各 `kari_location_id` を独立した照合対象とする。目印 ID の重複と、単一箇所に対するグラフ照合候補の複数性を混同しない。
+  - グラフと `kari_location` の取込みが一致しない場合は接続を拒否する。この条件は G2 で必ず検証する。
 - **リンク状態（`status`：5 値で明確に分離）**：
   - `linked`：同一版・ハッシュ一致で一意のノードに紐づいた（`match_level` で `direct` と `enclosing_fallback` を区別）
-  - `ambiguous`：解析対象内で同順位の候補ノードが複数あり一意に決まらない
+  - `ambiguous`：解析対象内で同順位の候補ノードが複数あり一意に決まらない。候補集合を保持し、確定リンクとは扱わない。
   - `out_of_scope`：**解析対象外**（`unsupported_language`：`Q-008` の `.sql` 等、または `excluded_path`：`vendor/` 等）のため対象ファイルのグラフが存在しない
   - `unmatched`：**解析対象内であるにもかかわらず対応ノードを特定できなかった**（`no_containing_node` / `line_out_of_range` / `snippet_hash_mismatch` / `parse_failed`、または包含フォールバックを禁止する運用を選んだ場合の `target_granularity_not_in_mvp`）
   - `stale`：グラフと KARI の取込み版が一致しない（別版を自動紐付けしない）
-- **責務分離**：KARI レコードの作成、消失（`removed_at`）、警告判定（K3）、質問・回答状態は B 担当の責務であり、D 側は KARI の状態を直接変更しない。逆向き `CALLS` 探索で影響候補を提示できるが、全修正箇所の保証にはしない。
+- **責務分離**：KARI レコードの作成、取込みごとの場所の記録、`marker_present` に基づく状態判定、消失・変更・警告の判定および質問・回答状態の管理は A/B 側の担当契約に従う。D 側は KARI の状態を直接変更しない。
+  - 読み取り不能や警告による判定不能を、仮置きの消失と独自に判断しない。
+  - `marker_present = false` の場所を G2 の照合対象に含めるかは、K2 との接続時に協議する。
+  - 逆向き `CALLS` 探索で影響候補を提示できるが、全修正箇所の保証にはしない。
 
 ### 4.3 G5（部分グラフAPI・描画部品）とC2・F4の接続案
 
@@ -308,26 +328,40 @@ G5（#39）はD担当（田中）が、部分グラフAPIと独立したVue描�
 | G0-T06 | 同一スナップショットの再抽出 | 正規化後のノード・辺構造が決定的に一致する |
 | G0-T07 | KARI 照合（`Q-001`・`Q-008`・対象内不一致・同順位複数・版ずれ） | `linked`（`direct` / `enclosing_fallback` 区別）・`out_of_scope`・`unmatched`・`ambiguous`・`stale` を正しく区別する |
 | G0-T08 | `unmarked`・`fixed`・`refactored` の再取込み | 旧版リンク履歴を消さず、改名（`SLOT_LENGTH_MINUTES`）を無根拠に自動付け替えしない |
-
+| G0-T09 | DB 主キーと論理識別子の分離 | DB 内部の連番 ID が異なっても、同一入力・同一抽出器版では `node_key`・`edge_key` が決定的に一致する |
+| G0-T10 | DB 保存時の参照整合性 | 別 `graph_run` のノードを端点とする辺、および取込み版の異なる KARI との接続を拒否する |
+| G0-T11 | 保存状態と解析被覆の分離 | 作成中・失敗のグラフを有効な結果として公開せず、保存完了した `partial` は不完全な結果として明示する |
+| G0-T12 | 同一 `code` の複数箇所 | 各 `kari_location_id` を独立して照合し、他の場所のリンクを上書きしない |
+| G0-T13 | `ambiguous` の候補集合保存 | 複数候補を保持し、確定リンクとして扱わない。候補集合内の重複を防止する |
 ---
 
 ## 6. 12/8 班内レビューでの確認事項と G0 受入条件
 
 ### 班員への確認事項
+
 - **A 担当（C1・D1）**
-  - [ ] `graph_runs` / `graph_nodes` / `graph_edges` / `graph_kari_links` の 4 論理エンティティ構成で `imports`・`kari_locations` と接続可能か。
-  - [ ] 同一 `graph_run` 内の端点整合性・原子的公開・旧版履歴の保持方針に問題はないか。
+  - [x] 4 論理エンティティ構成で imports・kari_locations と接続可能であること。
+  - [x] 同一 graph_run 内の端点整合性・公開制御・旧版履歴の保持方針。
+  - [ ] node_key・edge_key の決定性、保存状態と解析被覆の分離、ambiguous の候補集合管理に関する補足事項の確認。
+  - [ ] 物理カラム型・外部キー・一意制約等の詳細を G1 で協議する。
+
 - **B 担当（C3・K1〜K3）**
-  - [ ] 初期のグラフ解析対象を C4 の `app/*.php`（SQL・JS・Blade は `out_of_scope` として明示）としてよいか。
-  - [ ] `Q-001` のようなクラス定数について、初期範囲に `CONSTANT` ノードを含めない場合「包含 `CLASS` への `enclosing_fallback` 接続（提案）」とするか「未接続 `unmatched`」とするか。
-  - [ ] KARI 出力（`code, file, line, snippet, snippet_hash`）との同一版照合、`linked / ambiguous / out_of_scope / unmatched / stale` の 5 状態、および KARI 状態管理との責務分離で実装上支障がないか。
-  - [ ] PR #54（C3 案）の `line`（対象コード行）および `duplicate_code` の確定方針と齟齬がないか。
-- **D担当（G5）・C担当（C2・F4）**
-  - [ ] D担当が部分グラフAPIと独立した描画部品を用意し、C担当がF4の詳細画面に組み込む分担で齟齬がないか。
-  - [ ] APIと描画部品の受け渡しで、coverage（解析被覆）と truncated（表示打切り）、out_of_scope（対象外）と unmatched（照合失敗）を区別できるか。
+  - [ ] 初期のグラフ解析対象を C4 の app/*.php とする方針の確認。
+  - [ ] CONSTANT を初期範囲に含めない場合の enclosing_fallback / unmatched の選択。
+  - [ ] KARI 出力との同一版照合、5 種類のリンク状態、および KARI 状態管理との責務分離の確認。
+  - [ ] PR #54 の仕様案に基づく対象コード行・kari_location_id 単位の照合契約の確認。
+  - [ ] marker_present = false の場所を G2 の照合対象に含めるかの確認。
+
+- **D 担当（G5）・C 担当（C2・F4）**
+  - [ ] D 担当が部分グラフ API と独立した描画部品を用意し、C 担当が F4 の詳細画面に組み込む分担で齟齬がないか。
+  - [ ] API と描画部品の受け渡しで、coverage（解析被覆）と truncated（表示打切り）、out_of_scope（対象外）と unmatched（照合失敗）を区別できるか。
+
 - **全員（12/22 最小版の合意）**
-  - [ ] 12/22 最小版のノード型を `FILE / CLASS / FUNCTION / METHOD`、関係型を `CONTAINS / CALLS` とし、`CONSTANT` や `IMPORTS / REFERENCES` は拡張枠とする方針でよいか。
-  - [ ] PHP 構文解析ライブラリの採用方針（例：`nikic/php-parser` の正式追加 PR を別途出すこと）に異論がないか。
+  - [ ] 12/22 最小版のノード型を FILE / CLASS / FUNCTION / METHOD、関係型を CONTAINS / CALLS とし、CONSTANT や IMPORTS / REFERENCES は拡張枠とする方針の確認（A 担当は賛同済み）。
+  - [ ] PHP 構文解析ライブラリの正式追加 PR を別途出す方針の確認（A 担当は賛同済み）。
+
+A 担当の回答：
+https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#issuecomment-7504153650
 
 ### G0（#11）の受入条件
 Issue #11 の完了条件に従い、**本書の内容について A 担当（DB）および B 担当（仮置きプログラム）の両名から「この仕様で実装できる」と合意が得られたこと**をもって G0 の受入条件とする（本 PR は仕様レビュー用の初稿であり、合意完了まで Issue #11 は閉じない）。
