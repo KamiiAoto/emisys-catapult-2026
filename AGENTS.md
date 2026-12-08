@@ -13,7 +13,7 @@
 - PHP は Laravel の流儀に従う（ルーティング → コントローラ → モデル。DB の変更は必ずマイグレーションで）。
 - 整形は Pint（`docker compose exec app ./vendor/bin/pint`）。静的解析は PHPStan（Larastan、レベル 5）、フロントは ESLint。
 - Vue は `<script setup>` の Composition API で書く。
-- 層と境界のルールは `docs/architecture.md` に従う（API はモデルを直接返さず `JsonResource` を通す、など）。
+- 層と境界のルールは `docs/architecture.md` に従う（API はモデルを直接返さず `JsonResource` を通す、など）。合わないところは黙って外さず、先に PR でルールのほうを直す。
 - 秘密情報（API キー、パスワード）をコードやコミットに入れない。`.env` に書き、`.env.example` には項目名だけを足す。
 
 ## 変更したら
@@ -37,7 +37,7 @@
 |---|---|---|
 | Issue のタイトル | `[タスクID] 〜する`（ID がなければ省く）。バグは `[バグ] 起きたこと` | `[C1] DB 設計を確定する` |
 | Issue の本文 | `.github/ISSUE_TEMPLATE/` のテンプレートの見出しをそのまま使う（タスク：目的・作業内容・完了条件・依存・参考） | |
-| ラベル | タスク → `enhancement`、バグ → `bug`、文書だけ → `documentation` | |
+| ラベル | 種類（タスク → `enhancement`、バグ → `bug`、文書だけ → `documentation`）と、担当（`担当A`〜`担当D`、全員でやるものは `全員`）の2つを付ける。担当の人は Assignees にも入れる | `enhancement` ＋ `担当B` |
 | ブランチ | `feature/`・`fix/`・`docs/`・`chore/` ＋ `タスクID-英小文字の短い説明`。タスク ID のない作業（設定・CI など）は `chore/英小文字の短い説明` | `feature/C1-db-design`、`chore/ci-cache` |
 | コミット | 日本語で1行目に「何をしたか」（〜する、50字くらいまで）。必要なら1行空けて理由 | `仮置き一覧の API を追加する` |
 | PR のタイトル | Issue と同じ `[タスクID] 〜する` | `[B3] 仮置き API を追加する` |
@@ -45,4 +45,4 @@
 
 - 文章は日本語で、短く具体的に書く。テンプレートの見出しは消さない・名前を変えない（書くことがなければ「なし」）。
 - `gh` で作るときは、テンプレートの見出しを本文に含める（`gh issue create --template タスク` でも可）。
-- Issue は GitHub Projects（https://github.com/users/KamiiAoto/projects/1）に入れ、「区切り」「担当領域」を設定する。権限がなくて設定できなければ、そのことを PR や Issue に書けばリーダーが設定する。
+- Issue は GitHub Projects（https://github.com/users/KamiiAoto/projects/1）に入れ、「区切り」「担当領域」を設定する。担当領域は、**触るコードの場所**で選ぶ（AI・コード構造グラフ・公開も新しい領域は作らず、仕様を決める → 約束事、単体で作る → バックエンド／判別処理、画面に出す → フロント、組み込む・公開する → 結合。詳しくは `.claude/skills/issue/SKILL.md`）。権限がなくて設定できなければ、そのことを PR や Issue に書けばリーダーが設定する。
