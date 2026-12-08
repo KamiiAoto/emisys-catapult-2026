@@ -16,8 +16,8 @@
 - 秘密情報（API キー、パスワード）をコードやコミットに入れない。`.env` に書き、`.env.example` には項目名だけを足す。
 
 ## ブランチ
-- 作業は **`develop` から**切ったブランチで行う（`feature/…`・`fix/…`・`docs/…`・`chore/…`）。PR の宛先は **`develop`**。
-- `main` へは、節目に `develop` からの PR でだけ取り込む。
+- 作業は **`develop` から**切ったブランチで行う。名前は `feature/`・`fix/`・`docs/`・`chore/` ＋ `タスクID-英小文字の短い説明`（例：`feature/C1-db-design`）。タスク ID のない作業は `chore/英小文字の短い説明`。PR の宛先は **`develop`**。
+- `main` へは、節目に `develop` からの PR でだけ取り込む。この PR は **Merge commit** でマージする（Squash・Rebase にしない）。
 
 ## 変更したら
 - 機能を足したらテスト（`src/tests/Feature/`）も足す。

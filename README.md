@@ -62,17 +62,18 @@ main     ──────────────●────────�
                        ↑ PR             ↑ PR
 develop  ──●───●───●───●───●───●───●───●──────→  ふだんの開発の合流先（既定のブランチ）
            ↑PR ↑PR ↑PR     ↑PR
-feature/…  ○───○   ○───○   ○───○                    1つの Issue ごとに develop から切る
+feature/…  ○───○   ○───○   ○───○                    1つの Issue ごとに develop から切る（例：feature/F1-login）
 ```
 1. やることを Issue にする（テンプレートあり）。
-2. **`develop` から**ブランチを切る：`feature/<内容>`（機能）、`fix/<内容>`（バグ直し）、`docs/<内容>`（文書）、`chore/<内容>`（設定など）。例：`feature/login`
+2. **`develop` から**ブランチを切る：`feature/`（機能）・`fix/`（バグ直し）・`docs/`（文書）・`chore/`（設定など）＋ `タスクID-英小文字の短い説明`。例：`feature/F1-login`。タスク ID のない作業は `chore/英小文字の短い説明`（例：`chore/ci-cache`）
    ```bash
    git switch develop && git pull
-   git switch -c feature/login
+   git switch -c feature/F1-login
    ```
-3. 小さめにコミットして push し、**`develop` 宛て**に PR を出す（既定のブランチが `develop` なので、そのまま作れば宛先は `develop`）。PR テンプレートの **「確かめ方」** を必ず書き、説明に `Closes #番号` を入れる。
+3. 小さめにコミットして push し、**`develop` 宛て**に PR を出す（既定のブランチが `develop` なので、そのまま作れば宛先は `develop`）。PR テンプレートの **「確かめ方」** を必ず書き、説明には、Issue を終わらせる PR なら `Closes #番号`、途中の PR なら `関連 #番号` を書く（`Closes` はマージした瞬間に Issue を閉じるため）。
 4. CI が緑 ＋ 1 人以上の承認で `develop` にマージ。
 5. マイルストーンの節目（メンターミーティングの前など）に、`develop` → `main` の PR を出して取り込む。`main` は「いつでもデモできる版」。
+   - この PR は **「Create a merge commit」でマージする**（Squash・Rebase にしない）。Squash・Rebase だと、GitHub が develop と main を別の履歴と見なし、次の取り込みで同じ変更が差分に出たり、不要なコンフリクトが起きたりする。
 6. `main` と `develop` には直接 push しない（どちらも保護している）。
 
 ## つまずきやすいところ
