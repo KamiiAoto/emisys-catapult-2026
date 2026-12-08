@@ -1,4 +1,4 @@
-# 開発環境：PHP 8.3（Laravel）+ nginx + MySQL 8.0 + Node（Vite / Vue）
+# 開発環境：PHP 8.5（Laravel）+ nginx + MySQL 8.4 + Node（Vite / Vue）
 # バージョンを変えるときは、このファイルと docker/php/Dockerfile だけを直す
 services:
   app:                      # PHP（php-fpm）。artisan や composer もここで動かす
@@ -28,7 +28,7 @@ services:
       - ./src:/var/www/html
 
   db:                       # MySQL。データは db-data に残る
-    image: mysql:8.0
+    image: mysql:8.4      # Laravel Cloud の MySQL とそろえる
     environment:
       MYSQL_DATABASE: laravel
       MYSQL_USER: laravel
