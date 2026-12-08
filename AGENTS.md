@@ -38,10 +38,10 @@
 | Issue のタイトル | `[タスクID] 〜する`（ID がなければ省く）。バグは `[バグ] 起きたこと` | `[C1] DB 設計を確定する` |
 | Issue の本文 | `.github/ISSUE_TEMPLATE/` のテンプレートの見出しをそのまま使う（タスク：目的・作業内容・完了条件・依存・参考） | |
 | ラベル | タスク → `enhancement`、バグ → `bug`、文書だけ → `documentation` | |
-| ブランチ | `feature/`・`fix/`・`docs/`・`chore/` ＋ `タスクID-英小文字の短い説明` | `feature/C1-db-design` |
+| ブランチ | `feature/`・`fix/`・`docs/`・`chore/` ＋ `タスクID-英小文字の短い説明`。タスク ID のない作業（設定・CI など）は `chore/英小文字の短い説明` | `feature/C1-db-design`、`chore/ci-cache` |
 | コミット | 日本語で1行目に「何をしたか」（〜する、50字くらいまで）。必要なら1行空けて理由 | `仮置き一覧の API を追加する` |
 | PR のタイトル | Issue と同じ `[タスクID] 〜する` | `[B3] 仮置き API を追加する` |
-| PR の本文 | `.github/pull_request_template.md` の見出しをそのまま使い、**`Closes #番号`** を必ず書く | |
+| PR の本文 | `.github/pull_request_template.md` の見出しをそのまま使う。Issue を**終わらせる PR だけ `Closes #番号`**、途中の PR は **`関連 #番号`**（`Closes` はマージした瞬間に Issue を閉じるため） | |
 
 - 文章は日本語で、短く具体的に書く。テンプレートの見出しは消さない・名前を変えない（書くことがなければ「なし」）。
 - `gh` で作るときは、テンプレートの見出しを本文に含める（`gh issue create --template タスク` でも可）。
