@@ -1,0 +1,17 @@
+{
+  "data": {
+    "id": 1,
+    "name": "会議室の予約アプリ",
+    "repository_url": "https://github.com/example/reservation-app",
+    "created_by": { "id": 1, "name": "開発 太郎" },
+    "member_count": 2,
+    "kari_counts": { "unasked": 6, "asked": 2, "answered": 1, "fixed": 1 },
+    "warning_count": 4,
+    "last_imported_at": "2026-12-09T14:00:00+09:00",
+    "created_at": "2026-12-08T10:00:00+09:00",
+    "members": [
+      { "id": 1, "name": "開発 太郎", "email": "taro@example.com" },
+      { "id": 2, "name": "開発 花子", "email": "hanako@example.com" }
+    ]
+  }
+}
