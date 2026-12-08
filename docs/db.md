@@ -34,11 +34,9 @@ erDiagram
     users {
         bigint id PK
         string name "名前"
-        string email UK "メアド"
-        datetime email_verified_at "（使わない・Laravel 標準のまま）"
-        string password "ハッシュ（GitHub だけでログインするなら空。§7）"
+        string email UK "GitHub のメアド"
         string remember_token "ログインしたまま用"
-        bigint github_id UK "GitHub のユーザー ID（連携したとき）"
+        bigint github_id UK "GitHub のユーザー ID"
         string github_login "GitHub のユーザー名"
         text github_token "リポジトリを読むトークン（暗号化して保存）"
     }
@@ -171,7 +169,7 @@ erDiagram
 ## 2. 表の役割
 | 表 | 何を持つか | 主に使う Issue |
 |---|---|---|
-| `users` | 開発者（お客様はログインしないので入らない）。GitHub と連携したトークン | B1 #20 |
+| `users` | 開発者（お客様はログインしないので入らない）。GitHub でログインした人と、そのトークン | B1 #20 |
 | `project_user` | プロジェクトのメンバー。役割は持たない。作った人も入れる | B2 #21 |
 | `projects` | お客様の案件。取り込む GitHub のリポジトリ | B2 #21 |
 | `imports` | 取込み 1 回ごとの記録（成功も失敗も残す） | K2 #30 |
@@ -189,7 +187,7 @@ erDiagram
 
 | 表 | 一意・主キー・索引 | ひとこと |
 |---|---|---|
-| `users` | `unique(email)`、`unique(github_id)` | 同じ GitHub のアカウントを 2 人に結び付けない |
+| `users` | `unique(github_id)`、`unique(email)` | 1 つの GitHub のアカウントに 1 人。パスワードの列は持たない（§7） |
 | `project_user` | 主キー `(project_id, user_id)` | プロジェクトを作ったときに、作った人の行も作る |
 | `karis` | `unique(project_id, code)`、索引 `(project_id, status)` | 番号はプロジェクトの中で一意。`first_import_id` は空にできない（仮置きは必ず取込みから生まれる） |
 | `kari_status_histories` | 索引 `(kari_id, created_at)` | 状態を変える処理は 1 か所（例：`Kari::changeStatus()`）にまとめ、そこで必ず 1 行足す |
@@ -252,10 +250,13 @@ stateDiagram-v2
 - 履歴の `cause`：`import`（取込みで作った）／`question_sent`（送信）／`question_withdrawn`（取り下げ）／`answered`（お客様の回答）／`manual`（開発者の操作：修正済みにする・取り消す）。`import`・`answered` のときは `changed_by` が空。
 - AI の案を採らないときは、作り直す（新しい `ai_requests`）か、手で書く。「却下」は記録せず、「送信＝承認」とする。
 
-## 7. GitHub との連携（OAuth）
-取込みは、GitHub の OAuth でアカウントを連携し、GitHub API でリポジトリを読む（2026-12-08 の決定）。
+## 7. GitHub でのログインと取込み（OAuth）
+**ログインは GitHub だけ**にし、そのときに受け取ったトークンで GitHub API からリポジトリを読む（どちらも 2026-12-08 の決定）。
 
-- 開発者は GitHub と連携し、`users.github_id`・`github_login`・`github_token` に保存する。
+- 「GitHub でログイン」を押すと GitHub の画面に移り、許可すると戻ってくる。初めての人は `users` を自動で作り、2 回目からは `github_id` で同じ人を探す。
+- `users.name`・`email`・`github_login` は、ログインのたびに GitHub の値で上書きする。`email` は GitHub の主なメアド（OAuth の scope に `user:email` が要る）。
+- パスワードは持たない。パスワードのログイン・新規登録・パスワード再設定の画面と API は作らない。Laravel の初めのマイグレーションにある `users.password`・`email_verified_at` と `password_reset_tokens` 表は、D1 で外す（`sessions` 表は使うので残す）。
+- 開発者は `users.github_id`・`github_login`・`github_token` に保存される。
 - `github_token` は Laravel の `encrypted` キャストで暗号化して保存し、API では絶対に返さない（モデルの `$hidden` に入れる）。
 - 取込みは、取り込む人（`imports.imported_by`）のトークンで読む。その人がリポジトリを読めなければ失敗し、`error_message` に理由が入る。
 - 公開リポジトリなら、トークンがなくても読める（デモで、このリポジトリ自身を取り込むとき）。
@@ -265,8 +266,7 @@ stateDiagram-v2
 ## 8. まだ決まっていないこと
 | 決まっていないこと | 影響する所 | どこで決まる |
 |---|---|---|
-| ログインを GitHub だけにするか（パスワードのログインを残すか）。GitHub だけなら `users.password` は空でよく、登録・パスワード再設定の画面が要らない | `users`、B1 #20、F1 #14、`docs/api.md` のログイン | B1 #20（担当A）と F1 #14（担当C） |
-| 非公開のリポジトリを読むための権限（OAuth の scope）。`repo` は書き込みまで含む広い権限 | §7 | B1 #20 |
+| 非公開のリポジトリを読むための権限（OAuth の scope）。`repo` は書き込みまで含む広い権限。公開リポジトリだけなら `read:user user:email` で足りる | §7 | B1 #20 |
 | zip を予備に残すか | `imports.source_type` | Q1 |
 | push での自動取込みを足すとき、`imports` に「きっかけ（手動／push）」の列を足す | `imports` | M3 以降。足すときにマイグレーションを 1 本 |
 | Q5（使う AI・費用の負担・上限・キーの管理者） | `ai_requests` で数えられる形にしてある | C5 #9（PR #56） |
@@ -281,7 +281,9 @@ stateDiagram-v2
 | プロジェクトの説明 | 外した | `projects.description` を持つ（2026-12-08 の決定。プロジェクト一覧の画面の構想にある） |
 | メンバーを足せる人 | 作った人だけ（未決） | そのプロジェクトのメンバーなら誰でも（2026-12-08 の決定） |
 | 「目印だけ消えたか判断できない」をどこから出すか | 未決 | K2 が `imports.warnings` に `removal_unclear` を足す（§4 の 4） |
-| 非公開のリポジトリのトークン | どの画面で入れるか未決 | 画面では入れない。GitHub と連携したトークンを使う（§7） |
+| 非公開のリポジトリのトークン | どの画面で入れるか未決 | 画面では入れない。GitHub でログインしたときのトークンを使う（§7） |
+| 登録・ログイン（4-1・4-2） | メールとパスワード | GitHub でログインだけ（§7）。4-1 登録はなくなり、4-2 は GitHub へ移る入口と、戻ってくる先の 2 つになる。4-3 ログアウト・4-4 ログイン中の人はそのまま |
+| メンバーを足す（5-4） | 登録済みの開発者をメールで探す | 足したい人が一度 GitHub でログインしていれば、メールで探せる。GitHub のユーザー名（`github_login`）でも探せるようにするかは C2 で決める |
 
 ## 10. 変更の履歴
 | 日付 | 何を変えたか |
@@ -289,3 +291,4 @@ stateDiagram-v2
 | 2026-12-05 | 手書きの 5 表（ユーザー・プロジェクト・仮置き・質問・回答） |
 | 2026-12-07 | 案 v2（10 表）。チーム MTG で決定 |
 | 2026-12-08 | PR #54・#55・#56 のやりとりと 12/08 の決定を反映して 15 表に（`ai_requests` とグラフの 4 表、`imports.error_message`、`projects.description` など）。取込みは GitHub の OAuth にし、`users` に GitHub の列を足した。この文書を `docs/db.md` として初めてリポジトリに入れた |
+| 2026-12-08 | ログインを GitHub だけにした。`users` からパスワードの列を外し、ログインの流れを §7 に書いた。API 仕様への影響を §9 に足した |
