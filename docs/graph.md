@@ -16,13 +16,17 @@
 - A担当は、12/22最小版のノード型・辺型と、構文解析ライブラリを別PRで追加する方針にも賛同している。
 - G2（#37）は12/15までのDB非依存の単体照合、G6（#63）は12/22までの照合結果のDB保存を担当する。
 - C担当（C2・F4）から、G5とF4の担当分担、および coverage と truncated、out_of_scope と unmatched の区別について合意を得た。
-- C3の目印仕様（PR #54）はマージ済み。B担当とのG0接続契約の正式合意、およびC2との公開API仕様の確定は引き続き必要とする。
+- C3の目印仕様（PR #54）はマージ済み。
+- B担当（C3・K1〜K3）から、同一取込み版での照合、場所単位の照合、K2・K3との責務分離について実装可能との回答を得た。
+- marker_present = false の場所も照合対象に含め、目印の消失表示はF4が担当する方針に合意した。
+- 修正反映後のB担当による正式な承認、およびC2との公開API仕様の確定は引き続き必要とする。
 
 参照：
 - [A担当の回答](https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#issuecomment-7504153650)
 - [C担当の承認](https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#pullrequestreview-6241924498)
 - [G2 #37](https://github.com/KamiiAoto/emisys-catapult-2026/issues/37)
 - [G6 #63](https://github.com/KamiiAoto/emisys-catapult-2026/issues/63)
+- [B担当の回答](https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#issuecomment-7520042000)
 ---
 
 ## 1. 目的と 12/22 最小版（MVP）の対象範囲
@@ -133,7 +137,7 @@
 | C4 の版 | `app/ReservationRules.php` の実ソース確認（`53eb9cc8`） | G1・G2 で期待する扱い（案） |
 |---|---|---|
 | **`marked`** | ファイル 1–56行、`class ReservationRules` 10–56行。<br>**12行目**：目印コメント `// KARI(Q-001): ...`<br>**13行目**：対象コード行 `public const SLOT_MINUTES = 30;`（クラス定数）<br>`errors()` 31–55行（35行目で `$reservation->minutes()` 呼出し） | `FILE`・`CLASS`・`METHOD` と `CONTAINS` / `CALLS` を生成。B 担当から受けた対象コード行（13行目）とハッシュが同一版で一致すれば、包含する `ReservationRules` に **`match_level: "enclosing_fallback"`, `precision: "class"`** で接続する（`CONSTANT` を直接表す接続と混同しない）。拡張で `CONSTANT` ノードを採る場合は `SLOT_MINUTES` へ `match_level: "direct"`, `precision: "constant"` で接続する。 |
-| **`unmarked`** | ファイル 1–52行、`class ReservationRules` 10–52行。<br>目印4行を削除（コード変更なし）。**12行目**：`public const SLOT_MINUTES = 30;`<br>`errors()` 27–51行（31行目で呼出し） | 構造・辺型は維持し、行範囲を新版へ更新。新版に新規 KARI リンクは作らないが、旧版（`marked`）のリンク履歴は保持する。「目印だけ消えてコード同一」の警告判定は B 担当（K2/K3）の責務。 |
+| **`unmarked`** | ファイル 1–52行、`class ReservationRules` 10–52行。<br>目印4行を削除（コード変更なし）。**12行目**：`public const SLOT_MINUTES = 30;`<br>`errors()` 27–51行（31行目で呼出し） | 構造・辺型は維持し、行範囲を新版へ更新。K2 が目印のみの消失を確認し、`marker_present = false` として記録した場所も G2 の照合対象とする。G6 は新版の場所との照合結果を保存し、旧版（`marked`）のリンク履歴も保持する。警告判定は K3 の責務とする。 |
 | **`fixed`** | ファイル 1–52行、`class ReservationRules` 10–52行。<br>**12行目**：`public const SLOT_MINUTES = 15;`（値が 30 → 15 に変更。同ファイル内で Q-002/003/007 も変更あり）<br>`errors()` 27–51行（31行目で呼出し） | 構造・辺型は維持。定数変更はソース上の事実だが、複数仮置きが同時に変わっているためファイル単位の差分で解決扱いしない。回答内容との照合・修正完了判定は B 担当の規則に従う。 |
 | **`refactored`** | ファイル 1–59行、`class ReservationRules` 10–59行。<br>見出しコメント追加、`Q-001` 目印は消滅し **14行目**で `public const SLOT_LENGTH_MINUTES = 30;` へ改名（値 30 は残存）。<br>`errors()` 34–58行（38行目で呼出し） | 改名・行ずれを新版構造として記録。証拠なしに旧版リンクを新版へ自動付け替えしない。未回答時の消失警告は B 担当の責務。 |
 
@@ -285,9 +289,9 @@ A 担当から、以下の4論理エンティティ構成で実装可能との�
   - `out_of_scope`：**解析対象外**（`unsupported_language`：`Q-008` の `.sql` 等、または `excluded_path`：`vendor/` 等）のため対象ファイルのグラフが存在しない
   - `unmatched`：**解析対象内であるにもかかわらず対応ノードを特定できなかった**（`no_containing_node` / `line_out_of_range` / `snippet_hash_mismatch` / `parse_failed`、または包含フォールバックを禁止する運用を選んだ場合の `target_granularity_not_in_mvp`）
   - `stale`：グラフと KARI の取込み版が一致しない（別版を自動紐付けしない）
-- **責務分離**：KARI レコードの作成、取込みごとの場所の記録、`marker_present` に基づく状態判定、消失・変更・警告の判定および質問・回答状態の管理は A/B 側の担当契約に従う。D 側は KARI の状態を直接変更しない。
+- **責務分離**：KARI レコードの作成・取込みごとの場所の記録・消失や変更の突き合わせは K2、警告の判定は K3 の責務とする。質問・回答状態の管理は既存の担当契約に従い、D 側は KARI の状態を直接変更しない。
   - 読み取り不能や警告による判定不能を、仮置きの消失と独自に判断しない。
-    - `marker_present = false` の場所を照合対象に含めるかは、K2・G6 との接続時に協議する。G2 の単体照合契約への影響も併せて確認する。
+  - `marker_present = false` の場所も照合対象に含める。K2 が今回の取込みでコードの存在を確認した場所を、G6 の接続処理を通じて G2 の共通照合ロジックに渡す。目印の有無によって照合規則を変更しない。F4 では `locations.marker_present` に基づいて目印の消失を表示する。
   - 逆向き `CALLS` 探索で影響候補を提示できるが、全修正箇所の保証にはしない。
 
 ### 4.3 G5（部分グラフAPI・描画部品）とC2・F4の接続案
@@ -341,6 +345,7 @@ G5（#39）はD担当（田中）が、部分グラフAPIと独立したVue描�
 | G0-T11 | 保存状態と解析被覆の分離 | 作成中・失敗のグラフを有効な結果として公開せず、保存完了した `partial` は不完全な結果として明示する |
 | G0-T12 | 同一 `code` の複数箇所（G2・G6） | G2 では各場所を独立して照合し、G6 では各 `kari_location_id` に対応付けて保存し、他の場所のリンクを上書きしない |
 | G0-T13 | `ambiguous` の候補集合管理（G2・G6） | G2 では複数候補を確定リンクと区別して返し、G6 では候補集合を保持して保存する。候補集合内の重複を防止する |
+| G0-T14 | 目印のみ消失した場所の照合（G2・G6） | K2 が `marker_present = false` として記録した場所も通常の照合規則で処理する。同一取込み版・対象行・抜粋ハッシュの整合性を検証し、G6 で新版の照合結果を保存する。旧版のリンク履歴は保持する |
 ---
 
 ## 6. 12/8 班内レビューでの確認事項と G0 受入条件
@@ -356,9 +361,10 @@ G5（#39）はD担当（田中）が、部分グラフAPIと独立したVue描�
 - **B 担当（C3・K1〜K3）**
   - [ ] 初期のグラフ解析対象を C4 の app/*.php とする方針の確認。
   - [ ] CONSTANT を初期範囲に含めない場合の enclosing_fallback / unmatched の選択。
-  - [ ] KARI 出力との同一版照合、5 種類のリンク状態、および KARI 状態管理との責務分離の確認。
-   - [ ] マージ済みの C3 仕様（PR #54）に基づく対象コード行の単体照合（G2）と kari_location_id 単位の永続化（G6）の接続契約の確認。
-  - [ ] marker_present = false の場所を照合対象に含めるかの確認（K2・G2・G6）。
+  - [ ] 5 種類のリンク状態の正式確認。
+  - [x] 同一取込み版での照合、場所単位の照合、K2・K3 との責務分離について実装可能との回答を得た。
+  - [x] marker_present = false の場所も照合対象に含める方針に合意。
+  - [ ] 修正反映後の B 担当による正式な承認。
     
 - **D 担当（G5）・C 担当（C2・F4）**
   - [x] D 担当が部分グラフ API と独立した描画部品を用意し、C 担当が F4 の詳細画面に組み込む分担に合意。
@@ -372,6 +378,7 @@ G5（#39）はD担当（田中）が、部分グラフAPIと独立したVue描�
 - [A 担当の回答](https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#issuecomment-7504153650)
 - [C 担当の承認](https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#pullrequestreview-6241924498)
 - [C3 目印仕様（マージ済み）](https://github.com/KamiiAoto/emisys-catapult-2026/pull/54)
+- [B担当の回答](https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#issuecomment-7520042000)
 - [G2 単体照合（#37）](https://github.com/KamiiAoto/emisys-catapult-2026/issues/37)
 - [G6 DB 保存（#63）](https://github.com/KamiiAoto/emisys-catapult-2026/issues/63)
 - 
