@@ -41,6 +41,15 @@ class MarkerScanner
 
     private const UTF8_BOM = "\xEF\xBB\xBF";
 
+    /**
+     * 空白は半角のスペースとタブだけ（全角スペースは空白にしない。docs/marker.md 1 章）。
+     * /u を付けた正規表現の \s は全角スペースにも当たるので使わない。
+     */
+    private const SPACE = '[ \t]';
+
+    /** これより大きいファイルは読まずに unreadable_file にする（取込みが止まらないように） */
+    private const MAX_FILE_BYTES = 1024 * 1024;
+
     /** 読まないフォルダ（どの深さでも） */
     private const SKIP_DIRECTORIES = ['vendor', 'node_modules', '.git', 'storage'];
 
@@ -90,7 +99,9 @@ class MarkerScanner
         $directories = new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS);
         $filtered = new RecursiveCallbackFilterIterator(
             $directories,
-            fn (SplFileInfo $file) => ! ($file->isDir() && in_array($file->getFilename(), self::SKIP_DIRECTORIES, true)),
+            // シンボリックリンクはたどらない（フォルダの外や、/dev/zero のような終わらないファイルを読まないため）
+            fn (SplFileInfo $file) => ! $file->isLink()
+                && ! ($file->isDir() && in_array($file->getFilename(), self::SKIP_DIRECTORIES, true)),
         );
 
         $paths = [];
@@ -116,10 +127,15 @@ class MarkerScanner
     }
 
     /**
-     * ファイルの中身（先頭の BOM は取る）。権限がない・UTF-8 として正しくないときは null。
+     * ファイルの中身（先頭の BOM は取る）。権限がない・大きすぎる・UTF-8 として正しくないときは null。
      */
     private function read(string $fullPath): ?string
     {
+        $size = @filesize($fullPath);
+        if ($size === false || $size > self::MAX_FILE_BYTES) {
+            return null;
+        }
+
         $content = is_readable($fullPath) ? @file_get_contents($fullPath) : false;
         if ($content === false || ! mb_check_encoding($content, 'UTF-8')) {
             return null;
@@ -193,7 +209,8 @@ class MarkerScanner
     {
         foreach ($styles as $style) {
             ['open' => $open, 'close' => $close] = self::COMMENT_STYLES[$style];
-            $pattern = $close === '' ? '/^\s*'.$open.'/u' : '/^\s*'.$open.'.*'.$close.'\s*$/u';
+            $s = self::SPACE;
+            $pattern = $close === '' ? "/^{$s}*{$open}/u" : "/^{$s}*{$open}.*{$close}{$s}*\\r?$/u";
 
             if (preg_match($pattern, $line) === 1) {
                 return true;
@@ -213,7 +230,9 @@ class MarkerScanner
     {
         foreach ($styles as $style) {
             ['open' => $open, 'close' => $close] = self::COMMENT_STYLES[$style];
-            $pattern = '/^\s*'.$open.'\s*KARI\((Q-\d{3})\)(?:\s*:\s*(.*?))?\s*'.$close.'\s*$/u';
+            $s = self::SPACE;
+            // 行の終わりは CRLF の \r を許す
+            $pattern = "/^{$s}*{$open}{$s}*KARI\\((Q-\\d{3})\\)(?:{$s}*:{$s}*(.*?))?{$s}*{$close}{$s}*\\r?$/u";
 
             if (preg_match($pattern, $line, $m) === 1) {
                 return ['code' => $m[1], 'description' => $m[2] ?? ''];

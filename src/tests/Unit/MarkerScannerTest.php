@@ -279,6 +279,63 @@ class MarkerScannerTest extends TestCase
     }
 
     #[Test]
+    public function 全角スペースは空白として扱わず_invalid_format_にする(): void
+    {
+        $result = $this->scanFiles([
+            'a.php' => implode("\n", [
+                "//\u{3000}KARI(Q-001): コメント記号のあとが全角",
+                '$a = 1;',
+                "\u{3000}// KARI(Q-002): インデントが全角",
+                '$b = 2;',
+                "// KARI(Q-003)\u{3000}",
+                '$c = 3;',
+                "\t//\tKARI(Q-004) :\tタブは空白",
+                '$d = 4;',
+                '',
+            ]),
+        ]);
+
+        $this->assertSame(['Q-004'], array_column($result['markers'], 'code'));
+        $this->assertSame('タブは空白', $result['markers'][0]['description']);
+        $this->assertSame([
+            ['type' => 'invalid_format', 'code' => 'Q-001', 'file' => 'a.php', 'line' => 1],
+            ['type' => 'invalid_format', 'code' => 'Q-002', 'file' => 'a.php', 'line' => 3],
+            ['type' => 'invalid_format', 'code' => 'Q-003', 'file' => 'a.php', 'line' => 5],
+        ], $result['warnings']);
+    }
+
+    #[Test]
+    public function シンボリックリンクはファイルもフォルダもたどらない(): void
+    {
+        $this->scanFiles([
+            'root/app/ok.php' => "// KARI(Q-001): 読む\n\$a = 1;\n",
+            'outside/secret.php' => "// KARI(Q-002): フォルダの外\n\$b = 2;\n",
+            'outside/dir/x.php' => "// KARI(Q-003): フォルダの外\n\$c = 3;\n",
+        ]);
+        symlink("{$this->tmp}/outside/secret.php", "{$this->tmp}/root/app/link.php");
+        symlink("{$this->tmp}/outside/dir", "{$this->tmp}/root/linked-dir");
+
+        $result = (new MarkerScanner)->scan("{$this->tmp}/root");
+
+        $this->assertSame(['Q-001'], array_column($result['markers'], 'code'));
+        $this->assertSame([], $result['warnings']);
+    }
+
+    #[Test]
+    public function 大きすぎるファイルは読まずに_unreadable_file_にする(): void
+    {
+        $big = "// KARI(Q-001): 1 MB を 1 バイト超える\nconst a = 1;\n";
+        $limit = "// KARI(Q-002): ちょうど 1 MB は読む\nconst b = 2;\n";
+        $result = $this->scanFiles([
+            'big.js' => $big.str_repeat('x', 1024 * 1024 + 1 - strlen($big)),
+            'ok.js' => $limit.str_repeat('x', 1024 * 1024 - strlen($limit)),
+        ]);
+
+        $this->assertSame(['Q-002'], array_column($result['markers'], 'code'));
+        $this->assertSame([['type' => 'unreadable_file', 'file' => 'big.js', 'line' => 0]], $result['warnings']);
+    }
+
+    #[Test]
     public function 同じ_id_が2つあれば両方拾い_2つ目を_duplicate_code_で警告する(): void
     {
         $result = $this->scanFiles([
@@ -323,7 +380,8 @@ class MarkerScannerTest extends TestCase
     {
         foreach (array_diff((array) scandir($dir), ['.', '..']) as $name) {
             $path = "{$dir}/{$name}";
-            is_dir($path) ? $this->removeDirectory($path) : unlink($path);
+            // リンクはリンクだけ消す（たどってリンク先を消さない）
+            is_dir($path) && ! is_link($path) ? $this->removeDirectory($path) : unlink($path);
         }
         rmdir($dir);
     }
