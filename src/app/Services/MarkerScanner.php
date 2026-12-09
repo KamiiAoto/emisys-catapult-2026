@@ -18,7 +18,8 @@ class MarkerScanner
     /** コメント記号ごとの、開きと閉じ（正規表現） */
     private const COMMENT_STYLES = [
         'slash' => ['open' => '\/\/', 'close' => ''],
-        'hash' => ['open' => '#', 'close' => ''],
+        // PHP 8 のアトリビュート（#[Test] など）はコードなので、コメントにしない
+        'hash' => ['open' => '#(?!\[)', 'close' => ''],
         'dash' => ['open' => '--', 'close' => ''],
         'blade' => ['open' => '\{\{--', 'close' => '--\}\}'],
     ];
@@ -34,6 +35,11 @@ class MarkerScanner
 
     /** .php より先に判定する */
     private const BLADE_SUFFIX = '.blade.php';
+
+    /** この文字を含む行だけを目印の候補にする（文字列・正規表現・「KARI(仮置き)」の説明で警告を出さないため） */
+    private const MARKER_TRIGGER = 'KARI(Q-';
+
+    private const UTF8_BOM = "\xEF\xBB\xBF";
 
     /** 読まないフォルダ（どの深さでも） */
     private const SKIP_DIRECTORIES = ['vendor', 'node_modules', '.git', 'storage'];
@@ -59,7 +65,14 @@ class MarkerScanner
             if ($styles === null) {
                 continue;
             }
-            $this->scanFile($path, (string) file_get_contents("{$root}/{$path}"), $styles, $markers, $warnings, $seenCodes);
+            $content = $this->read("{$root}/{$path}");
+            if ($content === null) {
+                // 黙って 0 件にしない（目印があるかどうか分からないことを K2 に伝える）
+                $warnings[] = ['type' => 'unreadable_file', 'file' => $path, 'line' => 0];
+
+                continue;
+            }
+            $this->scanFile($path, $content, $styles, $markers, $warnings, $seenCodes);
         }
 
         usort($warnings, fn (array $a, array $b) => [$a['file'], $a['line']] <=> [$b['file'], $b['line']]);
@@ -103,6 +116,19 @@ class MarkerScanner
     }
 
     /**
+     * ファイルの中身（先頭の BOM は取る）。権限がない・UTF-8 として正しくないときは null。
+     */
+    private function read(string $fullPath): ?string
+    {
+        $content = is_readable($fullPath) ? @file_get_contents($fullPath) : false;
+        if ($content === false || ! mb_check_encoding($content, 'UTF-8')) {
+            return null;
+        }
+
+        return str_starts_with($content, self::UTF8_BOM) ? substr($content, strlen(self::UTF8_BOM)) : $content;
+    }
+
+    /**
      * @param  list<string>  $styles
      * @param  list<array{code: string, file: string, line: int, snippet: string, snippet_hash: string, description: string}>  $markers
      * @param  list<array{type: string, file: string, line: int, code?: string}>  $warnings
@@ -114,20 +140,25 @@ class MarkerScanner
         $count = count($lines);
 
         foreach ($lines as $i => $line) {
-            if (! str_contains($line, 'KARI(')) {
+            if (! str_contains($line, self::MARKER_TRIGGER)) {
                 continue;
             }
 
             $marker = $this->parseMarker($line, $styles);
             if ($marker === null) {
-                $warnings[] = ['type' => 'invalid_format', 'file' => $path, 'line' => $i + 1];
+                // 番号が読めれば code も入れる（K2 が「消えた」でなく「要確認」にできるように）
+                $warning = ['type' => 'invalid_format', 'file' => $path, 'line' => $i + 1];
+                if (preg_match('/KARI\((Q-\d{3})\)/', $line, $m) === 1) {
+                    $warning = ['type' => 'invalid_format', 'code' => $m[1], 'file' => $path, 'line' => $i + 1];
+                }
+                $warnings[] = $warning;
 
                 continue;
             }
 
-            // 目印の次の、空でない 1 行が仮置きの場所
+            // 目印の次の、最初のコード行が仮置きの場所（空行と 1 行コメントは飛ばす。別の目印も 1 行コメント）
             $j = $i + 1;
-            while ($j < $count && trim($lines[$j]) === '') {
+            while ($j < $count && (trim($lines[$j]) === '' || $this->isCommentLine($lines[$j], $styles))) {
                 $j++;
             }
             if ($j >= $count) {
@@ -151,6 +182,25 @@ class MarkerScanner
             }
             $seenCodes[$marker['code']] = true;
         }
+    }
+
+    /**
+     * そのファイルのコメント記号で始まる 1 行コメントか。Blade は同じ行で閉じているものだけ。
+     *
+     * @param  list<string>  $styles
+     */
+    private function isCommentLine(string $line, array $styles): bool
+    {
+        foreach ($styles as $style) {
+            ['open' => $open, 'close' => $close] = self::COMMENT_STYLES[$style];
+            $pattern = $close === '' ? '/^\s*'.$open.'/u' : '/^\s*'.$open.'.*'.$close.'\s*$/u';
+
+            if (preg_match($pattern, $line) === 1) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -135,25 +135,147 @@ class MarkerScannerTest extends TestCase
                 '// KARI(Q-1): 数字が 3 桁でない',
                 '$a = 1;',
                 '$b = 2; // KARI(Q-002): コードと同じ行',
-                '// kari(Q-003): 小文字',
+                '// KARI(Q-0123): 数字が 4 桁',
                 '',
             ]),
+            'b.vue' => "<!-- KARI(Q-004): まだ対応していない書き方 -->\n<p>x</p>\n",
         ]);
 
         $this->assertSame([], $result['markers']);
         $this->assertSame([
             ['type' => 'invalid_format', 'file' => 'a.php', 'line' => 1],
-            ['type' => 'invalid_format', 'file' => 'a.php', 'line' => 3],
+            ['type' => 'invalid_format', 'code' => 'Q-002', 'file' => 'a.php', 'line' => 3],
+            ['type' => 'invalid_format', 'file' => 'a.php', 'line' => 4],
+            ['type' => 'invalid_format', 'code' => 'Q-004', 'file' => 'b.vue', 'line' => 1],
         ], $result['warnings']);
+    }
+
+    #[Test]
+    public function kari_q_を含まない行は_目印とも警告とも扱わない(): void
+    {
+        $result = $this->scanFiles([
+            'a.php' => implode("\n", [
+                '// kari(Q-001): 小文字',
+                '// KARI(仮置き) の目印を読むクラス',
+                "\$pattern = '/KARI\\(Q-\\d{3}\\)/';",
+                '',
+            ]),
+        ]);
+
+        $this->assertSame(['markers' => [], 'warnings' => []], $result);
+    }
+
+    #[Test]
+    public function 目印を重ねて書くと_どれも同じコード行を指す(): void
+    {
+        $result = $this->scanFiles([
+            'a.php' => implode("\n", [
+                '<?php',
+                '// KARI(Q-001): 上限の値は仮',
+                '// KARI(Q-002): 単位も仮',
+                '',
+                'public const X = 10;',
+                '',
+            ]),
+        ]);
+
+        $this->assertSame(['Q-001', 'Q-002'], array_column($result['markers'], 'code'));
+        $this->assertSame([5, 5], array_column($result['markers'], 'line'));
+        $this->assertSame(['public const X = 10;', 'public const X = 10;'], array_column($result['markers'], 'snippet'));
+        $this->assertSame([], $result['warnings']);
+    }
+
+    #[Test]
+    public function 間に説明のコメントがあれば_飛ばしてコード行を指す(): void
+    {
+        $result = $this->scanFiles([
+            'a.php' => "// KARI(Q-001): 説明\n// 補足のコメント\n    # シャープの補足\n\$x = 30;\n",
+            'b.sql' => "-- KARI(Q-002): SQL\n-- 補足\nphone VARCHAR(20) NULL,\n",
+            'c.blade.php' => "{{-- KARI(Q-003): Blade --}}\n{{-- 補足 --}}\n<p>x</p>\n",
+        ]);
+
+        $this->assertSame([
+            ['Q-001', 4, '$x = 30;'],
+            ['Q-002', 3, 'phone VARCHAR(20) NULL,'],
+            ['Q-003', 3, '<p>x</p>'],
+        ], array_map(fn (array $m) => [$m['code'], $m['line'], $m['snippet']], $result['markers']));
+    }
+
+    #[Test]
+    public function php_のアトリビュートはコメントでなくコード行として指す(): void
+    {
+        $result = $this->scanFiles(['a.php' => "// KARI(Q-001): 説明\n#[Deprecated]\npublic function f() {}\n"]);
+
+        $this->assertSame('#[Deprecated]', $result['markers'][0]['snippet']);
+        $this->assertSame(2, $result['markers'][0]['line']);
     }
 
     #[Test]
     public function 目印のあとにコードがなければ_no_snippet_で警告し拾わない(): void
     {
-        $result = $this->scanFiles(['a.php' => "\$a = 1;\n// KARI(Q-001): 最後の行\n\n"]);
+        $result = $this->scanFiles([
+            'a.php' => "\$a = 1;\n// KARI(Q-001): 最後の行\n\n",
+            'b.php' => "\$a = 1;\n// KARI(Q-002): あとはコメントだけ\n// 補足\n// KARI(Q-003): 重ねた目印\n",
+        ]);
 
         $this->assertSame([], $result['markers']);
-        $this->assertSame([['type' => 'no_snippet', 'code' => 'Q-001', 'file' => 'a.php', 'line' => 2]], $result['warnings']);
+        $this->assertSame([
+            ['type' => 'no_snippet', 'code' => 'Q-001', 'file' => 'a.php', 'line' => 2],
+            ['type' => 'no_snippet', 'code' => 'Q-002', 'file' => 'b.php', 'line' => 2],
+            ['type' => 'no_snippet', 'code' => 'Q-003', 'file' => 'b.php', 'line' => 4],
+        ], $result['warnings']);
+    }
+
+    #[Test]
+    public function utf_8_として正しくないファイルは_unreadable_file_で警告し_ほかは読み続ける(): void
+    {
+        $result = $this->scanFiles([
+            'a.php' => "// KARI(Q-001): 読める\n\$a = 1;\n",
+            'b.php' => "// KARI(Q-002): Shift_JIS \x82\xa0\n\$b = 2;\n",
+        ]);
+
+        $this->assertSame(['Q-001'], array_column($result['markers'], 'code'));
+        $this->assertSame([['type' => 'unreadable_file', 'file' => 'b.php', 'line' => 0]], $result['warnings']);
+    }
+
+    #[Test]
+    public function 権限がなくて読めないファイルは_unreadable_file_で警告する(): void
+    {
+        $this->scanFiles(['a.php' => "// KARI(Q-001): 説明\n\$a = 1;\n"]);
+        chmod("{$this->tmp}/a.php", 0000);
+        if (is_readable("{$this->tmp}/a.php")) {
+            chmod("{$this->tmp}/a.php", 0644);
+            $this->markTestSkipped('root で動かしているので、権限を外しても読めてしまう');
+        }
+
+        $result = (new MarkerScanner)->scan($this->tmp);
+        chmod("{$this->tmp}/a.php", 0644);
+
+        $this->assertSame(['markers' => [], 'warnings' => [['type' => 'unreadable_file', 'file' => 'a.php', 'line' => 0]]], $result);
+    }
+
+    #[Test]
+    public function unreadable_file_もほかの警告とファイルの順に並ぶ(): void
+    {
+        $result = $this->scanFiles([
+            'a.php' => "// KARI(Q-1)\n\$a = 1;\n",
+            'b.php' => "\xff",
+            'c.php' => "// KARI(Q-2)\n\$c = 1;\n",
+        ]);
+
+        $this->assertSame(
+            [['invalid_format', 'a.php', 1], ['unreadable_file', 'b.php', 0], ['invalid_format', 'c.php', 1]],
+            array_map(fn (array $w) => [$w['type'], $w['file'], $w['line']], $result['warnings']),
+        );
+    }
+
+    #[Test]
+    public function 先頭の_bom_は取ってから読む(): void
+    {
+        $result = $this->scanFiles(['a.php' => "\xEF\xBB\xBF// KARI(Q-001): BOM 付き\n\$a = 1;\n"]);
+
+        $this->assertSame(['Q-001'], array_column($result['markers'], 'code'));
+        $this->assertSame([], $result['warnings']);
     }
 
     #[Test]
