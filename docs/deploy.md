@@ -43,11 +43,23 @@ feature/… ──PR──▶ develop ──PR（節目ごと）──▶ main �
 | `APP_DEBUG` | `false`（Injected にあれば不要） |
 | `APP_KEY` | `base64:…`（下を参照） |
 | `SESSION_DRIVER`・`QUEUE_CONNECTION` | `database`（データベースをつなぐときの画面で勧められ、チェックを入れたままにすると入る） |
+| `GITHUB_CLIENT_ID`・`GITHUB_CLIENT_SECRET` | GitHub でログインするための **公開用の** OAuth App の値（下を参照）。名前は B1 #20 で `config/services.php` に合わせて決める |
 | AI の API キー | 使う AI が決まったら追記（`docs/ai.md` と同じ名前） |
 
 - `APP_KEY` は、Custom の欄にすでに入っていればそのままでよい。なければ手元で `docker compose exec app php artisan key:generate --show` を実行し、出てきた `base64:…` を貼る。開発用の `.env` の値は使い回さない。
 - Custom に Injected と同じ名前を書くと上書きになる（画面に「You are overwriting … injected variable」と出る）。わざと変えるとき以外は書かない。
 - 値を変えたら、もう一度デプロイしないと反映されない。
+
+### GitHub の OAuth App（GitHub でログインするため）
+GitHub の **Settings → Developer settings → OAuth Apps → New OAuth App** で作る。OAuth App は戻り先（Authorization callback URL）を 1 つしか持てないので、**手元用と公開用を別々に作る**（1 つの App の URL を書き換えると、もう片方でログインできなくなる）。
+
+| | 手元用 | 公開用 |
+|---|---|---|
+| Homepage URL | `http://localhost:8080` | `APP_URL` と同じ |
+| Authorization callback URL | `http://localhost:8080/auth/github/callback` | `APP_URL` ＋ `/auth/github/callback` |
+| 値を入れる所 | 各自の `.env`（各自が自分の GitHub で作ってよい） | Laravel Cloud の Custom environment variables |
+
+- Client secret は作ったときに 1 回だけ表示される。リポジトリ・Discord には貼らない。
 
 ## 費用
 - 最初の 1 か月（31 日）は無料（$5 分の利用クレジット付き）。その後は Starter プラン（月額＋使った分）。最新の料金は [料金ページ](https://laravel.com/cloud/pricing) で確認する。
