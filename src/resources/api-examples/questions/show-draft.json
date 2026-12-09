@@ -1,0 +1,28 @@
+{
+  "data": {
+    "id": 4,
+    "kari": {
+      "id": 5,
+      "code": "Q-005",
+      "description": "期限を過ぎたときのキャンセル料が分からないので、ひとまず料金の 50% にしている",
+      "status": "unasked"
+    },
+    "status": "draft",
+    "ai_body": "キャンセルの期限を過ぎてから予約を取り消した場合、キャンセル料は料金の何％にしますか？\n今は仮に「料金の 50％」で作っています。",
+    "body": "キャンセルの期限を過ぎてから予約を取り消した場合、キャンセル料はいくらにしますか？\n今は仮に「料金の 50％」で作っています。",
+    "dev_note": "CancellationPolicy の料金の計算を直す。100％ なら掛け算は要らない",
+    "options": [
+      { "id": 10, "label": "A", "body": "料金の 50％（今の仮の形）" },
+      { "id": 11, "label": "B", "body": "料金の 100％" },
+      { "id": 12, "label": "C", "body": "キャンセル料は取らない" }
+    ],
+    "ai_warnings": ["キャンセルの期限そのもの（いつまで無料か）は、この質問には入れていません。"],
+    "ai_stale": false,
+    "created_by": { "id": 2, "name": "開発 花子" },
+    "created_at": "2026-12-09T15:00:00+09:00",
+    "sent_by": null,
+    "sent_at": null,
+    "answer_url_expires_at": null,
+    "answer": null
+  }
+}
