@@ -1,8 +1,11 @@
 // 画面の URL と、そこで出す画面（pages/）の対応。
 // - meta.layout：'app'＝上に帯がある、開発者の画面（既定）／'plain'＝帯なし（ログインとお客様の回答フォーム）
+// - meta.public：true の画面は、ログインしなくても開ける。それ以外は、ログインしていなければログイン画面へ戻す（下の beforeEach）
 // - meta.title：ブラウザのタブに出す名前
 // URL は、作る画面の Issue（F1〜F6）で変えてよい。変えたら components/DevPageLinks.vue も直す。
 import { createRouter, createWebHistory } from 'vue-router';
+import { ApiError } from './api/ApiError';
+import { loadMe } from './api/auth';
 
 const routes = [
     { path: '/', redirect: '/projects' },
@@ -10,7 +13,7 @@ const routes = [
         path: '/login',
         name: 'login',
         component: () => import('./pages/LoginPage.vue'),
-        meta: { layout: 'plain', title: 'ログイン' },
+        meta: { layout: 'plain', public: true, title: 'ログイン' },
     },
     {
         path: '/projects',
@@ -37,11 +40,11 @@ const routes = [
         meta: { title: '質問詳細' },
     },
     {
-        // 質問を送ると出る回答用のリンク（API 仕様 7-4 の answer_url）と同じ形
+        // 質問を送ると出る回答用のリンク（API 仕様 7-4 の answer_url）と同じ形。お客様はログインしない
         path: '/answer/:token',
         name: 'answer.show',
         component: () => import('./pages/AnswerPage.vue'),
-        meta: { layout: 'plain', title: 'ご回答のお願い' },
+        meta: { layout: 'plain', public: true, title: 'ご回答のお願い' },
     },
     // 共通の部品の見本。開発中（npm run dev）だけ開ける
     ...(import.meta.env.DEV
@@ -58,13 +61,30 @@ const routes = [
         path: '/:pathMatch(.*)*',
         name: 'not-found',
         component: () => import('./pages/NotFoundPage.vue'),
-        meta: { layout: 'plain', title: 'ページが見つかりません' },
+        meta: { layout: 'plain', public: true, title: 'ページが見つかりません' },
     },
 ];
 
 const router = createRouter({
     history: createWebHistory(),
     routes,
+});
+
+// ログインしていないとき（GET /api/me が 401）は、ログイン画面へ戻す（F1 #14）。
+// /api/me がほかの理由で失敗したとき（500 など）は、そのまま画面を開く（画面が呼ぶ API のエラーとして出る）。
+router.beforeEach(async (to) => {
+    if (to.meta.public) {
+        return true;
+    }
+    try {
+        await loadMe();
+        return true;
+    } catch (e) {
+        if (e instanceof ApiError && e.status === 401) {
+            return { name: 'login' };
+        }
+        return true;
+    }
 });
 
 const appName = import.meta.env.VITE_APP_NAME || 'emisys';

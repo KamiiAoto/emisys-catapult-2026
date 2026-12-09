@@ -55,6 +55,16 @@ const routes = [
 // 読み込み中の表示を確かめられるように、少し待ってから返す
 const DELAY_MS = 300;
 
+// モックのログイン状態。ログアウトすると、ログインし直すまで GET /api/me が 401 を返す
+// （ログインしていないときにログイン画面へ戻る流れを、モックでも確かめられるように）。
+// ブラウザのタブを閉じると、ログインした状態に戻る（sessionStorage）。
+const LOGGED_OUT_KEY = 'emisys.mock.loggedOut';
+
+// ログイン画面の「GitHub でログイン」を押したときに呼ぶ（モックのときだけ）
+export function mockLogin() {
+    sessionStorage.removeItem(LOGGED_OUT_KEY);
+}
+
 export async function mockRequest(method, path, body) {
     const [url, search = ''] = path.split('?');
     const route = routes.find((r) => r.method === method && r.regexp.test(url));
@@ -62,6 +72,12 @@ export async function mockRequest(method, path, body) {
 
     if (!route) {
         throw new ApiError(404, { message: `モックに無い API です：${method} ${url}（api/mock.js に足してください）` });
+    }
+    if (method === 'POST' && url === '/api/logout') {
+        sessionStorage.setItem(LOGGED_OUT_KEY, '1');
+    }
+    if (method === 'GET' && url === '/api/me' && sessionStorage.getItem(LOGGED_OUT_KEY)) {
+        throw new ApiError(401, { message: 'Unauthenticated.' });
     }
     if (method === 'GET' && remembered.has(url)) {
         return recall(url);

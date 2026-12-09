@@ -1,22 +1,22 @@
 <script setup>
 // 開発者の画面の枠：上の帯（アプリの名前・メニュー・ログイン中の人・ログアウト）＋中身。
-// ログインしていないときにログイン画面へ戻すのは、F1（#14）で足す。
+// ログインしていないときにログイン画面へ戻すのは router.js（F1 #14）。
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { forgetMe, me } from '../api/auth';
 import { api, isMock } from '../api/client';
-import { useApiGet } from '../composables/useApiGet';
 import BaseButton from '../components/ui/BaseButton.vue';
 import DevPageLinks from '../components/DevPageLinks.vue';
 
 const appName = import.meta.env.VITE_APP_NAME || 'emisys';
 const router = useRouter();
-const { data: me } = useApiGet('/api/me');
 
 const loggingOut = ref(false);
 async function logout() {
     loggingOut.value = true;
     try {
         await api.post('/api/logout');
+        forgetMe();
         router.push('/login');
     } finally {
         loggingOut.value = false;
@@ -51,7 +51,7 @@ async function logout() {
                     >
                         モック
                     </span>
-                    <span v-if="me">{{ me.data.name }}</span>
+                    <span v-if="me">{{ me.name }}</span>
                     <BaseButton
                         variant="secondary"
                         :loading="loggingOut"
