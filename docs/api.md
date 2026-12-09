@@ -202,7 +202,8 @@
 - ログインは、ブラウザが GitHub の画面へ移って戻ってくる流れなので、4-1・4-2 は `/api` ではない web のルート（`routes/web.php`）。JSON は返さない。
 - 戻ってきた後は、セッションのクッキーでログインした状態になる。そのあとの API は、同じクッキーを付けて呼ぶ（axios なら `withCredentials: true` と `withXSRFToken: true`）。POST などの前に、1回 `GET /sanctum/csrf-cookie` を呼んでクッキーを受け取る。
 - サーバ側で要る設定（B1）：`bootstrap/app.php` の `$middleware->statefulApi()`、`.env` の `SANCTUM_STATEFUL_DOMAINS=localhost:8080`、GitHub の OAuth App の ID と秘密の値（Laravel Socialite を使う想定。DB 設計 §7）。
-- 公開先（Laravel Cloud）では、`SANCTUM_STATEFUL_DOMAINS` と OAuth App の戻り先（callback）の URL を公開先のアドレスにする。
+- 公開先（Laravel Cloud）では、`SANCTUM_STATEFUL_DOMAINS` を公開先のアドレスにする。
+- GitHub の OAuth App は戻り先（callback）の URL を 1 つしか持てないので、手元用と公開用の 2 つを作る（作り方と値を入れる所は `docs/deploy.md`）。
 - OAuth の権限（scope）は B1 #20 で決める **（未決）**。
 
 ### 4-1. GitHub でログインする（入口）　`GET /auth/github`
@@ -214,6 +215,8 @@
 GitHub で許可すると、ブラウザがここに戻ってくる。画面からは呼ばない。
 
 - 初めての人は `users` を作り、2回目からは `github_id` で同じ人を探す。`name`・`email`・`github_login` は、ログインのたびに GitHub の値で上書きする（DB 設計 §7）。
+  - GitHub の名前（表示名）が空の人は、`name` に `github_login` を入れる。
+  - 確かめ済みのメールが 1 つも無い人は、`email` が空になる（DB では NULL、API では `""`）。
 - ログインした状態にして、プロジェクト一覧（`/projects`）へ移す（302）。
 - 許可しなかった・失敗したときは、ログイン画面（`/login?error=github`）へ移す。画面は `error` があれば「GitHub でログインできませんでした」と出す。
 
@@ -261,7 +264,7 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 
 返る（200）：5-1 の1件分に `members` を足した形。例＝[`projects/show.json`](../src/resources/api-examples/projects/show.json)（取り込んだ後）・[`projects/show-not-imported.json`](../src/resources/api-examples/projects/show-not-imported.json)（まだ取り込んでいない＝`last_imported_at` が `null`）。
 
-- `members`：メンバー（`id`・`name`・`email`・`github_login`）。作った人も入る。
+- `members`：メンバー（`id`・`name`・`email`・`github_login`）。作った人も入る。確かめ済みのメールが無い人は `email` が `""`（4-2）。
 
 プロジェクトを消す API は作らない（2026-12-07 の決定。MVP ではプロジェクトを消せない）。
 
@@ -283,6 +286,7 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 - 見つからない（まだ一度も GitHub でログインしていない）・もうメンバーの人は 422（送った方の項目名で `errors.github_login` か `errors.email`）。画面は「その人に、一度ログインしてもらってください」と出す。
 - `github_login` は大文字と小文字を区別せずに探す（GitHub のユーザー名は区別しないため）。
 - メールは GitHub の主なメールアドレス（DB 設計 §7）。GitHub で公開していないメールでも、本人がログインしていれば探せる。
+- 確かめ済みのメールが無い人（`email` が `""`、4-2）は、メールでは探せない。GitHub のユーザー名で足す。
 
 ### 5-5. コードを取り込む　`POST /api/projects/{project}/imports`
 
@@ -480,7 +484,7 @@ AI を使わずに下書きを作る。
 画面のアドレスは `/answer/{token}`、画面が呼ぶ API は `/api/answer/{token}`。
 
 - `answer_url` は `.env` の `APP_URL` ＋ `/answer/{token}` で作る。
-- お客様は `/answer/...` を直接開くので、`routes/web.php` に「API 以外のアドレスは全部 Vue の画面を返す」ルート（`Route::view('/{any}', 'app')->where('any', '^(?!api).*$')`）を置く（F0）。
+- お客様は `/answer/...` を直接開くので、`routes/web.php` に「どのルートにも当たらなかったアドレスには Vue の画面を返す」ルート（`Route::fallback`。`/api`・`/auth`・`/sanctum` の下は 404 のまま）を置く（F0 #68）。
 - 回答の POST も CSRF のクッキーを使う（画面を開いた時に `GET /sanctum/csrf-cookie` を呼ぶ）。
 
 ### 8-1. 質問を見る　`GET /api/answer/{token}`
@@ -549,5 +553,6 @@ AI を使わずに下書きを作る。
 | 2026-12-08 | DB 設計（2026-12-07 のチーム MTG で決まった形）と、12/7・12/8 の決定に合わせて全体を直した。主な所：状態の名前（`unasked`・`asked`／質問は `draft`・`sent`・`closed`／取込みは `processing`・`succeeded`・`failed`）。質問は AI が作る形（7-1 を足し、「AI で言い換える」を外した。`ai_body`・`body`・`dev_note`）。自由記述の欄はいつも出す。質問は1往復で終わる（もう一度質問する流れを外し、取り下げ 7-6 を足した）。回答用のリンクは送った時にだけ返す（後からは見られない。発行し直す API は作らない）。回答フォームの選択肢に「その他」は入れない。警告に「要確認」を3つ（2 か所にある・目印の下にコードがない・目印だけ消えたか判断できない）。場所は1か所（`locations` は取込みの記録）。仮置き一覧に次の番号（`meta.next_code`）。プロジェクトの役割と説明を外し、`created_by`・`repository_url` にした。文字の項目は `null` でなく `""` で返す。例の JSON をサンプル（会議室の予約アプリ）に合わせて作り直した |
 | 2026-12-08 | Issue #32（A2）の「AI の案が古くなったら知らせる（`input_hash` で判定）」に合わせて、質問の詳細に `ai_stale` を足した（7-5。9章の「決まっていないこと」から外した） |
 | 2026-12-08 | 取込みは GitHub の URL から GitHub API で読む形にした（2026-12-08 のチーム MTG。5-5・5-7・9章）。zip を残すかは 9章に残した。画面から送る物・返る物は変えていない |
-| 2026-12-08 | PR #62 の田中さんのレビューを受けて直した。2章の警告に、PR #54（6d019f3）の「要確認（書式が違う）」`invalid_format` と「要確認（読み取り不能）」`unreadable_file` を足し、要確認を正常な突き合わせより先にする順と、`marker_removed` の条件（記録が無いだけでは消えたにしない）を合わせた。7-1 で AI が失敗したとき、下書きが無ければ 7-2・あれば 7-3 で保存すると書いた。9章に、AI で作っている間の上書きの条件と、送るときに案の古さを確かめ直すかを足した |
+| 2026-12-08 | PR #62 の担当D（ryo-tanaka-phys）のレビューを受けて直した。2章の警告に、PR #54（6d019f3）の「要確認（書式が違う）」`invalid_format` と「要確認（読み取り不能）」`unreadable_file` を足し、要確認を正常な突き合わせより先にする順と、`marker_removed` の条件（記録が無いだけでは消えたにしない）を合わせた。7-1 で AI が失敗したとき、下書きが無ければ 7-2・あれば 7-3 で保存すると書いた。9章に、AI で作っている間の上書きの条件と、送るときに案の古さを確かめ直すかを足した |
 | 2026-12-09 | DB 設計（PR #66 `docs/db.md`）と 12/08 の決定にそろえた。ログインは GitHub だけ（4-1・4-2 を `GET /auth/github`・`GET /auth/github/callback` に。登録とパスワードを外した。`auth/me.json` に `github_login`）。取込みはログインした人のトークンで読む（画面でトークンを入れない）。5-7 の `failure_reason` を `error_message` に。プロジェクトに `description` を戻した。メンバーはメンバーなら誰でも足せる・GitHub のユーザー名でも探せる（5-4）。「修正済み」を取り消せる（6-4 で `answered` も送れる）。取り下げの `cause` を `question_withdrawn` に。`removal_unclear` は K2 が `imports.warnings` に足した物から出す。`ai_stale` は `questions.ai_request_id` がさす案と比べる。回答フォームには仮置きの理由・ほかの候補を出さない（Issue #19）。9章から決まった物を外し、OAuth の権限を足した |
+| 2026-12-09 | PR #62 の担当A（KamiiAoto）の Approve に書かれた DB 設計 §7 の直しと、PR #68 のレビューに合わせた。GitHub の名前が空なら `name` に `github_login` を入れる（4-2）。確かめ済みのメールが無い人は `email` が `""`（4-2・5-3）で、5-4 ではメールで探せない。OAuth App は手元用と公開用の 2 つを作る（4章・`docs/deploy.md`）。画面を返すルートを F0 の `Route::fallback` に合わせた（8章） |
