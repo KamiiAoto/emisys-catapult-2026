@@ -41,7 +41,11 @@ const routes = [
     ['POST', '/api/questions/:question/send', 'questions/send'],
     // 質問の詳細と取り下げ（7-5・7-6）
     ['GET', '/api/questions/:question', (url) => QUESTION_EXAMPLES[url.split('/').pop()] ?? 'questions/show'],
-    ['POST', '/api/questions/:question/close', 'questions/show-sent'],
+    // 取り下げた質問は、送った後と同じ形で status が closed。仮置きは「未質問」に戻る（7-6）
+    ['POST', '/api/questions/:question/close', 'questions/show-sent', (json) => {
+        json.data.status = 'closed';
+        json.data.kari.status = 'unasked';
+    }],
     // お客様の回答フォーム（8章）。ログインしない
     ['GET', '/api/answer/:token', 'answer/show'],
     ['POST', '/api/answer/:token', 'answer/store'],
