@@ -10,7 +10,7 @@ NEXT ENGINEER CATAPULT 2026 のチーム開発（メンター企業：株式会�
 | DB | MySQL 8.4 |
 | 開発環境 | Docker（Compose） |
 | CI | GitHub Actions（Pint・PHPStan・テスト、ESLint・フロントのビルド） |
-| 進め方 | AI エージェントに伴走してもらう（ルールは [AGENTS.md](AGENTS.md)） |
+| 進め方 | AI エージェントに伴走してもらう（ルールは [AGENTS.md](AGENTS.md)）。タスクは [GitHub Projects](https://github.com/users/KamiiAoto/projects/1) で管理（使い方は [docs/project-board.md](docs/project-board.md)） |
 | 公開 | Laravel Cloud（`main` に取り込むと自動でデプロイ。手順は [docs/deploy.md](docs/deploy.md)） |
 
 > 開発の進み方によって変わることがある。変えたらこの表を直す。
