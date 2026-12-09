@@ -35,7 +35,7 @@ erDiagram
     users {
         bigint id PK
         string name "名前"
-        string email UK "GitHub のメアド"
+        string email UK "GitHub のメアド（空でもよい）"
         string remember_token "ログインしたまま用"
         bigint github_id UK "GitHub のユーザー ID"
         string github_login "GitHub のユーザー名"
@@ -190,7 +190,7 @@ erDiagram
 
 | 表 | 一意・主キー・索引 | ひとこと |
 |---|---|---|
-| `users` | `unique(github_id)`、`unique(email)` | 1 つの GitHub のアカウントに 1 人。パスワードの列は持たない（§7） |
+| `users` | `unique(github_id)`、`unique(email)`、索引 `github_login` | 1 つの GitHub のアカウントに 1 人。パスワードの列は持たない（§7）。`email` は空（NULL）でもよい（GitHub に確かめたメールが 1 つもない人がいるため。NULL は一意の比べる対象にならないので、何行あってもよい）。`github_login` はメンバーを足すときに探す（API 5-4）。GitHub のユーザー名は変えられ、ほかの人が後から使うこともあるので一意にしない |
 | `project_user` | 主キー `(project_id, user_id)` | プロジェクトを作ったときに、作った人の行も作る |
 | `karis` | `unique(project_id, code)`、索引 `(project_id, status)` | 番号はプロジェクトの中で一意。`first_import_id` は空にできない（仮置きは必ず取込みから生まれる） |
 | `kari_status_histories` | 索引 `(kari_id, created_at)` | 状態を変える処理は 1 か所（例：`Kari::changeStatus()`）にまとめ、そこで必ず 1 行足す |
@@ -259,7 +259,9 @@ stateDiagram-v2
 **ログインは GitHub だけ**にし、そのときに受け取ったトークンで GitHub API からリポジトリを読む（どちらも 2026-12-08 の決定）。
 
 - 「GitHub でログイン」を押すと GitHub の画面に移り、許可すると戻ってくる。初めての人は `users` を自動で作り、2 回目からは `github_id` で同じ人を探す。
-- `users.name`・`email`・`github_login` は、ログインのたびに GitHub の値で上書きする。`email` は GitHub の主なメアド（OAuth の scope に `user:email` が要る）。
+- `users.name`・`email`・`github_login` は、ログインのたびに GitHub の値で上書きする。
+  - `name`：GitHub の名前（表示名）は空のことがある（設定していない人がいる）。空なら `github_login` を入れる（`name` は空にできない列なので、入れないとログインで失敗する）。
+  - `email`：GitHub の主なメアドで、確かめ済みのもの（OAuth の scope に `user:email` が要る）。確かめ済みのメールが 1 つもない人は空（NULL）になる。API では `""` で返す。
 - パスワードは持たない。パスワードのログイン・新規登録・パスワード再設定の画面と API は作らない。Laravel の初めのマイグレーションにある `users.password`・`email_verified_at` と `password_reset_tokens` 表は、D1 で外す（`sessions` 表は使うので残す）。
 - 開発者は `users.github_id`・`github_login`・`github_token` に保存される。
 - `github_token` は Laravel の `encrypted` キャストで暗号化して保存し、API では絶対に返さない（モデルの `$hidden` に入れる）。
@@ -267,6 +269,7 @@ stateDiagram-v2
 - 公開リポジトリなら、トークンがなくても読める（デモで、このリポジトリ自身を取り込むとき）。
 - 取り込むブランチは、MVP ではリポジトリの既定のブランチにする（`projects` に列を足さない）。
 - OAuth には Laravel Socialite を使う想定。ライブラリを足すので、B1 の PR で理由を書く（AGENTS.md）。
+- GitHub の OAuth App は、戻り先（callback）の URL を 1 つしか持てない。**手元用（`http://localhost:8080/auth/github/callback`）と公開用（`https://….laravel.cloud/auth/github/callback`）の 2 つを作る**（`docs/deploy.md`）。手元用は各自が自分の GitHub で作ってよい。
 
 ## 8. まだ決まっていないこと
 | 決まっていないこと | 影響する所 | どこで決まる |
@@ -292,7 +295,9 @@ stateDiagram-v2
 | 取り下げ（7-6）の履歴の `cause` | `manual` | `question_withdrawn`（2026-12-08 の決定、§6。開発者の操作と見分けるため） |
 | 送る前の選択肢 | 7-2・7-3 で直せる | そのまま。DB も下書きの間から `question_options` に持つ（§3） |
 | `ai_stale`（7-5） | `ai_requests.input_hash` と比べる | `questions.ai_request_id` がさす `ai_requests` と比べる（§5） |
-| メンバーを足す（5-4） | 登録済みの開発者をメールで探す | 足したい人が一度 GitHub でログインしていれば、メールで探せる。GitHub のユーザー名（`github_login`）でも探せるようにするかは C2 で決める |
+| メンバーを足す（5-4） | 登録済みの開発者をメールで探す | 足したい人が一度 GitHub でログインしていれば、メールか GitHub のユーザー名（`github_login`）で探せる（PR #62 cc34b49 で C2 が決めた。`github_login` に索引、§3） |
+| GitHub から戻ってきたとき（4-2）の `name`・`email` | GitHub の値で上書き | GitHub の名前が空なら `github_login` を入れる。確かめ済みのメールがなければ `email` は空（API では `""`）。メンバーをメールで探すとき（5-4）、空のメールでは見つからない（§7） |
+| 公開先のログイン（4 章） | OAuth App の戻り先 URL を公開先にする | OAuth App は戻り先を 1 つしか持てないので、手元用と公開用の 2 つを作る（§7・`docs/deploy.md`） |
 
 ## 10. 変更の履歴
 | 日付 | 何を変えたか |
@@ -303,3 +308,5 @@ stateDiagram-v2
 | 2026-12-08 | ログインを GitHub だけにした。`users` からパスワードの列を外し、ログインの流れを §7 に書いた。API 仕様への影響を §9 に足した |
 | 2026-12-09 | PR #66 の担当D のレビューを受けて直した。`questions.ai_request_id` を足した（`ai_stale` の判定に使う案を 1 つに決める）。選択肢は下書きの間から `question_options` に持つ。終わっていない質問（`draft`・`sent`）は仮置き 1 つにつき 1 つまで。`answers` に `unique(question_id)`。回答の更新は 1 つのトランザクション。§4 の突き合わせを `docs/marker.md` §6（6d019f3）の順にそろえた（`unreadable_file`・同じ番号の警告を先に見る） |
 | 2026-12-09 | `graph_edges` に `edge_key`（`graph_run_id` と組で一意）を足した。PR #55 §4.1 の、DB の連番 ID と論理識別子を分ける案に合わせた |
+| 2026-12-09 | `users.github_login` に索引を足した（API 5-4 でユーザー名でも探す、と PR #62 で決まったため）。§9 の表をそれに合わせた |
+| 2026-12-09 | GitHub でのログインの抜けを直した（§7）。GitHub の名前が空なら `github_login` を入れる。`users.email` は空でもよい（確かめ済みのメールがない人）。OAuth App は手元用と公開用の 2 つを作る |
