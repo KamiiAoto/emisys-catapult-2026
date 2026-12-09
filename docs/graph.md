@@ -12,6 +12,7 @@
 ### 担当間の確認状況（12/8）
 
 - A担当（C1・D1）から、グラフ用の4テーブル構成、取込み単位の kari_locations との接続、端点整合性、公開制御、旧版履歴の保持について実装可能との回答を得た。
+- A担当から node_key・edge_key の決定性、保存状態と解析被覆の分離、ambiguous の候補集合管理について正式な賛同と承認を得た。物理設計の詳細は G1 で協議する。
 - C1では4テーブルの名前と接続関係をER図に反映し、物理カラム・制約の詳細はG1の実装時に協議する。
 - A担当は、12/22最小版のノード型・辺型と、構文解析ライブラリを別PRで追加する方針にも賛同している。
 - G2（#37）は12/15までのDB非依存の単体照合、G6（#63）は12/22までの照合結果のDB保存を担当する。
@@ -27,6 +28,7 @@
 - [G2 #37](https://github.com/KamiiAoto/emisys-catapult-2026/issues/37)
 - [G6 #63](https://github.com/KamiiAoto/emisys-catapult-2026/issues/63)
 - [B担当の回答](https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#issuecomment-7520042000)
+- [A担当の再承認](https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#pullrequestreview-6253198414)
 ---
 
 ## 1. 目的と 12/22 最小版（MVP）の対象範囲
@@ -272,6 +274,7 @@ A 担当から、以下の4論理エンティティ構成で実装可能との�
 - `coverage_detail` は JSON として保存する案とする。
 - `ambiguous` の場合は候補ノードごとに行を保存する案とする。ただし、同一の `graph_run_id`・`kari_location_id` に対する候補集合として扱い、確定リンクと混同しない。候補集合内の重複防止や状態整合性については、G2 で論理照合結果の契約を定め、G1・G6 で永続化時の制約を協議する。
 - `graph_kari_links` の参照先ノードが同一 run に属すること、および `graph_run` と `kari_location` が同一取込みに属することを保証する。G2 では入力の版整合性を検証し、G6 では DB 保存時に同一取込みであることを必ず再検証する。
+- `graph_kari_links.status` の保存対象は `linked` / `ambiguous` / `out_of_scope` / `unmatched` の4値とする。G2 が返す `stale` は永続化対象外とし、既存のリンク履歴を書き換えない。
 - `imports` と `kari_locations` のライフサイクル管理は A/B 担当が所有し、D 側は再実装しない。
 - G3 等の AI 候補は上記テーブルの確定事実（`confirmed`）と混ぜず、別レコードとして保存する。保存方式の詳細は G3 で決める。
 
@@ -288,7 +291,7 @@ A 担当から、以下の4論理エンティティ構成で実装可能との�
   - `ambiguous`：解析対象内で同順位の候補ノードが複数あり一意に決まらない。候補集合を保持し、確定リンクとは扱わない。
   - `out_of_scope`：**解析対象外**（`unsupported_language`：`Q-008` の `.sql` 等、または `excluded_path`：`vendor/` 等）のため対象ファイルのグラフが存在しない
   - `unmatched`：**解析対象内であるにもかかわらず対応ノードを特定できなかった**（`no_containing_node` / `line_out_of_range` / `snippet_hash_mismatch` / `parse_failed`、または包含フォールバックを禁止する運用を選んだ場合の `target_granularity_not_in_mvp`）
-  - `stale`：グラフと KARI の取込み版が一致しない（別版を自動紐付けしない）
+    - `stale`：グラフと KARI の取込み版が一致しない。G2 の論理照合結果として返すが、G6 では永続化を拒否する。`graph_kari_links.status` には保存しない。
 - **責務分離**：KARI レコードの作成・取込みごとの場所の記録・消失や変更の突き合わせは K2、警告の判定は K3 の責務とする。質問・回答状態の管理は既存の担当契約に従い、D 側は KARI の状態を直接変更しない。
   - 読み取り不能や警告による判定不能を、仮置きの消失と独自に判断しない。
   - `marker_present = false` の場所も照合対象に含める。K2 が今回の取込みでコードの存在を確認した場所を、G6 の接続処理を通じて G2 の共通照合ロジックに渡す。目印の有無によって照合規則を変更しない。F4 では `locations.marker_present` に基づいて目印の消失を表示する。
@@ -341,7 +344,7 @@ G5（#39）はD担当（田中）が、部分グラフAPIと独立したVue描�
 | G0-T07 | KARI 照合（`Q-001`・`Q-008`・対象内不一致・同順位複数・版ずれ） | `linked`（`direct` / `enclosing_fallback` 区別）・`out_of_scope`・`unmatched`・`ambiguous`・`stale` を正しく区別する |
 | G0-T08 | `unmarked`・`fixed`・`refactored` の再取込み | 旧版リンク履歴を消さず、改名（`SLOT_LENGTH_MINUTES`）を無根拠に自動付け替えしない |
 | G0-T09 | DB 主キーと論理識別子の分離 | DB 内部の連番 ID が異なっても、同一入力・同一抽出器版では `node_key`・`edge_key` が決定的に一致する |
-| G0-T10 | DB 保存時の参照整合性（G1・G6） | G1 では別 `graph_run` のノードを端点とする辺を拒否し、G6 では取込み版の異なる KARI との接続を拒否する |
+| G0-T10 | DB 保存時の参照整合性（G1・G6） | G1 では別 `graph_run` のノードを端点とする辺を拒否する。G6 では取込み版の異なる KARI との接続および `stale` の永続化を拒否し、既存のリンク履歴を変更しない |
 | G0-T11 | 保存状態と解析被覆の分離 | 作成中・失敗のグラフを有効な結果として公開せず、保存完了した `partial` は不完全な結果として明示する |
 | G0-T12 | 同一 `code` の複数箇所（G2・G6） | G2 では各場所を独立して照合し、G6 では各 `kari_location_id` に対応付けて保存し、他の場所のリンクを上書きしない |
 | G0-T13 | `ambiguous` の候補集合管理（G2・G6） | G2 では複数候補を確定リンクと区別して返し、G6 では候補集合を保持して保存する。候補集合内の重複を防止する |
@@ -355,8 +358,8 @@ G5（#39）はD担当（田中）が、部分グラフAPIと独立したVue描�
 - **A 担当（C1・D1）**
   - [x] 4 論理エンティティ構成で imports・kari_locations と接続可能であること。
   - [x] 同一 graph_run 内の端点整合性・公開制御・旧版履歴の保持方針。
-  - [ ] node_key・edge_key の決定性、保存状態と解析被覆の分離、ambiguous の候補集合管理に関する補足事項の確認。
-  - [ ] 物理カラム型・外部キー・一意制約等の詳細を G1 で協議する。
+  - [x] node_key・edge_key の決定性、保存状態と解析被覆の分離、ambiguous の候補集合管理に関する補足事項に合意。
+  - [x] 物理カラム型・外部キー・一意制約等の詳細を G1 で協議する方針に合意。
 
 - **B 担当（C3・K1〜K3）**
   - [ ] 初期のグラフ解析対象を C4 の app/*.php とする方針の確認。
@@ -381,6 +384,7 @@ G5（#39）はD担当（田中）が、部分グラフAPIと独立したVue描�
 - [B担当の回答](https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#issuecomment-7520042000)
 - [G2 単体照合（#37）](https://github.com/KamiiAoto/emisys-catapult-2026/issues/37)
 - [G6 DB 保存（#63）](https://github.com/KamiiAoto/emisys-catapult-2026/issues/63)
-- 
+- [A担当の再承認](https://github.com/KamiiAoto/emisys-catapult-2026/pull/55#pullrequestreview-6253198414)
+ 
 ### G0（#11）の受入条件
 Issue #11 の完了条件に従い、**本書の内容について A 担当（DB）および B 担当（仮置きプログラム）の両名から「この仕様で実装できる」と合意が得られたこと**をもって G0 の受入条件とする（本 PR は仕様レビュー用の初稿であり、合意完了まで Issue #11 は閉じない）。
