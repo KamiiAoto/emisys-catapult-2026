@@ -1,0 +1,68 @@
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Laravel\Socialite\Facades\Socialite;
+use Laravel\Socialite\Two\GithubProvider;
+use Laravel\Socialite\Two\User as GithubUser;
+use Symfony\Component\HttpFoundation\RedirectResponse as SymfonyRedirectResponse;
+use Throwable;
+
+/**
+ * GitHub でログインする（docs/api.md 4-1・4-2、docs/db.md §7）。
+ * ブラウザが GitHub へ移って戻ってくる流れなので、JSON は返さず画面の URL へ移す。
+ */
+class GithubLoginController extends Controller
+{
+    /**
+     * GitHub に求める権限。repo は非公開のリポジトリを読むため（取込み K2 が使う）、
+     * user:email は確かめ済みのメールを読むため（2026-12-09 の決定）。
+     * repo は書き込みもできる権限だが、このトークンで GitHub に書き込む処理は作らない。
+     */
+    public const SCOPES = ['repo', 'user:email'];
+
+    public function redirect(): SymfonyRedirectResponse
+    {
+        /** @var GithubProvider $github */
+        $github = Socialite::driver('github');
+
+        return $github->scopes(self::SCOPES)->redirect();
+    }
+
+    public function callback(Request $request): RedirectResponse
+    {
+        try {
+            /** @var GithubUser $github */
+            $github = Socialite::driver('github')->user();
+        } catch (Throwable $e) {
+            // 許可しなかった（?error=access_denied）・state が合わない・GitHub に届かない、など
+            report($e);
+
+            return redirect('/login?error=github');
+        }
+
+        $login = (string) $github->getNickname();
+
+        $user = User::updateOrCreate(
+            ['github_id' => $github->getId()],
+            [
+                // GitHub の表示名は空のことがあるので、そのときはユーザー名にする（name は空にできない）
+                'name' => filled($github->getName()) ? $github->getName() : $login,
+                // 確かめ済みの主なメールが無ければ null（Socialite が user:email の権限で探す）
+                'email' => $github->getEmail(),
+                'github_login' => $login,
+                'github_token' => $github->token,
+            ],
+        );
+
+        Auth::login($user);
+        $request->session()->regenerate();
+
+        return redirect('/projects');
+    }
+}

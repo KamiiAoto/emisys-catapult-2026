@@ -39,6 +39,11 @@ class Project extends Model
         return $this->belongsToMany(User::class)->withTimestamps();
     }
 
+    public function hasMember(User $user): bool
+    {
+        return $this->members()->whereKey($user->getKey())->exists();
+    }
+
     /**
      * @return HasMany<Import, $this>
      */

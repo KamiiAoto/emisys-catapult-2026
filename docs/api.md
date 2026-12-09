@@ -203,7 +203,7 @@
 - 戻ってきた後は、セッションのクッキーでログインした状態になる。そのあとの API は、同じクッキーを付けて呼ぶ（axios なら `withCredentials: true` と `withXSRFToken: true`）。POST などの前に、1回 `GET /sanctum/csrf-cookie` を呼んでクッキーを受け取る。
 - サーバ側で要る設定（B1）：`bootstrap/app.php` の `$middleware->statefulApi()`、`.env` の `SANCTUM_STATEFUL_DOMAINS=localhost:8080`、GitHub の OAuth App の ID と秘密の値（Laravel Socialite を使う想定。DB 設計 §7）。
 - 公開先（Laravel Cloud）では、`SANCTUM_STATEFUL_DOMAINS` と OAuth App の戻り先（callback）の URL を公開先のアドレスにする。
-- OAuth の権限（scope）は B1 #20 で決める **（未決）**。
+- OAuth の権限（scope）は `repo` と `user:email`（2026-12-09 の決定。B1 #20）。`repo` は非公開のリポジトリを読むため（5-5）、`user:email` は確かめ済みのメールを読むため。`repo` は書き込みもできる権限だが、このトークンで GitHub に書き込む処理は作らない。
 
 ### 4-1. GitHub でログインする（入口）　`GET /auth/github`
 
@@ -529,7 +529,6 @@ AI を使わずに下書きを作る。
 | 決まっていないこと | 影響する所 | どこで決まる |
 |---|---|---|
 | zip を予備に残すか（GitHub の URL から GitHub API で読むことは決まった） | 5-5 の zip・5-7 の `source_type` | Q1 |
-| GitHub の OAuth の権限（scope）。非公開のリポジトリも読むなら `repo`（書き込みまで含む広い権限）、公開だけなら `read:user user:email` | 4章・5-5 | B1 #20 |
 | 仮置きの警告の値の一覧と、判定のしかた（`removal_unclear` の値の名前も） | 2章の警告・6-1 | K3 #31 |
 | AI の呼び出しを、画面が待つ形にするか（待つ時間の上限）。失敗の理由の値 | 7-1 | C5 #9（PR #56）・A1 #28 |
 | AI で作っている間に、ほかの人が下書きを直した・送ったとき、後から返った AI の案で上書きしない条件。同じ仮置きで作る頼みが重なったとき、古い頼みの結果で新しい案を上書きしない条件。DB は `questions.ai_request_id` と下書きの更新日時で確かめられる形にしてある（PR #66 §6） | 7-1 | A1 #28・A2 #32 |
@@ -551,3 +550,4 @@ AI を使わずに下書きを作る。
 | 2026-12-08 | 取込みは GitHub の URL から GitHub API で読む形にした（2026-12-08 のチーム MTG。5-5・5-7・9章）。zip を残すかは 9章に残した。画面から送る物・返る物は変えていない |
 | 2026-12-08 | PR #62 の田中さんのレビューを受けて直した。2章の警告に、PR #54（6d019f3）の「要確認（書式が違う）」`invalid_format` と「要確認（読み取り不能）」`unreadable_file` を足し、要確認を正常な突き合わせより先にする順と、`marker_removed` の条件（記録が無いだけでは消えたにしない）を合わせた。7-1 で AI が失敗したとき、下書きが無ければ 7-2・あれば 7-3 で保存すると書いた。9章に、AI で作っている間の上書きの条件と、送るときに案の古さを確かめ直すかを足した |
 | 2026-12-09 | DB 設計（PR #66 `docs/db.md`）と 12/08 の決定にそろえた。ログインは GitHub だけ（4-1・4-2 を `GET /auth/github`・`GET /auth/github/callback` に。登録とパスワードを外した。`auth/me.json` に `github_login`）。取込みはログインした人のトークンで読む（画面でトークンを入れない）。5-7 の `failure_reason` を `error_message` に。プロジェクトに `description` を戻した。メンバーはメンバーなら誰でも足せる・GitHub のユーザー名でも探せる（5-4）。「修正済み」を取り消せる（6-4 で `answered` も送れる）。取り下げの `cause` を `question_withdrawn` に。`removal_unclear` は K2 が `imports.warnings` に足した物から出す。`ai_stale` は `questions.ai_request_id` がさす案と比べる。回答フォームには仮置きの理由・ほかの候補を出さない（Issue #19）。9章から決まった物を外し、OAuth の権限を足した |
+| 2026-12-10 | OAuth の権限（scope）を `repo`・`user:email` に決めた（4章。B1 #20）。9章から外した |
