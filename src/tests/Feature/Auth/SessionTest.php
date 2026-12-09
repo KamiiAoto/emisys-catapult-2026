@@ -34,6 +34,8 @@ class SessionTest extends TestCase
     {
         $this->getJson('/api/me')->assertUnauthorized()->assertExactJson(['message' => 'Unauthenticated.']);
         $this->postJson('/api/logout')->assertUnauthorized();
+        // Accept: application/json を付けずに開いても（ブラウザで直接開くなど）、移さずに 401 の JSON
+        $this->get('/api/me')->assertUnauthorized()->assertExactJson(['message' => 'Unauthenticated.']);
     }
 
     public function test_logout_ends_session(): void

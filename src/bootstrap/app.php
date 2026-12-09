@@ -15,6 +15,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // 画面（localhost:8080 など SANCTUM_STATEFUL_DOMAINS のアドレス）からの API は、セッションのクッキーでログインを見る
         $middleware->statefulApi();
+        // ログインしていないとき、API は移さずに 401 の JSON を返す（docs/api.md 1章）。
+        // 画面の URL は Vue の側（router.js）がログイン画面へ戻すので、サーバに名前付きの login ルートは無い。
+        $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api', 'api/*') ? null : '/login');
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
