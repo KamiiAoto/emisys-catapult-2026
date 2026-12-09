@@ -268,6 +268,10 @@ const inputClass = 'block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-
                 <template #cell-description="{ row }">
                     <p>{{ row.description || '（説明なし）' }}</p>
                     <ul class="mt-1 space-y-0.5 text-xs text-gray-600">
+                        <!-- 初めて見つかった時に書式が違う・目印の下にコードが無いと、場所の記録が無いまま仮置きができる（docs/marker.md 6章） -->
+                        <li v-if="!row.locations.length">
+                            場所の記録はまだありません
+                        </li>
                         <li
                             v-for="location in row.locations"
                             :key="location.id"
