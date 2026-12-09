@@ -3,6 +3,7 @@
     {
       "id": 1,
       "name": "会議室の予約アプリ",
+      "description": "社内の会議室を、空いている時間から予約するアプリ",
       "repository_url": "https://github.com/example/reservation-app",
       "created_by": { "id": 1, "name": "開発 太郎" },
       "member_count": 2,
@@ -14,6 +15,7 @@
     {
       "id": 2,
       "name": "サンプル在庫管理",
+      "description": "",
       "repository_url": "",
       "created_by": { "id": 2, "name": "開発 花子" },
       "member_count": 3,

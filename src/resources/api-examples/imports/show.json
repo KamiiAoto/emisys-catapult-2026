@@ -13,7 +13,7 @@
       { "type": "duplicate_code", "code": "Q-003", "file": "public/reserve.js", "line": 3 },
       { "type": "invalid_format", "file": "public/reserve.js", "line": 12 }
     ],
-    "failure_reason": "",
+    "error_message": "",
     "created_at": "2026-12-09T14:00:00+09:00"
   }
 }

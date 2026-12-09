@@ -4,7 +4,7 @@
 
 画面とサーバが、待たずに並行して作れるようにする。画面ごとに、呼ぶ API の URL・メソッド・送る JSON・返る JSON の例を書く。
 
-- タスク：C2（Issue #6）。項目の名前は、DB 設計（C1・Issue #5。2026-12-07 のチーム MTG で決まった形）の列名に合わせた。
+- タスク：C2（Issue #6）。項目の名前は、DB 設計（C1・Issue #5・PR #66 の `docs/db.md`）の列名に合わせた。
 - **例の JSON は、そのまま画面のモック（F0）に使える**ように、全体で同じサンプル（`src/samples/reservation-app/`＝会議室の予約アプリ・目印 10 個）にそろえてある。
 - まだ決まっていないことは、最後の「決まっていないこと」にまとめた。本文では **（未決）** と書く。
 
@@ -20,7 +20,7 @@
 
 | 例のファイル | 使う API |
 |---|---|
-| [`auth/me.json`](../src/resources/api-examples/auth/me.json) | 4-1 登録・4-2 ログイン・4-4 ログイン中の人 |
+| [`auth/me.json`](../src/resources/api-examples/auth/me.json) | 4-4 ログイン中の人 |
 | [`projects/index.json`](../src/resources/api-examples/projects/index.json) | 5-1 プロジェクトの一覧 |
 | [`projects/show.json`](../src/resources/api-examples/projects/show.json) | 5-3 詳細（取り込んだ後） |
 | [`projects/show-not-imported.json`](../src/resources/api-examples/projects/show-not-imported.json) | 5-2 作る・5-3 詳細（まだ取り込んでいない） |
@@ -29,7 +29,7 @@
 | [`imports/index.json`](../src/resources/api-examples/imports/index.json) | 5-6 取込みの履歴 |
 | [`imports/show.json`](../src/resources/api-examples/imports/show.json) | 5-7 取込みの結果 |
 | [`karis/index.json`](../src/resources/api-examples/karis/index.json) | 6-1 仮置きの一覧 |
-| [`karis/show.json`](../src/resources/api-examples/karis/show.json) | 6-2 詳細・6-3 理由を直す・6-4 修正済みにする |
+| [`karis/show.json`](../src/resources/api-examples/karis/show.json) | 6-2 詳細・6-3 理由を直す・6-4 修正済みにする・取り消す |
 | [`questions/show-draft.json`](../src/resources/api-examples/questions/show-draft.json) | 7-1 AI で作る・7-2 手で書く・7-3 下書きを直す・7-5 詳細（送る前） |
 | [`questions/show-sent.json`](../src/resources/api-examples/questions/show-sent.json) | 7-5 詳細（送った後）・7-6 取り下げる |
 | [`questions/show.json`](../src/resources/api-examples/questions/show.json) | 7-5 詳細（回答の後） |
@@ -64,8 +64,8 @@
 | 並び順 | 一覧は、決まりが無ければ新しい順（作った日時の降順）。違うものは各 API に書く |
 | ID | 整数 |
 | 返す形 | 1件でも一覧でも `{ "data": ... }` で包む（Laravel の API Resource の形）。一覧に添える情報は `meta` に入れる（6-1）。一覧はページ分けしない（数十件の想定） |
-| ログイン | Laravel Sanctum の SPA 認証（クッキー）。お客様の回答フォームだけはログインなし（8章） |
-| 権限 | 開発者は、自分がメンバーのプロジェクトだけ見られる・変えられる。URL にプロジェクトが無い API（`/api/karis/{kari}`・`/api/questions/{question}`・`/api/imports/{import}`）は、親のプロジェクトをたどってメンバーか確かめ、違えば 403。メンバーの中に役割の違いは無い（DB の `project_user` は役割を持たない）。「メンバーを足す」（5-4）だけは、プロジェクトを作った人（`created_by`）に限る **（未決）** |
+| ログイン | GitHub でログインする（4章）。ログインした後は Laravel Sanctum の SPA 認証（クッキー）。お客様の回答フォームだけはログインなし（8章） |
+| 権限 | 開発者は、自分がメンバーのプロジェクトだけ見られる・変えられる。URL にプロジェクトが無い API（`/api/karis/{kari}`・`/api/questions/{question}`・`/api/imports/{import}`）は、親のプロジェクトをたどってメンバーか確かめ、違えば 403。メンバーの中に役割の違いは無い（DB の `project_user` は役割を持たない）。「メンバーを足す」（5-4）も、メンバーなら誰でもできる（2026-12-08 の決定）。メンバーか確かめる仕組み（Policy）は、認証と同じ担当A が作る |
 
 ### エラーの返し方
 
@@ -87,7 +87,7 @@
 | API | 場面 |
 |---|---|
 | 5-5 取込み | 同じプロジェクトの取込みが `processing` の間に、もう一度取り込んだ |
-| 6-4 修正済みにする | 仮置きが `answered` ではない |
+| 6-4 修正済みにする・取り消す | `fixed` にするとき、仮置きが `answered` ではない。`answered` に戻すとき、仮置きが `fixed` ではない |
 | 7-1 AI で作る・7-2 手で書く | 仮置きが `unasked` ではない（もう質問を送った・回答が来た）。7-2 は、同じ仮置きに下書きがもうあるときも |
 | 7-3 下書きを直す・7-4 送る | 質問がもう `draft` ではない |
 | 7-6 取り下げる | 質問が `sent` ではない |
@@ -116,7 +116,7 @@
 | `unasked` | 未質問 | 目印はあるが、まだお客様に聞いていない | 質問を送る（7-4） |
 | `asked` | 回答待ち | 質問を送り、回答を待っている | お客様が回答する（8-2） |
 | `answered` | 回答済み・未修正 | 回答は来たが、コードはまだ仮のまま | 開発者が直して「修正済み」にする（6-4） |
-| `fixed` | 修正済み | 回答どおりにコードを直した | （終わり） |
+| `fixed` | 修正済み | 回答どおりにコードを直した | （終わり）。押し間違い・直っていなかったときは、開発者が取り消す（6-4） |
 
 状態の移り方（これ以外の変え方はしない）。変わるたびに、いつ・誰が・何から何へ変えたかを残す（必須条件1 履歴保持）。6-2 の `history` で返し、きっかけは `cause` に入る。
 
@@ -125,8 +125,11 @@
 | （無し） | 取込みで新しい番号が見つかった | `unasked` | `import` |
 | `unasked` | 質問を送った（7-4） | `asked` | `question_sent` |
 | `asked` | お客様が回答した（8-2） | `answered` | `answered` |
-| `asked` | 質問を取り下げた（7-6） | `unasked` | `manual` |
+| `asked` | 質問を取り下げた（7-6） | `unasked` | `question_withdrawn` |
 | `answered` | 開発者が「修正済み」にした（6-4） | `fixed` | `manual` |
+| `fixed` | 開発者が「修正済み」を取り消した（6-4） | `answered` | `manual` |
+
+- `cause` は DB 設計（PR #66 §6）の5つ：`import`（取込みで作った）・`question_sent`（送った）・`question_withdrawn`（取り下げた）・`answered`（お客様が回答した）・`manual`（開発者の操作＝修正済みにする・取り消す）。取り下げを `manual` と分けるのは、履歴で取り下げを見分けるため（2026-12-08 の決定）。
 
 - 質問は1往復で終わる（2026-12-07 の決定）。回答が来た仮置きに、もう一度質問を作ることは MVP ではできない。
 - 1つの仮置きに、終わっていない質問（`draft`・`sent`）は1つまで。
@@ -144,7 +147,7 @@
 | `no_snippet` | 要確認（目印の下にコードがない） | 最新の成功した取込みの警告に、この番号の `no_snippet` がある |
 | `invalid_format` | 要確認（書式が違う） | 最新の成功した取込みの警告に、この番号（`code`）の付いた `invalid_format` がある |
 | `unreadable_file` | 要確認（読み取り不能） | 前回の場所のファイルが、最新の成功した取込みの警告で `unreadable_file` になっている。目印があるか分からないので、消えた・移った・変わったを決めない |
-| `removal_unclear` | 要確認（目印だけ消えたか判断できない） | 目印が見つからず、前と同じコードの行が、前の場所の近く（前後 10 行）に2か所以上ある。値の名前は仮 **（未決）** |
+| `removal_unclear` | 要確認（目印だけ消えたか判断できない） | 最新の成功した取込みの警告（`imports.warnings`）に、この番号の `removal_unclear` がある。K2 が、目印が見つからず、前と同じコードの行が前の場所の近く（前後 10 行）に2か所以上あったときに足す（PR #66 §4 の 4）。値の名前は K3 で確定 **（未決）** |
 
 画面は、状態と組み合わせて出し分ける。
 
@@ -177,7 +180,7 @@
 
 | 画面 | 画面の Issue | 使う API | API の Issue |
 |---|---|---|---|
-| ログイン | F1 #14 | `POST /api/register`・`POST /api/login`・`POST /api/logout`・`GET /api/me` | B1 #20 |
+| ログイン | F1 #14 | `GET /auth/github`・`GET /auth/github/callback`（`/api` ではない）・`POST /api/logout`・`GET /api/me` | B1 #20 |
 | プロジェクト一覧・作成 | F2 #15 | `GET /api/projects`・`POST /api/projects`・`GET /api/projects/{project}`・`POST /api/projects/{project}/members` | B2 #21 |
 | 〃（取込み・もう一度取り込む） | F2 #15 | `POST /api/projects/{project}/imports`・`GET /api/projects/{project}/imports`・`GET /api/imports/{import}` | K2 #30 |
 | 仮置き一覧 | F3 #16 | `GET /api/projects/{project}/karis` | B3 #22・K3 #31 |
@@ -192,34 +195,27 @@
 
 ## 4. ログイン（F1・B1）
 
+**ログインは GitHub だけ**（2026-12-08 の決定。DB 設計 PR #66 §7）。パスワードのログイン・新規登録・パスワード再設定の画面と API は作らない。ログインしたときに受け取った GitHub のトークンで、取込み（5-5）がリポジトリを読む。
+
 画面は `http://localhost:8080` から Laravel が配る（画面と API が同じアドレス。5173 は Vite が部品を配るだけ）。そのうえで：
 
-- 画面は、ログインの前に1回 `GET /sanctum/csrf-cookie` を呼んでクッキーを受け取る。そのあとの API は、同じクッキーを付けて呼ぶ（axios なら `withCredentials: true` と `withXSRFToken: true`）。
-- サーバ側で要る設定（B1）：`bootstrap/app.php` の `$middleware->statefulApi()`、`.env` の `SANCTUM_STATEFUL_DOMAINS=localhost:8080`。これが無いと、`/api/login` でログインしても保たれない。
-- 公開先（Laravel Cloud）では、`SANCTUM_STATEFUL_DOMAINS` を公開先のアドレスにする。
+- ログインは、ブラウザが GitHub の画面へ移って戻ってくる流れなので、4-1・4-2 は `/api` ではない web のルート（`routes/web.php`）。JSON は返さない。
+- 戻ってきた後は、セッションのクッキーでログインした状態になる。そのあとの API は、同じクッキーを付けて呼ぶ（axios なら `withCredentials: true` と `withXSRFToken: true`）。POST などの前に、1回 `GET /sanctum/csrf-cookie` を呼んでクッキーを受け取る。
+- サーバ側で要る設定（B1）：`bootstrap/app.php` の `$middleware->statefulApi()`、`.env` の `SANCTUM_STATEFUL_DOMAINS=localhost:8080`、GitHub の OAuth App の ID と秘密の値（Laravel Socialite を使う想定。DB 設計 §7）。
+- 公開先（Laravel Cloud）では、`SANCTUM_STATEFUL_DOMAINS` と OAuth App の戻り先（callback）の URL を公開先のアドレスにする。
+- OAuth の権限（scope）は B1 #20 で決める **（未決）**。
 
-### 4-1. 開発者の新規登録　`POST /api/register`
+### 4-1. GitHub でログインする（入口）　`GET /auth/github`
 
-送る：
-```json
-{
-  "name": "開発 太郎",
-  "email": "taro@example.com",
-  "password": "password123",
-  "password_confirmation": "password123"
-}
-```
+ログイン画面の「GitHub でログイン」ボタンは、このアドレスへ移るリンクにする（axios で呼ばない）。サーバは GitHub のログイン・許可の画面へ移す（302）。
 
-返る（201）：登録したうえでログインした状態になる。例＝[`auth/me.json`](../src/resources/api-examples/auth/me.json)
+### 4-2. GitHub から戻ってくる　`GET /auth/github/callback`
 
-### 4-2. ログイン　`POST /api/login`
+GitHub で許可すると、ブラウザがここに戻ってくる。画面からは呼ばない。
 
-送る：
-```json
-{ "email": "taro@example.com", "password": "password123" }
-```
-
-返る（200）：4-1 と同じ形。メールかパスワードが違うときは 422（`errors.email`）。
+- 初めての人は `users` を作り、2回目からは `github_id` で同じ人を探す。`name`・`email`・`github_login` は、ログインのたびに GitHub の値で上書きする（DB 設計 §7）。
+- ログインした状態にして、プロジェクト一覧（`/projects`）へ移す（302）。
+- 許可しなかった・失敗したときは、ログイン画面（`/login?error=github`）へ移す。画面は `error` があれば「GitHub でログインできませんでした」と出す。
 
 ### 4-3. ログアウト　`POST /api/logout`
 
@@ -227,7 +223,9 @@
 
 ### 4-4. ログイン中の人　`GET /api/me`
 
-返る（200）：4-1 と同じ形。ログインしていなければ 401。画面を開いたときに、ログイン画面へ戻すかを決めるのに使う。
+返る（200）：例＝[`auth/me.json`](../src/resources/api-examples/auth/me.json)。ログインしていなければ 401。画面を開いたときに、ログイン画面へ戻すかを決めるのに使う。
+
+- `github_login`：GitHub のユーザー名。GitHub のトークン（`github_token`）は、どの API でも返さない。
 
 ---
 
@@ -239,8 +237,9 @@
 
 返る（200）：例＝[`projects/index.json`](../src/resources/api-examples/projects/index.json)。2件目は、取込み元の URL も取込みもまだ無いプロジェクト。
 
+- `description`：プロジェクトの説明。一覧のカードに出す。無ければ `""`（2026-12-08 の決定）。
 - `repository_url`：取込み元の GitHub の URL。まだ無ければ `""`。
-- `created_by`：作った人。画面は、ログイン中の人（4-4）の `id` と比べて、「メンバーを足す」を出すかを決める。
+- `created_by`：作った人（記録として残す）。作った人もメンバーに入る。
 - `kari_counts`：状態ごとの仮置きの数。一覧のカードに出す。
 - `warning_count`：警告が1つ以上ある仮置きの数。
 - `last_imported_at`：最後に成功した取込みの日時。まだ無ければ `null`。画面は、古ければ目立たせる（何日で「古い」とするかは F2 で決める）。
@@ -249,35 +248,51 @@
 
 送る：
 ```json
-{ "name": "会議室の予約アプリ", "repository_url": "https://github.com/example/reservation-app" }
+{
+  "name": "会議室の予約アプリ",
+  "description": "社内の会議室を、空いている時間から予約するアプリ",
+  "repository_url": "https://github.com/example/reservation-app"
+}
 ```
 
-返る（201）：5-3 の、まだ取り込んでいない形（`members` は作った人だけ）。例＝[`projects/show-not-imported.json`](../src/resources/api-examples/projects/show-not-imported.json)。`repository_url` は省いてよい（省くと `""`。5-5 で取り込むときに入れられる）。
+返る（201）：5-3 の、まだ取り込んでいない形（`members` は作った人だけ）。例＝[`projects/show-not-imported.json`](../src/resources/api-examples/projects/show-not-imported.json)。`description` と `repository_url` は省いてよい（省くと `""`。`repository_url` は 5-5 で取り込むときに入れられる）。
 
 ### 5-3. プロジェクトの詳細　`GET /api/projects/{project}`
 
 返る（200）：5-1 の1件分に `members` を足した形。例＝[`projects/show.json`](../src/resources/api-examples/projects/show.json)（取り込んだ後）・[`projects/show-not-imported.json`](../src/resources/api-examples/projects/show-not-imported.json)（まだ取り込んでいない＝`last_imported_at` が `null`）。
 
+- `members`：メンバー（`id`・`name`・`email`・`github_login`）。作った人も入る。
+
 プロジェクトを消す API は作らない（2026-12-07 の決定。MVP ではプロジェクトを消せない）。
 
 ### 5-4. メンバーを足す　`POST /api/projects/{project}/members`
 
-登録済みの開発者を、メールアドレスで足す。
+一度 GitHub でログインしたことがある開発者を、GitHub のユーザー名かメールアドレスで足す。そのプロジェクトのメンバーなら誰でも足せる（2026-12-08 の決定）。
 
-送る：
+送る（どちらか1つ）：
+```json
+{ "github_login": "hanako-dev" }
+```
 ```json
 { "email": "hanako@example.com" }
 ```
 
 返る（201）：例＝[`members/store.json`](../src/resources/api-examples/members/store.json)（足した人）
 
-登録されていないメール・もうメンバーの人は 422（`errors.email`）。作った人でなければ 403 **（未決）**。
+- 両方送った・どちらも無いときは 422。
+- 見つからない（まだ一度も GitHub でログインしていない）・もうメンバーの人は 422（送った方の項目名で `errors.github_login` か `errors.email`）。画面は「その人に、一度ログインしてもらってください」と出す。
+- `github_login` は大文字と小文字を区別せずに探す（GitHub のユーザー名は区別しないため）。
+- メールは GitHub の主なメールアドレス（DB 設計 §7）。GitHub で公開していないメールでも、本人がログインしていれば探せる。
 
 ### 5-5. コードを取り込む　`POST /api/projects/{project}/imports`
 
 お客様のプロジェクトのコードを読み、目印（`KARI(Q-001)` など）を探して DB に反映する（読み取りは K1、反映は K2）。同じプロジェクトを何度も取り込む前提で、「もう一度取り込む」ボタンも同じ API を呼ぶ。時間がかかるので、すぐに 202 を返し、結果は 5-7 で見る。
 
 取込みは、GitHub の URL から GitHub API でコードを読む（2026-12-08 のチーム MTG で決まった）。zip を予備に残すかは **（未決）**（Q1）。画面から送る物と返る物は、コードの読み方では変わらない。
+
+- 読むときは、取り込む人（ログイン中の人＝`imported_by`）が GitHub でログインしたときのトークンを使う（4章・DB 設計 §7）。**画面でトークンを入れる欄は作らない**。
+- 取り込む人がリポジトリを読めないときは、取込みが `failed` になり、`error_message` に理由が入る（5-7）。公開リポジトリは、トークンが無くても読める。
+- 取り込むブランチは、MVP ではリポジトリの既定のブランチ。
 
 - GitHub の URL から取り込む場合：送るものなし。プロジェクトの `repository_url` から取り込む。`repository_url` を送ると、プロジェクトの `repository_url` をその値に書き換えてから取り込む。
   ```json
@@ -300,8 +315,8 @@
 
 - `source_type`：`git`（GitHub の URL から。GitHub API で読んだときも `git`＝DB 設計の `imports.source_type` の値）か `zip`。`source`：URL かファイル名。`commit_sha`：`git` で取り込めたときのコミット。無ければ `""`。
 - `marker_count`：その回に見つかった目印の数。`new_kari_count`：その回に初めて見つかった番号（新しく作った仮置き）の数。途中・失敗は 0。
-- `warnings`：読み取りの警告。形は `docs/marker.md`（PR #54）の「警告」と同じ（`type`・`file`・`line`。`code` は、番号が読めた警告にだけ付く）。並びもそのまま（`file` の順・同じファイルの中は `line` の順）。画面は、プロジェクトの画面に「書式に合わない目印があります」のように出す。
-- `failure_reason`：失敗した理由（画面にそのまま出す文）。失敗でなければ `""`。**（未決）** DB 設計の `imports` に、この文を入れる列が無い。
+- `warnings`：読み取りの警告（DB の `imports.warnings`）。形は `docs/marker.md`（PR #54）の「警告」と同じ（`type`・`file`・`line`。`code` は、番号が読めた警告にだけ付く）。並びもそのまま（`file` の順・同じファイルの中は `line` の順）。K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file` と、K2 が足す `removal_unclear`（`code`・`file`・`line` 付き）が入る（DB 設計 §4 の 6）。画面は、プロジェクトの画面に「書式に合わない目印があります」のように出す。
+- `error_message`：失敗した理由（画面にそのまま出す文。DB の `imports.error_message`）。失敗でなければ `""`。
 
 ---
 
@@ -336,7 +351,7 @@
 
 - `reason`：そう仮に決めた理由。`alternatives`：ほかの候補。どちらも文章（文字）で、画面で入力する（6-3）。まだ入れていなければ `""`。AI が質問を作るときの材料になる（7-1）。
 - `questions`：この仮置きについて作った質問（新しい順）。`answered` は回答が来たか。中身は 7-5 で見る。
-- `history`：状態の変わり方（新しい順）。`cause` は2章の表のとおり。開発者が画面で変えたとき（`manual`・`question_sent`）だけ `changed_by` が入り、ほかは `null`。最初の行は `from_status` が `null`。
+- `history`：状態の変わり方（新しい順）。`cause` は2章の表のとおり。開発者が画面で変えたとき（`manual`・`question_sent`・`question_withdrawn`）だけ `changed_by` が入り、`import`・`answered` は `null`。最初の行は `from_status` が `null`。
 
 ### 6-3. 理由とほかの候補を直す　`PATCH /api/karis/{kari}`
 
@@ -352,16 +367,26 @@
 
 - AI の案の下書きがある仮置きで理由・ほかの候補を直すと、その下書きの `ai_stale` が `true` になる（7-5）。
 
-### 6-4. 修正済みにする　`PATCH /api/karis/{kari}/status`
+### 6-4. 修正済みにする・取り消す　`PATCH /api/karis/{kari}/status`
 
-開発者が、回答どおりにコードを直した後で押す。質問を送ったとき・回答が来たとき・質問を取り下げたときは、サーバが自動で状態を変える（7-4・8-2・7-6）。
+開発者が、回答どおりにコードを直した後で押す。押し間違えた・直っていなかったときは、同じ API で取り消す（`fixed` → `answered`。2026-12-08 の決定）。質問を送ったとき・回答が来たとき・質問を取り下げたときは、サーバが自動で状態を変える（7-4・8-2・7-6）。
 
 送る：
 ```json
 { "status": "fixed", "note": "15 分刻みに直した" }
 ```
+```json
+{ "status": "answered", "note": "押し間違えたので戻す" }
+```
 
-返る（200）：6-2 の形（`history` に1行増える）。`note` は省いてよい。送れる `status` は `fixed` だけで、仮置きが `answered` でなければ 409。
+返る（200）：6-2 の形（`history` に `cause` が `manual` の行が1行増える）。`note` は省いてよい。
+
+| 送る `status` | できるとき | ほかのとき |
+|---|---|---|
+| `fixed`（修正済みにする） | 仮置きが `answered` | 409 |
+| `answered`（取り消す） | 仮置きが `fixed` | 409 |
+
+`unasked`・`asked` は送れない（422）。
 
 ---
 
@@ -379,6 +404,7 @@
 
 - その仮置きに下書きが無いとき：下書きを作る。返る（201）。
 - 下書きがあるとき：`ai_body`・`body`・選択肢を、新しい案で置き換える（手で直した文は消える。画面で確かめてから呼ぶ）。`dev_note` は残す。返る（200）。
+- サーバは、うまく作れたときだけ、下書きの `questions.ai_request_id`（今の下書きに入っている AI 案の記録）を新しい `ai_requests` に書き換える。失敗したときは変えない（DB 設計 PR #66 §3）。
 
 返る形：例＝[`questions/show-draft.json`](../src/resources/api-examples/questions/show-draft.json)。作った直後は `body` が `ai_body` と同じで、`ai_stale` は `false`。
 
@@ -436,12 +462,12 @@ AI を使わずに下書きを作る。
 - 質問詳細の画面（F5）の「いつ送ったか」＝`sent_at`、「いつ返事が来たか」＝`answer.created_at`、「何を質問したか」＝`body`（AI の案は `ai_body`）。
 - `answer`：回答。まだなら `null`。`option_label`・`option_body` は選ばれた選択肢（選ばなかったときは `""`）、`body` は自由記述（書かなかったときは `""`）、`respondent_name` は回答した人の名前（書かなかったときは `""`）。
 - `sent_by`・`sent_at`・`answer_url_expires_at`：送る前は `null`。
-- `ai_stale`：AI の案が古くなったか（`true`・`false`）。AI が案を作った後で、仮置きの情報（7-1 で AI に渡すもの）が変わると `true`。判定は DB 設計のとおり（その案を作ったときの `ai_requests.input_hash` と、今の仮置きの情報から計算した指紋が違う）。`true` になるのは下書き（`draft`）だけ。AI を使っていない下書き（7-2）と、送った後の質問は `false`。画面（F4）は `true` のとき「仮置きの情報が変わりました」と出し、作り直す（7-1）かどうかを開発者が選ぶ。A2（#32）で使う。
+- `ai_stale`：AI の案が古くなったか（`true`・`false`）。AI が案を作った後で、仮置きの情報（7-1 で AI に渡すもの）が変わると `true`。判定は DB 設計のとおり（`questions.ai_request_id` がさす `ai_requests` の `input_hash` と、今の仮置きの情報から計算した指紋が違う。PR #66 §5）。`true` になるのは下書き（`draft`）だけ。AI を使っていない下書き（7-2）と、送った後の質問は `false`。画面（F4）は `true` のとき「仮置きの情報が変わりました」と出し、作り直す（7-1）かどうかを開発者が選ぶ。A2（#32）で使う。
 - 回答用のリンクそのものは返さない（7-4）。
 
 ### 7-6. 質問を取り下げる　`POST /api/questions/{question}/close`
 
-送った質問を、回答を待たずに終わりにする（聞き方を間違えた・聞く必要がなくなった）。送るものなし。サーバは、質問を `closed`、仮置きを `asked` から `unasked` に戻し、回答用のリンクを使えなくする（DB 設計の論点9）。
+送った質問を、回答を待たずに終わりにする（聞き方を間違えた・聞く必要がなくなった）。送るものなし。サーバは、質問を `closed`、仮置きを `asked` から `unasked` に戻し（`history` の `cause` は `question_withdrawn`）、回答用のリンクを使えなくする（DB 設計の論点9）。
 
 返る（200）：7-5 の送った後の形で、`status` が `closed`。`sent` 以外は 409。
 
@@ -459,7 +485,7 @@ AI を使わずに下書きを作る。
 
 ### 8-1. 質問を見る　`GET /api/answer/{token}`
 
-お客様に見せてよいものだけ返す（コードのファイル名・抜粋・AI の案・開発者向けのメモは返さない）。
+お客様に見せてよいものだけ返す（コードのファイル名・抜粋・AI の案・開発者向けのメモは返さない）。仮置きの理由・ほかの候補も、そのままは返さない。理由の文は開発者向けで専門用語が混ざりうるので、AI が質問文と選択肢に入れ、開発者が確かめて送る（2026-12-08 の決定・Issue #19）。
 
 返る（200）：例＝[`answer/show.json`](../src/resources/api-examples/answer/show.json)。画面は、選択肢と、自由記述の欄・名前の欄を出す。
 
@@ -503,18 +529,14 @@ AI を使わずに下書きを作る。
 | 決まっていないこと | 影響する所 | どこで決まる |
 |---|---|---|
 | zip を予備に残すか（GitHub の URL から GitHub API で読むことは決まった） | 5-5 の zip・5-7 の `source_type` | Q1 |
-| 非公開のリポジトリを GitHub API で読むときの、トークンの渡し方 | 5-2・5-5 | K2 #30・C1 #5 |
-| 取込みが失敗した理由を入れる列（DB 設計の `imports` に無い） | 5-7 の `failure_reason` | C1 #5 |
-| メンバーを足せる人（作った人だけにする案） | 1章の権限・5-4 | チームで決める |
-| 仮置きの警告の値の一覧と、判定のしかた | 2章の警告・6-1 | K3 #31 |
-| 「目印だけ消えたか判断できない」（`removal_unclear`）を、どの記録から判定するか。DB 設計では、このとき場所を記録しない（「目印が消えた」と同じ見え方になる）。値の名前も仮 | 2章の警告 | K2 #30・K3 #31 |
+| GitHub の OAuth の権限（scope）。非公開のリポジトリも読むなら `repo`（書き込みまで含む広い権限）、公開だけなら `read:user user:email` | 4章・5-5 | B1 #20 |
+| 仮置きの警告の値の一覧と、判定のしかた（`removal_unclear` の値の名前も） | 2章の警告・6-1 | K3 #31 |
 | AI の呼び出しを、画面が待つ形にするか（待つ時間の上限）。失敗の理由の値 | 7-1 | C5 #9（PR #56）・A1 #28 |
-| AI で作っている間に、ほかの人が下書きを直した・送ったとき、後から返った AI の案で上書きしない条件。同じ仮置きで作る頼みが重なったとき、古い頼みの結果で新しい案を上書きしない条件 | 7-1 | C1 #5・A1 #28・A2 #32 |
+| AI で作っている間に、ほかの人が下書きを直した・送ったとき、後から返った AI の案で上書きしない条件。同じ仮置きで作る頼みが重なったとき、古い頼みの結果で新しい案を上書きしない条件。DB は `questions.ai_request_id` と下書きの更新日時で確かめられる形にしてある（PR #66 §6） | 7-1 | A1 #28・A2 #32 |
 | 送るとき（7-4）に、サーバでも AI の案が古くないか（`ai_stale`）を確かめ直すか。古いときの返し方（作り直す・手で書く・開発者がもう一度確かめる）と、返す形 | 7-4 | C5 #9（PR #56）・A2 #32 |
 | 回答リンクの期限の長さ | 7-4・8章 | B6 #25 |
 | コード構造グラフの API | 載せていない | G0 #11（PR #55） |
 | エラーの文を日本語にする設定（`lang/ja`・`APP_LOCALE=ja`）を誰が入れるか | 422 の文 | チームで決める |
-| メンバーか確かめる仕組み（Policy）を誰が作るか | 1章の権限 | チームで決める |
 
 ---
 
@@ -528,3 +550,4 @@ AI を使わずに下書きを作る。
 | 2026-12-08 | Issue #32（A2）の「AI の案が古くなったら知らせる（`input_hash` で判定）」に合わせて、質問の詳細に `ai_stale` を足した（7-5。9章の「決まっていないこと」から外した） |
 | 2026-12-08 | 取込みは GitHub の URL から GitHub API で読む形にした（2026-12-08 のチーム MTG。5-5・5-7・9章）。zip を残すかは 9章に残した。画面から送る物・返る物は変えていない |
 | 2026-12-08 | PR #62 の田中さんのレビューを受けて直した。2章の警告に、PR #54（6d019f3）の「要確認（書式が違う）」`invalid_format` と「要確認（読み取り不能）」`unreadable_file` を足し、要確認を正常な突き合わせより先にする順と、`marker_removed` の条件（記録が無いだけでは消えたにしない）を合わせた。7-1 で AI が失敗したとき、下書きが無ければ 7-2・あれば 7-3 で保存すると書いた。9章に、AI で作っている間の上書きの条件と、送るときに案の古さを確かめ直すかを足した |
+| 2026-12-09 | DB 設計（PR #66 `docs/db.md`）と 12/08 の決定にそろえた。ログインは GitHub だけ（4-1・4-2 を `GET /auth/github`・`GET /auth/github/callback` に。登録とパスワードを外した。`auth/me.json` に `github_login`）。取込みはログインした人のトークンで読む（画面でトークンを入れない）。5-7 の `failure_reason` を `error_message` に。プロジェクトに `description` を戻した。メンバーはメンバーなら誰でも足せる・GitHub のユーザー名でも探せる（5-4）。「修正済み」を取り消せる（6-4 で `answered` も送れる）。取り下げの `cause` を `question_withdrawn` に。`removal_unclear` は K2 が `imports.warnings` に足した物から出す。`ai_stale` は `questions.ai_request_id` がさす案と比べる。回答フォームには仮置きの理由・ほかの候補を出さない（Issue #19）。9章から決まった物を外し、OAuth の権限を足した |

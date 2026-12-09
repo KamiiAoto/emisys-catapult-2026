@@ -11,7 +11,7 @@
       "marker_count": 0,
       "new_kari_count": 0,
       "warnings": [],
-      "failure_reason": "",
+      "error_message": "",
       "created_at": "2026-12-09T16:00:00+09:00"
     },
     {
@@ -28,7 +28,7 @@
         { "type": "duplicate_code", "code": "Q-003", "file": "public/reserve.js", "line": 3 },
         { "type": "invalid_format", "file": "public/reserve.js", "line": 12 }
       ],
-      "failure_reason": "",
+      "error_message": "",
       "created_at": "2026-12-09T14:00:00+09:00"
     },
     {
@@ -42,21 +42,21 @@
       "marker_count": 10,
       "new_kari_count": 10,
       "warnings": [],
-      "failure_reason": "",
+      "error_message": "",
       "created_at": "2026-12-08T10:05:00+09:00"
     },
     {
       "id": 1,
       "project_id": 1,
       "status": "failed",
-      "source_type": "zip",
-      "source": "reservation-app.zip",
+      "source_type": "git",
+      "source": "https://github.com/example/reservation-app",
       "commit_sha": "",
       "imported_by": { "id": 1, "name": "開発 太郎" },
       "marker_count": 0,
       "new_kari_count": 0,
       "warnings": [],
-      "failure_reason": "zip を開けませんでした。",
+      "error_message": "GitHub のリポジトリを読めませんでした。リポジトリの URL と、読む権限があるかを確かめてください。",
       "created_at": "2026-12-08T10:02:00+09:00"
     }
   ]
