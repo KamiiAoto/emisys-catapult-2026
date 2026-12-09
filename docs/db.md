@@ -36,10 +36,10 @@ erDiagram
         bigint id PK
         string name "名前"
         string email UK "GitHub のメアド（空でもよい）"
-        string remember_token "ログインしたまま用"
+        string remember_token "ログインしたまま用（空でもよい）"
         bigint github_id UK "GitHub のユーザー ID"
         string github_login "GitHub のユーザー名"
-        text github_token "リポジトリを読むトークン（暗号化して保存）"
+        text github_token "リポジトリを読むトークン（暗号化して保存。空でもよい＝公開リポジトリだけ読める）"
     }
     project_user {
         bigint project_id PK,FK
@@ -50,7 +50,7 @@ erDiagram
         bigint id PK
         string name "プロジェクト名"
         text description "説明（空でもよい）"
-        string repository_url "GitHub のリポジトリの URL"
+        string repository_url "GitHub のリポジトリの URL（空でもよい。取り込むときに入れられる）"
         bigint created_by FK "users"
     }
     imports {
@@ -60,9 +60,9 @@ erDiagram
         string source_type "git（zip は予備。§8）"
         string source "URL かファイル名"
         string commit_sha "読んだコミット（空でもよい）"
-        char manifest_sha256 "取り込んだファイル一覧の指紋"
+        char manifest_sha256 "取り込んだファイル一覧の指紋（途中・失敗のときは空）"
         string status "processing／succeeded／failed"
-        json warnings "K1 の warnings と、K2 が足す警告"
+        json warnings "K1 の warnings と、K2 が足す警告（途中・失敗のときは空）"
         text error_message "失敗した理由（空でもよい）"
         datetime created_at "取り込んだ日時"
     }
@@ -70,9 +70,9 @@ erDiagram
         bigint id PK
         bigint project_id FK
         string code "Q-001（project_id と組で一意）"
-        text description "目印の説明（最新で上書き）"
-        text reason "理由（画面で入力）"
-        text alternatives "ほかの候補（画面で入力）"
+        text description "目印の説明（最新で上書き。説明のない目印なら空）"
+        text reason "理由（画面で入力。入れるまで空）"
+        text alternatives "ほかの候補（画面で入力。入れるまで空）"
         string status "unasked／asked／answered／fixed"
         bigint first_import_id FK "初めて見つけた取込み（空にできない）"
     }
@@ -84,7 +84,7 @@ erDiagram
         int line "拾ったコード行の行番号"
         text snippet "拾ったコード行"
         char snippet_hash "SHA-256"
-        text description "その回の目印の説明"
+        text description "その回の目印の説明（説明のない目印なら空）"
         boolean marker_present "false は目印だけ消えた"
     }
     kari_status_histories {
@@ -101,15 +101,15 @@ erDiagram
         bigint id PK
         bigint kari_id FK
         bigint ai_request_id FK "今の下書きに使っている AI 案（手で書いたら空）"
-        text ai_body "AI の案（そのまま残す）"
-        text body "質問の文（下書きの間は直せる）"
-        text dev_note "開発者向けメモ"
+        text ai_body "AI の案（そのまま残す。手で書いたら空）"
+        text body "質問の文（下書きの間は直せる。送るまでは空でもよい）"
+        text dev_note "開発者向けメモ（空でもよい）"
         string status "draft／sent／closed"
         bigint created_by FK "users"
-        bigint sent_by FK "users（送信＝承認）"
-        datetime sent_at "送信日時"
-        string answer_token_hash UK "回答 URL のトークンのハッシュ"
-        datetime answer_token_expires_at "回答 URL の期限"
+        bigint sent_by FK "users（送信＝承認。送るまで空）"
+        datetime sent_at "送信日時（送るまで空）"
+        char answer_token_hash UK "回答 URL のトークンの SHA-256（送るまで空）"
+        datetime answer_token_expires_at "回答 URL の期限（送るまで空）"
     }
     question_options {
         bigint id PK
@@ -132,13 +132,13 @@ erDiagram
         bigint question_id FK "作った質問（失敗なら空）"
         bigint requested_by FK "users"
         string status "candidate／not_configured／invalid_input／invalid_output／timeout／provider_error／budget_exceeded"
-        string provider "使ったサービス"
-        string model "使ったモデル"
-        string prompt_version "プロンプトの版"
-        char input_hash "AI に渡した入力の指紋"
-        int input_tokens "入力トークン数"
-        int output_tokens "出力トークン数"
-        json response "AI の返事全体"
+        string provider "使ったサービス（AI に送らなかったときは空）"
+        string model "使ったモデル（AI に送らなかったときは空）"
+        string prompt_version "プロンプトの版（AI に送らなかったときは空）"
+        char input_hash "AI に渡した入力の指紋（入力が不正で作れなかったときは空）"
+        int input_tokens "入力トークン数（返事がなかったときは空）"
+        int output_tokens "出力トークン数（返事がなかったときは空）"
+        json response "AI の返事全体（返事がなかったときは空）"
         datetime created_at "呼んだ日時"
     }
     graph_runs {
@@ -310,3 +310,4 @@ stateDiagram-v2
 | 2026-12-09 | `graph_edges` に `edge_key`（`graph_run_id` と組で一意）を足した。PR #55 §4.1 の、DB の連番 ID と論理識別子を分ける案に合わせた |
 | 2026-12-09 | `users.github_login` に索引を足した（API 5-4 でユーザー名でも探す、と PR #62 で決まったため）。§9 の表をそれに合わせた |
 | 2026-12-09 | GitHub でのログインの抜けを直した（§7）。GitHub の名前が空なら `github_login` を入れる。`users.email` は空でもよい（確かめ済みのメールがない人）。OAuth App は手元用と公開用の 2 つを作る |
+| 2026-12-09 | D1（#12）のマイグレーションと照らし合わせて、ER 図の説明に「空でもよい」とその理由を足した（23 列）。`answer_token_hash` の型を `char`（SHA-256）にした。`/schema-check` の照合で見つかったもの |
