@@ -163,7 +163,7 @@ erDiagram
         bigint graph_run_id FK
         bigint kari_location_id FK
         bigint node_id FK "(graph_run_id, id) で参照・空でもよい"
-        string status "linked／ambiguous／out_of_scope／unmatched／stale"
+        string status "linked／ambiguous／out_of_scope／unmatched（stale は G2 が返すだけで保存しない）"
     }
 ```
 - `created_at`・`updated_at` はどの表にも Laravel が付ける（図には意味のあるものだけ書いた）。
@@ -313,3 +313,4 @@ stateDiagram-v2
 | 2026-12-09 | GitHub でのログインの抜けを直した（§7）。GitHub の名前が空なら `github_login` を入れる。`users.email` は空でもよい（確かめ済みのメールがない人）。OAuth App は手元用と公開用の 2 つを作る |
 | 2026-12-09 | D1（#12）のマイグレーションと照らし合わせて、ER 図の説明に「空でもよい」とその理由を足した（23 列）。`answer_token_hash` の型を `char`（SHA-256）にした。`/schema-check` の照合で見つかったもの |
 | 2026-12-09 | §4 の 3 に、警告にしか出てこない新しい番号も仮置きを作る（場所の行はない）と書いた。PR #62 の担当B のレビューを受けて（`docs/marker.md` 6 章と同じ） |
+| 2026-12-09 | `graph_kari_links.status` から `stale` を外した。`stale` は G2 が返すだけで、G6 は保存を断る（PR #55 a6f7a44 で担当D が決めた）。列は文字列なのでマイグレーションは変えない |
