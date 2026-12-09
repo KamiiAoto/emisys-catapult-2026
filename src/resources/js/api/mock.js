@@ -32,13 +32,14 @@ const routes = [
     // 仮置きの一覧（6-1）
     ['GET', '/api/projects/:project/karis', 'karis/index'],
     // 仮置きの詳細と、質問を作る・直す・送る（6-2〜6-4・7-1〜7-4）
-    ['GET', '/api/karis/:kari', 'karis/show'],
-    ['PATCH', '/api/karis/:kari', 'karis/show'],
-    ['PATCH', '/api/karis/:kari/status', 'karis/show'],
-    ['POST', '/api/karis/:kari/questions/generate', 'questions/show-draft'],
-    ['POST', '/api/karis/:kari/questions', 'questions/show-draft'],
-    ['PATCH', '/api/questions/:question', 'questions/show-draft'],
-    ['POST', '/api/questions/:question/send', 'questions/send'],
+    // 仮置きは一覧の例から ID で作り、この画面で変えた中身はページを読み直すまで覚える（下の「仮置き詳細のモック」）
+    ['GET', '/api/karis/:kari', 'karis/show', showKari],
+    ['PATCH', '/api/karis/:kari', 'karis/show', updateKari],
+    ['PATCH', '/api/karis/:kari/status', 'karis/show', changeKariStatus],
+    ['POST', '/api/karis/:kari/questions/generate', 'questions/show-draft', generateQuestion],
+    ['POST', '/api/karis/:kari/questions', 'questions/show-draft', createQuestion],
+    ['PATCH', '/api/questions/:question', 'questions/show-draft', updateQuestion],
+    ['POST', '/api/questions/:question/send', 'questions/send', sendQuestion],
     // 質問の詳細と取り下げ（7-5・7-6）
     ['GET', '/api/questions/:question', (url) => QUESTION_EXAMPLES[url.split('/').pop()] ?? 'questions/show'],
     ['POST', '/api/questions/:question/close', 'questions/show-sent'],
@@ -110,4 +111,250 @@ function remember(url, json) {
 
 function recall(url) {
     return remembered.has(url) ? structuredClone(remembered.get(url)) : undefined;
+}
+
+// ---- 仮置き詳細のモック（F4・6-2〜6-4・7-1〜7-4） ----
+// - 仮置きは、一覧の例（karis/index）の同じ ID から作る（一覧から移ったときに中身がそろうように）。ID 1 は例（karis/show）のまま。
+//   ほかの ID は、理由とほかの候補を空にし、質問は一覧の latest_question の1つ、履歴は今の状態までの分にする
+// - この画面で変えた仮置きと下書きは remember で覚える（ページを読み直すと例に戻る）
+// - AI で作る（7-1）は、仮置き 8 だけ失敗（503）にする（手で書く流れを確かめるため）。ほかは固定の案を返す
+const MOCK_USER = { id: 1, name: '開発 太郎' };
+const AI_FAILS_FOR_KARI = 8;
+const QUESTION_BY_STATUS = { draft: 'questions/show-draft', sent: 'questions/show-sent', closed: 'questions/show' };
+
+// URL の4つ目（/api/karis/1/status の 1）を ID にする
+function idInUrl(url) {
+    return Number(url.split('/')[3]);
+}
+
+function nowIso() {
+    const japanTime = new Date(Date.now() + 9 * 60 * 60 * 1000);
+    return `${japanTime.toISOString().slice(0, 19)}+09:00`;
+}
+
+function historyRow(kari, from, to, cause, note, createdAt = nowIso()) {
+    return {
+        id: Math.max(0, ...kari.history.map((row) => row.id)) + 1,
+        from_status: from,
+        to_status: to,
+        cause,
+        // 開発者が変えたときだけ、変えた人が入る（6-2）
+        changed_by: ['manual', 'question_sent', 'question_withdrawn'].includes(cause) ? MOCK_USER : null,
+        note,
+        created_at: createdAt,
+    };
+}
+
+async function currentKari(id, { example, recall }) {
+    const saved = recall(`/api/karis/${id}`);
+    if (saved) {
+        return saved.data;
+    }
+    const show = (await example('karis/show')).data;
+    if (id === show.id) {
+        return show;
+    }
+    const item = (await example('karis/index')).data.find((kari) => kari.id === id);
+    if (!item) {
+        throw new ApiError(404, { message: 'Not Found' });
+    }
+    const { latest_question: latest, ...fields } = item;
+    const kari = { ...show, ...fields, reason: '', alternatives: '', questions: [] };
+    // 例の履歴は3行（回答が来た・送った・取込み）。今の状態までの分だけ残し、修正済みなら開発者が変えた1行を足す
+    kari.history = show.history.slice(-{ unasked: 1, asked: 2, answered: 3, fixed: 3 }[kari.status]);
+    if (kari.status === 'fixed') {
+        kari.history.unshift(historyRow(kari, 'answered', 'fixed', 'manual', '', kari.updated_at));
+    }
+    if (latest) {
+        const question = (await example(QUESTION_BY_STATUS[latest.status])).data;
+        kari.questions = [{
+            id: latest.id,
+            status: latest.status,
+            answered: latest.status === 'closed',
+            // 例の質問が別の仮置きのものなら、文はモックの仮の文にする
+            body: question.kari.id === id ? question.body : `（モックの文）${kari.code} についての質問`,
+            created_at: question.created_at,
+        }];
+    }
+    return kari;
+}
+
+async function currentQuestion(id, { example, recall }) {
+    const saved = recall(`/api/questions/${id}`);
+    if (saved) {
+        return saved.data;
+    }
+    return (await example(QUESTION_EXAMPLES[id] ?? 'questions/show')).data;
+}
+
+function rememberKari(kari, remember) {
+    remember(`/api/karis/${kari.id}`, { data: kari });
+}
+
+// 仮置きの questions に、質問の要約を入れる（無ければ先頭に足す）
+function rememberQuestion(kari, question, remember) {
+    remember(`/api/questions/${question.id}`, { data: question });
+    const summary = { id: question.id, status: question.status, answered: false, body: question.body, created_at: question.created_at };
+    const index = kari.questions.findIndex((q) => q.id === question.id);
+    if (index >= 0) {
+        kari.questions[index] = summary;
+    } else {
+        kari.questions.unshift(summary);
+    }
+    rememberKari(kari, remember);
+}
+
+function labelOptions(options = []) {
+    return options.map((option, index) => ({ id: 1000 + index, label: String.fromCharCode(65 + index), body: option.body }));
+}
+
+function bodyRequired(body) {
+    if (!body?.trim()) {
+        throw new ApiError(422, { message: '質問の文を入れてください。', errors: { body: ['質問の文を入れてください。'] } });
+    }
+}
+
+// 新しい下書き。番号は、例の下書き（4）と重ならないように「100＋仮置きの ID」にする
+function newDraft(template, kari, fields) {
+    return {
+        ...template,
+        id: 100 + kari.id,
+        kari: { id: kari.id, code: kari.code, description: kari.description, status: kari.status },
+        status: 'draft',
+        ai_stale: false,
+        created_by: MOCK_USER,
+        created_at: nowIso(),
+        sent_by: null,
+        sent_at: null,
+        answer_url_expires_at: null,
+        answer: null,
+        ...fields,
+    };
+}
+
+// 6-2 仮置きの詳細（覚えた中身があるときは、ここまで来ない）
+async function showKari(json, url, context) {
+    json.data = await currentKari(idInUrl(url), context);
+}
+
+// 6-3 理由とほかの候補を直す。AI の案の下書きがあれば、その案は古くなる（ai_stale）
+async function updateKari(json, url, context) {
+    const kari = await currentKari(idInUrl(url), context);
+    for (const key of ['reason', 'alternatives']) {
+        if (typeof context.body?.[key] === 'string') {
+            kari[key] = context.body[key];
+        }
+    }
+    const draft = kari.questions.find((q) => q.status === 'draft');
+    if (draft) {
+        const question = await currentQuestion(draft.id, context);
+        question.ai_stale = question.ai_body !== '';
+        context.remember(`/api/questions/${question.id}`, { data: question });
+    }
+    rememberKari(kari, context.remember);
+    json.data = kari;
+}
+
+// 6-4 修正済みにする・取り消す
+async function changeKariStatus(json, url, context) {
+    const kari = await currentKari(idInUrl(url), context);
+    const to = context.body?.status;
+    const from = { fixed: 'answered', answered: 'fixed' }[to];
+    if (!from) {
+        throw new ApiError(422, { message: '送れる状態は fixed か answered です。', errors: { status: ['送れる状態は fixed か answered です。'] } });
+    }
+    if (kari.status !== from) {
+        throw new ApiError(409, { message: '今の状態では変えられません。' });
+    }
+    kari.history.unshift(historyRow(kari, from, to, 'manual', context.body.note ?? ''));
+    kari.status = to;
+    // 修正済みの仮置きには警告を付けない（2章）。取り消したら、一覧の例の警告に戻す
+    const item = (await context.example('karis/index')).data.find((k) => k.id === kari.id);
+    kari.warnings = to === 'fixed' ? [] : item?.warnings ?? [];
+    kari.updated_at = nowIso();
+    rememberKari(kari, context.remember);
+    json.data = kari;
+}
+
+// 7-1 AI で質問を作る・作り直す。作り直しは、文と選択肢を新しい案に置き換え、開発者のメモは残す
+async function generateQuestion(json, url, context) {
+    const kari = await currentKari(idInUrl(url), context);
+    if (kari.id === AI_FAILS_FOR_KARI) {
+        throw new ApiError(503, await context.example('questions/generate-failed'));
+    }
+    if (kari.status !== 'unasked') {
+        throw new ApiError(409, { message: 'この仮置きには、もう質問を送ってあります。' });
+    }
+    // 固定の案。例の下書き（仮置き 5）のときは例の文、ほかの仮置きは、その説明から作った仮の文
+    const template = json.data;
+    const plan = template.kari.id === kari.id
+        ? { ai_body: template.ai_body, options: template.options, ai_warnings: template.ai_warnings }
+        : {
+            ai_body: `（モックの固定の案）${kari.description}。\nこの形でよいですか？`,
+            options: labelOptions([{ body: '今の仮の形でよい' }, { body: '変えたい（下の欄に書いてください）' }]),
+            ai_warnings: ['モックの固定の案です。本物は、AI が仮置きの情報から作ります（A1 #28・A2 #32）。'],
+        };
+    const summary = kari.questions.find((q) => q.status === 'draft');
+    const question = summary
+        ? { ...(await currentQuestion(summary.id, context)), ...plan, body: plan.ai_body, ai_stale: false }
+        : newDraft(template, kari, { ...plan, body: plan.ai_body, dev_note: '' });
+    rememberQuestion(kari, question, context.remember);
+    json.data = question;
+}
+
+// 7-2 質問を手で書く（下書き）
+async function createQuestion(json, url, context) {
+    const kari = await currentKari(idInUrl(url), context);
+    if (kari.status !== 'unasked' || kari.questions.some((q) => q.status === 'draft')) {
+        throw new ApiError(409, { message: 'この仮置きには、もう下書きがあるか、質問を送ってあります。' });
+    }
+    bodyRequired(context.body?.body);
+    const question = newDraft(json.data, kari, {
+        ai_body: '',
+        ai_warnings: [],
+        body: context.body.body,
+        dev_note: context.body.dev_note ?? '',
+        options: labelOptions(context.body.options),
+    });
+    rememberQuestion(kari, question, context.remember);
+    json.data = question;
+}
+
+// 7-3 下書きを直す。options を送ると丸ごと入れ替わる
+async function updateQuestion(json, url, context) {
+    const question = await currentQuestion(idInUrl(url), context);
+    if (question.status !== 'draft') {
+        throw new ApiError(409, { message: 'この質問は、もう送ってあります。' });
+    }
+    for (const key of ['body', 'dev_note']) {
+        if (typeof context.body?.[key] === 'string') {
+            question[key] = context.body[key];
+        }
+    }
+    if (Array.isArray(context.body?.options)) {
+        question.options = labelOptions(context.body.options);
+    }
+    rememberQuestion(await currentKari(question.kari.id, context), question, context.remember);
+    json.data = question;
+}
+
+// 7-4 送る。質問を回答待ち、仮置きを回答待ちにする。返すのは例の回答用のリンク
+async function sendQuestion(json, url, context) {
+    const question = await currentQuestion(idInUrl(url), context);
+    if (question.status !== 'draft') {
+        throw new ApiError(409, { message: 'この質問は、もう送ってあります。' });
+    }
+    bodyRequired(question.body);
+    const kari = await currentKari(question.kari.id, context);
+    kari.history.unshift(historyRow(kari, kari.status, 'asked', 'question_sent', ''));
+    kari.status = 'asked';
+    kari.updated_at = nowIso();
+    Object.assign(question, {
+        status: 'sent',
+        sent_by: MOCK_USER,
+        sent_at: nowIso(),
+        answer_url_expires_at: json.data.answer_url_expires_at,
+    });
+    question.kari.status = 'asked';
+    rememberQuestion(kari, question, context.remember);
 }
