@@ -1,0 +1,74 @@
+// API を呼ぶ部品。画面からは必ずこれを通す（fetch を画面に直接書かない）。
+//
+// モックと本物の切り替え：
+// - 開発中（npm run dev）は、モック（例の JSON＝resources/api-examples/）を返す。
+// - 本物の API につなぐときは、src/.env に VITE_API_MOCK=false と書いて、Vite（node コンテナ）を起動し直す。
+// - 本番の build（npm run build）では、いつも本物を呼ぶ。
+//
+// 使い方：
+//   import { api } from '../api/client';
+//   const res = await api.get('/api/projects');        // res.data にプロジェクトの配列
+//   await api.post('/api/projects', { name: '...' });   // 失敗したら ApiError を投げる
+import { ApiError } from './ApiError';
+import { mockRequest } from './mock';
+
+export const isMock = import.meta.env.DEV && import.meta.env.VITE_API_MOCK !== 'false';
+
+function readCookie(name) {
+    const hit = document.cookie.split('; ').find((row) => row.startsWith(`${name}=`));
+    return hit ? decodeURIComponent(hit.slice(name.length + 1)) : '';
+}
+
+// ログインした後の API は、Sanctum のクッキーで本人を確かめる（API 仕様 4章）。
+// POST などの前に1回、CSRF のクッキーを受け取っておく。
+let csrfReady = false;
+async function ensureCsrfCookie(force = false) {
+    if (csrfReady && !force) {
+        return;
+    }
+    await fetch('/sanctum/csrf-cookie', { credentials: 'same-origin' });
+    csrfReady = true;
+}
+
+function send(method, path, body) {
+    const headers = { Accept: 'application/json' };
+    if (body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+    }
+    const xsrf = readCookie('XSRF-TOKEN');
+    if (xsrf) {
+        headers['X-XSRF-TOKEN'] = xsrf;
+    }
+    return fetch(path, {
+        method,
+        headers,
+        credentials: 'same-origin',
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+}
+
+export async function request(method, path, body) {
+    if (isMock) {
+        return mockRequest(method, path, body);
+    }
+    if (method !== 'GET') {
+        await ensureCsrfCookie();
+    }
+    let res = await send(method, path, body);
+    // 419＝CSRF のトークンが合わない・セッションが切れた。取り直して1回だけやり直す（API 仕様 1章）
+    if (res.status === 419) {
+        await ensureCsrfCookie(true);
+        res = await send(method, path, body);
+    }
+    const data = res.status === 204 ? null : await res.json().catch(() => null);
+    if (!res.ok) {
+        throw new ApiError(res.status, data);
+    }
+    return data;
+}
+
+export const api = {
+    get: (path) => request('GET', path),
+    post: (path, body) => request('POST', path, body),
+    patch: (path, body) => request('PATCH', path, body),
+};
