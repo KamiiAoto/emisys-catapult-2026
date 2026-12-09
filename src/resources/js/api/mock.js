@@ -43,14 +43,33 @@ const routes = [
     ['GET', '/api/questions/:question', (url) => QUESTION_EXAMPLES[url.split('/').pop()] ?? 'questions/show'],
     ['POST', '/api/questions/:question/close', 'questions/show-sent'],
     // お客様の回答フォーム（8章）。ログインしない
-    ['GET', '/api/answer/:token', 'answer/show'],
-    ['POST', '/api/answer/:token', 'answer/store'],
+    // リンクの文字で、使えないリンクを出し分ける（下の answerExample）
+    ['GET', '/api/answer/:token', (url) => answerExample(url, 'answer/show')],
+    ['POST', '/api/answer/:token', (url) => answerExample(url, 'answer/store')],
 ].map(([method, pattern, example, edit]) => ({
     method,
     regexp: new RegExp(`^${pattern.replace(/:[a-z]+/g, '[^/]+')}$`),
     example,
     edit,
 }));
+
+// 回答フォームのリンクの文字が expired・answered・closed なら使えないリンク（410）、not-found なら無いリンク（404）にする（8-1）
+const GONE_ANSWERS = {
+    expired: '回答の期限が切れています。',
+    answered: 'この質問には、すでに回答をいただいています。',
+    closed: 'この質問は取り下げられました。',
+};
+
+function answerExample(url, name) {
+    const token = url.split('/').pop();
+    if (token === 'not-found') {
+        throw new ApiError(404, { message: 'Not Found' });
+    }
+    if (GONE_ANSWERS[token]) {
+        throw new ApiError(410, { message: GONE_ANSWERS[token], reason: token });
+    }
+    return name;
+}
 
 // 読み込み中の表示を確かめられるように、少し待ってから返す
 const DELAY_MS = 300;
