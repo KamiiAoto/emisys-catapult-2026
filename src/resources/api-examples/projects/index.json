@@ -1,0 +1,28 @@
+{
+  "data": [
+    {
+      "id": 1,
+      "name": "会議室の予約アプリ",
+      "description": "社内の会議室を、空いている時間から予約するアプリ",
+      "repository_url": "https://github.com/example/reservation-app",
+      "created_by": { "id": 1, "name": "開発 太郎" },
+      "member_count": 2,
+      "kari_counts": { "unasked": 6, "asked": 2, "answered": 1, "fixed": 1 },
+      "warning_count": 4,
+      "last_imported_at": "2026-12-09T14:00:00+09:00",
+      "created_at": "2026-12-08T10:00:00+09:00"
+    },
+    {
+      "id": 2,
+      "name": "サンプル在庫管理",
+      "description": "",
+      "repository_url": "",
+      "created_by": { "id": 2, "name": "開発 花子" },
+      "member_count": 3,
+      "kari_counts": { "unasked": 0, "asked": 0, "answered": 0, "fixed": 0 },
+      "warning_count": 0,
+      "last_imported_at": null,
+      "created_at": "2026-12-07T16:00:00+09:00"
+    }
+  ]
+}

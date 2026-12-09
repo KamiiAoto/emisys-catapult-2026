@@ -1,0 +1,113 @@
+// モック：本物の API の代わりに、例の JSON（resources/api-examples/）を返す。
+// どの API にどの例を返すかは、API 仕様（docs/api.md）の「例のファイル」の表と同じにする。
+// 例は、バックのテスト（assertMatchesApiExample）と同じファイルなので、モックの形は本物と同じになる。
+import { ApiError } from './ApiError';
+
+// 例の JSON は、モックで使うときに初めて読み込む（本番の画面には入らない）
+const examples = import.meta.glob('../../api-examples/**/*.json', { import: 'default' });
+
+// 質問詳細（7-5）は、例の ID で出し分ける：/api/questions/2＝送った後・4＝送る前（下書き）・ほか＝回答の後
+// （質問詳細の画面 F5 と、下書きを開く仮置き詳細の画面 F4 の両方で使う）
+const QUESTION_EXAMPLES = { 2: 'questions/show-sent', 4: 'questions/show-draft' };
+
+// [メソッド, URL の形, 例の名前, 返す前の書き換え]。「:名前」の所は、どんな値でも合う。
+// 例の名前は、URL から決める関数 (url) => 名前 でもよい。例の名前が null なら本文なし（204）
+// 返す前の書き換えは (json, url, { query, body, example, remember, recall }) => { ... }。例の写しを書き換える（例のファイルは変わらない）
+// - query：URL の「?」の後ろ（?status=asked なら { status: 'asked' }）
+// - body：画面が送った JSON（送るものが無ければ undefined）
+// - example：ほかの例を読む関数（const index = await example('karis/index')）
+// - remember(GET の URL, json)：画面で変えた中身を覚え、次からその GET には json を返す。recall(GET の URL)：覚えた中身（無ければ undefined）。
+//   ページを読み直すと忘れる（例の形に戻る）
+// 画面ごとに直す行が隣り合わないように（取り込むときにぶつからないように）、API 仕様の章ごとに注釈の行で区切っている。
+const routes = [
+    ['GET', '/api/me', 'auth/me'],
+    ['POST', '/api/logout', null],
+    ['GET', '/api/projects', 'projects/index'],
+    ['POST', '/api/projects', 'projects/show-not-imported'],
+    ['GET', '/api/projects/:project', 'projects/show'],
+    ['POST', '/api/projects/:project/members', 'members/store'],
+    ['POST', '/api/projects/:project/imports', 'imports/store'],
+    ['GET', '/api/projects/:project/imports', 'imports/index'],
+    ['GET', '/api/imports/:import', 'imports/show'],
+    // 仮置きの一覧（6-1）
+    ['GET', '/api/projects/:project/karis', 'karis/index'],
+    // 仮置きの詳細と、質問を作る・直す・送る（6-2〜6-4・7-1〜7-4）
+    ['GET', '/api/karis/:kari', 'karis/show'],
+    ['PATCH', '/api/karis/:kari', 'karis/show'],
+    ['PATCH', '/api/karis/:kari/status', 'karis/show'],
+    ['POST', '/api/karis/:kari/questions/generate', 'questions/show-draft'],
+    ['POST', '/api/karis/:kari/questions', 'questions/show-draft'],
+    ['PATCH', '/api/questions/:question', 'questions/show-draft'],
+    ['POST', '/api/questions/:question/send', 'questions/send'],
+    // 質問の詳細と取り下げ（7-5・7-6）
+    ['GET', '/api/questions/:question', (url) => QUESTION_EXAMPLES[url.split('/').pop()] ?? 'questions/show'],
+    ['POST', '/api/questions/:question/close', 'questions/show-sent'],
+    // お客様の回答フォーム（8章）。ログインしない
+    ['GET', '/api/answer/:token', 'answer/show'],
+    ['POST', '/api/answer/:token', 'answer/store'],
+].map(([method, pattern, example, edit]) => ({
+    method,
+    regexp: new RegExp(`^${pattern.replace(/:[a-z]+/g, '[^/]+')}$`),
+    example,
+    edit,
+}));
+
+// 読み込み中の表示を確かめられるように、少し待ってから返す
+const DELAY_MS = 300;
+
+// モックのログイン状態。ログアウトすると、ログインし直すまで GET /api/me が 401 を返す
+// （ログインしていないときにログイン画面へ戻る流れを、モックでも確かめられるように）。
+// ブラウザのタブを閉じると、ログインした状態に戻る（sessionStorage）。
+const LOGGED_OUT_KEY = 'emisys.mock.loggedOut';
+
+// ログイン画面の「GitHub でログイン」を押したときに呼ぶ（モックのときだけ）
+export function mockLogin() {
+    sessionStorage.removeItem(LOGGED_OUT_KEY);
+}
+
+export async function mockRequest(method, path, body) {
+    const [url, search = ''] = path.split('?');
+    const route = routes.find((r) => r.method === method && r.regexp.test(url));
+    await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
+
+    if (!route) {
+        throw new ApiError(404, { message: `モックに無い API です：${method} ${url}（api/mock.js に足してください）` });
+    }
+    if (method === 'POST' && url === '/api/logout') {
+        sessionStorage.setItem(LOGGED_OUT_KEY, '1');
+    }
+    if (method === 'GET' && url === '/api/me' && sessionStorage.getItem(LOGGED_OUT_KEY)) {
+        throw new ApiError(401, { message: 'Unauthenticated.' });
+    }
+    if (method === 'GET' && remembered.has(url)) {
+        return recall(url);
+    }
+    if (route.example === null) {
+        return null;
+    }
+    const name = typeof route.example === 'function' ? route.example(url) : route.example;
+    const json = await loadExample(name);
+    const query = Object.fromEntries(new URLSearchParams(search));
+    await route.edit?.(json, url, { query, body, example: loadExample, remember, recall });
+    return json;
+}
+
+// 例を読む。画面が中身を書き換えても、次に読むときは元の例に戻るように写しを返す
+async function loadExample(name) {
+    const load = examples[`../../api-examples/${name}.json`];
+    if (!load) {
+        throw new ApiError(404, { message: `例のファイルがありません：resources/api-examples/${name}.json` });
+    }
+    return structuredClone(await load());
+}
+
+// 画面で変えた中身を覚えておく所（GET の URL → 返す JSON）。ページを読み直すと空に戻る
+const remembered = new Map();
+
+function remember(url, json) {
+    remembered.set(url, structuredClone(json));
+}
+
+function recall(url) {
+    return remembered.has(url) ? structuredClone(remembered.get(url)) : undefined;
+}
