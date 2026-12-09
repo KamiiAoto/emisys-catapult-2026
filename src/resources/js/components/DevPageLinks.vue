@@ -6,6 +6,7 @@ const isDev = import.meta.env.DEV;
 const links = [
     { to: '/login', label: 'ログイン（F1）' },
     { to: '/projects', label: 'プロジェクト（F2）' },
+    { to: '/projects/1', label: 'プロジェクトの詳細（F2）' },
     { to: '/projects/1/karis', label: '仮置き一覧（F3）' },
     { to: '/karis/1', label: '仮置き詳細（F4）' },
     { to: '/questions/1', label: '質問詳細（F5）' },

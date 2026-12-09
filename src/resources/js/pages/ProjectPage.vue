@@ -1,0 +1,359 @@
+<script setup>
+// プロジェクトの詳細（F2 #15・API 仕様 5-3〜5-7）。コードの取込みと、メンバーの追加をする画面。
+// - 取込み（5-5）は時間がかかるので、すぐに「取込み中」が返る。終わるまで 2 秒ごとに結果（5-7）を見る
+// - 開いたときに取込みの途中のものがあれば（ほかの人が押した、など）、それも終わるまで見る
+// - 結果は、取込みの履歴（5-6）の同じ行に入れ替えて出す。終わったら、プロジェクト（仮置きの数・最後の取込み）を読み直す
+// - 仮置きの一覧（F3）へは、上のボタンから移る
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
+import { api } from '../api/client';
+import ImportSummary from '../components/projects/ImportSummary.vue';
+import MemberPanel from '../components/projects/MemberPanel.vue';
+import BaseButton from '../components/ui/BaseButton.vue';
+import DataTable from '../components/ui/DataTable.vue';
+import StatusBadge from '../components/ui/StatusBadge.vue';
+import { useApiGet } from '../composables/useApiGet';
+import { IMPORT_POLL_MS, IMPORT_STALE_DAYS } from '../constants/import';
+import { formatDateTime, isOlderThanDays } from '../utils/datetime';
+
+const route = useRoute();
+const projectPath = computed(() => `/api/projects/${route.params.project}`);
+
+const { data, error, loading, reload } = useApiGet(projectPath);
+const project = computed(() => data.value?.data ?? null);
+
+const errorText = computed(() => {
+    if (!error.value) {
+        return '';
+    }
+    if (error.value.status === 404) {
+        return 'このプロジェクトは見つかりません。';
+    }
+    if (error.value.status === 403) {
+        return 'このプロジェクトは見られません（このプロジェクトのメンバーではありません）。';
+    }
+    return `読み込めませんでした：${error.value.message}`;
+});
+
+// 取込みの履歴（5-6）。新しい順
+const { data: importsData, error: importsError } = useApiGet(() => `${projectPath.value}/imports`);
+const imports = computed(() => importsData.value?.data ?? []);
+const latestImport = computed(() => imports.value[0] ?? null);
+
+const importColumns = [
+    { key: 'created_at', label: '日時' },
+    { key: 'status', label: '状態' },
+    { key: 'marker_count', label: '目印' },
+    { key: 'new_kari_count', label: '新しい仮置き' },
+    { key: 'warnings', label: '警告' },
+    { key: 'imported_by', label: '取り込んだ人' },
+    { key: 'error_message', label: '失敗した理由' },
+];
+
+// 履歴の同じ ID の行を入れ替える。無ければ先頭に足す
+function putImport(item) {
+    const list = importsData.value?.data;
+    if (!list) {
+        return;
+    }
+    const index = list.findIndex((row) => row.id === item.id);
+    if (index === -1) {
+        list.unshift(item);
+    } else {
+        list.splice(index, 1, item);
+    }
+}
+
+// 取込みが終わるまで、2 秒ごとに結果（5-7）を見る
+const trackingId = ref(null);
+const importError = ref('');
+let timer = null;
+
+function stopTracking() {
+    clearTimeout(timer);
+    timer = null;
+    trackingId.value = null;
+}
+
+function track(id) {
+    stopTracking();
+    trackingId.value = id;
+    timer = setTimeout(poll, IMPORT_POLL_MS);
+}
+
+async function poll() {
+    const id = trackingId.value;
+    try {
+        const res = await api.get(`/api/imports/${id}`);
+        if (trackingId.value !== id) {
+            return;
+        }
+        putImport(res.data);
+        if (res.data.status === 'processing') {
+            timer = setTimeout(poll, IMPORT_POLL_MS);
+            return;
+        }
+        stopTracking();
+        // 仮置きの数・最後の取込みの日時が変わる
+        reload();
+    } catch (e) {
+        if (trackingId.value !== id) {
+            return;
+        }
+        stopTracking();
+        importError.value = `取込みの結果を読めませんでした：${e.message}（画面を読み直してください）`;
+    }
+}
+
+// 履歴を読んだときに、途中の取込みがあれば、それを見る
+watch(importsData, (value) => {
+    const first = value?.data?.[0];
+    if (first?.status === 'processing' && trackingId.value !== first.id) {
+        track(first.id);
+    }
+});
+
+// 取り込む（5-5）
+const repoUrl = ref('');
+const urlError = ref('');
+const starting = ref(false);
+
+// 別のプロジェクトを開いたら、入力欄をそのプロジェクトの URL に戻す
+watch(() => project.value?.id, () => {
+    repoUrl.value = project.value?.repository_url ?? '';
+    urlError.value = '';
+    importError.value = '';
+}, { immediate: true });
+watch(() => route.params.project, stopTracking);
+onBeforeUnmount(stopTracking);
+
+const urlChanged = computed(() => !!project.value && repoUrl.value.trim() !== project.value.repository_url);
+
+async function startImport() {
+    urlError.value = '';
+    importError.value = '';
+    const url = repoUrl.value.trim();
+    if (!url) {
+        urlError.value = 'GitHub のリポジトリの URL を入れてください。';
+        return;
+    }
+    // URL を変えたときだけ送る（送ると、プロジェクトの URL もその値に変わる＝5-5）
+    const body = urlChanged.value ? { repository_url: url } : {};
+    starting.value = true;
+    try {
+        const res = await api.post(`${projectPath.value}/imports`, body);
+        putImport(res.data);
+        track(res.data.id);
+        if (body.repository_url) {
+            reload();
+        }
+    } catch (e) {
+        if (e.status === 422) {
+            urlError.value = e.body?.errors?.repository_url?.[0] ?? e.message;
+        } else if (e.status === 409) {
+            importError.value = '今、このプロジェクトを取り込んでいる途中です。終わってから、もう一度押してください。';
+        } else {
+            importError.value = `取り込めませんでした：${e.message}`;
+        }
+    } finally {
+        starting.value = false;
+    }
+}
+
+// メンバーを足したら、一覧に入れる（もういる人は足さない）
+function addMemberToList(member) {
+    const current = data.value?.data;
+    if (!current || current.members.some((m) => m.id === member.id)) {
+        return;
+    }
+    current.members.push(member);
+    current.member_count += 1;
+}
+
+const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600';
+</script>
+
+<template>
+    <section class="space-y-6">
+        <p
+            v-if="loading && !project"
+            class="text-sm text-gray-500"
+        >
+            読み込んでいます…
+        </p>
+        <p
+            v-else-if="error"
+            class="text-sm text-red-700"
+            role="alert"
+        >
+            {{ errorText }}
+        </p>
+
+        <template v-else-if="project">
+            <RouterLink
+                :to="{ name: 'projects.index' }"
+                class="text-sm text-blue-700 underline hover:text-blue-900"
+            >
+                ← プロジェクト一覧に戻る
+            </RouterLink>
+
+            <header class="space-y-1">
+                <div class="flex flex-wrap items-center gap-3">
+                    <h1 class="text-2xl font-semibold">
+                        {{ project.name }}
+                    </h1>
+                    <BaseButton
+                        v-if="project.last_imported_at"
+                        class="ml-auto"
+                        :to="{ name: 'karis.index', params: { project: project.id } }"
+                    >
+                        仮置きを見る
+                    </BaseButton>
+                </div>
+                <p class="text-sm text-gray-700">
+                    {{ project.description || '（説明はありません）' }}
+                </p>
+            </header>
+
+            <div class="space-y-4 rounded bg-white p-4 ring-1 ring-gray-200">
+                <div>
+                    <h2 class="text-base font-semibold">
+                        コードの取込み
+                    </h2>
+                    <p class="mt-1 text-sm text-gray-700">
+                        GitHub のリポジトリを読み、目印（<code class="rounded bg-gray-100 px-1">KARI(Q-001)</code> など）を探して仮置きにします。
+                        コードを直したら、もう一度取り込むと仮置きに反映されます。
+                    </p>
+                </div>
+
+                <p class="text-sm">
+                    <span class="text-gray-500">最後の取込み：</span>
+                    <template v-if="project.last_imported_at">
+                        {{ formatDateTime(project.last_imported_at) }}
+                        <span
+                            v-if="isOlderThanDays(project.last_imported_at, IMPORT_STALE_DAYS)"
+                            class="ml-1 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900"
+                        >
+                            {{ IMPORT_STALE_DAYS }} 日以上前です。もう一度取り込むと、今のコードに合わせられます
+                        </span>
+                    </template>
+                    <template v-else>
+                        まだ取り込んでいません
+                    </template>
+                </p>
+                <p
+                    v-if="project.warning_count"
+                    class="text-sm text-amber-900"
+                >
+                    ⚠ 警告のある仮置き：{{ project.warning_count }} 件（仮置きの一覧で確かめてください）
+                </p>
+
+                <form
+                    class="flex flex-wrap items-end gap-3"
+                    novalidate
+                    @submit.prevent="startImport"
+                >
+                    <div class="min-w-64 flex-1">
+                        <label
+                            for="import-url"
+                            class="block text-sm font-medium"
+                        >
+                            GitHub のリポジトリの URL
+                        </label>
+                        <input
+                            id="import-url"
+                            v-model="repoUrl"
+                            type="url"
+                            placeholder="https://github.com/example/reservation-app"
+                            :class="inputClass"
+                            :aria-invalid="urlError ? 'true' : undefined"
+                        >
+                    </div>
+                    <BaseButton
+                        type="submit"
+                        :loading="starting"
+                        :disabled="trackingId !== null"
+                    >
+                        {{ project.last_imported_at ? 'もう一度取り込む' : '取り込む' }}
+                    </BaseButton>
+                </form>
+                <p
+                    v-if="urlChanged && repoUrl.trim()"
+                    class="text-xs text-gray-500"
+                >
+                    取り込むと、このプロジェクトの URL もこの値に変わります。
+                </p>
+                <p
+                    v-if="urlError"
+                    class="text-sm text-red-700"
+                    role="alert"
+                >
+                    {{ urlError }}
+                </p>
+                <p
+                    v-if="trackingId !== null"
+                    class="text-sm text-gray-600"
+                    role="status"
+                >
+                    取り込んでいます。終わるまで、2 秒ごとに結果を確かめています…
+                </p>
+                <p
+                    v-if="importError"
+                    class="text-sm text-red-700"
+                    role="alert"
+                >
+                    {{ importError }}
+                </p>
+
+                <ImportSummary
+                    v-if="latestImport"
+                    :item="latestImport"
+                />
+            </div>
+
+            <div class="space-y-2">
+                <h2 class="text-base font-semibold">
+                    取込みの履歴
+                </h2>
+                <p
+                    v-if="importsError"
+                    class="text-sm text-red-700"
+                    role="alert"
+                >
+                    履歴を読み込めませんでした：{{ importsError.message }}
+                </p>
+                <DataTable
+                    v-else
+                    :columns="importColumns"
+                    :rows="imports"
+                    empty-text="まだ取り込んでいません"
+                >
+                    <template #cell-created_at="{ value }">
+                        <span class="whitespace-nowrap">{{ formatDateTime(value) }}</span>
+                    </template>
+                    <template #cell-status="{ value }">
+                        <StatusBadge
+                            kind="import"
+                            :value="value"
+                        />
+                    </template>
+                    <template #cell-warnings="{ value }">
+                        {{ value.length ? `⚠ ${value.length} 件` : 'なし' }}
+                    </template>
+                    <template #cell-imported_by="{ value }">
+                        {{ value?.name }}
+                    </template>
+                    <template #cell-error_message="{ value }">
+                        <span class="text-red-800">{{ value }}</span>
+                    </template>
+                </DataTable>
+            </div>
+
+            <MemberPanel
+                :project-id="project.id"
+                :members="project.members"
+                @added="addMemberToList"
+            />
+        </template>
+    </section>
+</template>

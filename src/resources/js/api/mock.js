@@ -24,11 +24,19 @@ const routes = [
     ['POST', '/api/logout', null],
     ['GET', '/api/projects', 'projects/index'],
     ['POST', '/api/projects', 'projects/show-not-imported'],
-    ['GET', '/api/projects/:project', 'projects/show'],
+    // プロジェクトは、例の ID で出し分ける：2＝まだ取り込んでいない（履歴も空）・ほか＝取り込んだ後
+    ['GET', '/api/projects/:project', (url) => (url === '/api/projects/2' ? 'projects/show-not-imported' : 'projects/show')],
     ['POST', '/api/projects/:project/members', 'members/store'],
     ['POST', '/api/projects/:project/imports', 'imports/store'],
-    ['GET', '/api/projects/:project/imports', 'imports/index'],
-    ['GET', '/api/imports/:import', 'imports/show'],
+    ['GET', '/api/projects/:project/imports', 'imports/index', (json, url) => {
+        if (url === '/api/projects/2/imports') {
+            json.data = [];
+        }
+    }],
+    // 取込みの結果は、どの ID でも「終わった」形で返す（取り込んだ直後の 4 も、次に見ると終わっている）
+    ['GET', '/api/imports/:import', 'imports/show', (json, url) => {
+        json.data.id = Number(url.split('/').pop());
+    }],
     // 仮置きの一覧（6-1）
     ['GET', '/api/projects/:project/karis', 'karis/index'],
     // 仮置きの詳細と、質問を作る・直す・送る（6-2〜6-4・7-1〜7-4）
