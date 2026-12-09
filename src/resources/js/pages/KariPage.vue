@@ -324,7 +324,17 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                 >
                     同じ番号の目印が {{ kari.locations.length }} か所にあります。
                 </p>
-                <ul class="space-y-3">
+                <!-- 初めて見つかった時に書式が違う・目印の下にコードが無いと、場所の記録が無いまま仮置きができる（docs/marker.md 6章） -->
+                <p
+                    v-if="!kari.locations.length"
+                    class="text-sm text-gray-700"
+                >
+                    場所の記録はまだありません。目印の書式が違う・目印の下にコードが無いときは、取込みで場所を残せないためです。目印を直して取り込み直すと、ここに出ます。
+                </p>
+                <ul
+                    v-else
+                    class="space-y-3"
+                >
                     <li
                         v-for="location in kari.locations"
                         :key="location.id"
@@ -341,7 +351,10 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         </p>
                     </li>
                 </ul>
-                <p class="text-xs text-gray-500">
+                <p
+                    v-if="kari.locations.length"
+                    class="text-xs text-gray-500"
+                >
                     行の番号は、目印のすぐ下のコードの行です。
                 </p>
             </section>
