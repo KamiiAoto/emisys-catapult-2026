@@ -70,14 +70,30 @@ watch([optionId, body], () => {
     formError.value = '';
 });
 
-// 送った内容（送れた後に出す）。入れた値から作る（返る JSON と同じ中身）
+// 受け付けた内容（送れた後に出す）。8-2 の返事（サーバが保存した中身）から作る（PR #75 のレビュー）
 const sent = ref(null);
 
 function clearOption() {
     optionId.value = null;
 }
 
+// 別のリンクを開いたら、前のリンクの入力・送った結果を消す（同じ画面の部品のまま URL だけ変わることがある）
+watch(() => route.params.token, () => {
+    optionId.value = null;
+    body.value = '';
+    name.value = '';
+    formError.value = '';
+    fieldErrors.value = {};
+    sent.value = null;
+    sendGone.value = null;
+    sending.value = false;
+});
+
 async function submit() {
+    // 送っている間は、もう一度送らない（入力欄とボタンも押せなくしてある）
+    if (sending.value) {
+        return;
+    }
     formError.value = '';
     fieldErrors.value = {};
     const text = body.value.trim();
@@ -95,16 +111,25 @@ async function submit() {
     if (name.value.trim()) {
         payload.respondent_name = name.value.trim();
     }
+    // 返事が返る前に別のリンクへ移ったら、その返事を今の画面に入れない
+    const token = route.params.token;
     sending.value = true;
     try {
-        await api.post(answerPath.value, payload);
+        const res = await api.post(`/api/answer/${token}`, payload);
+        if (route.params.token !== token) {
+            return;
+        }
         sent.value = {
-            option: page.value.question.options.find((o) => o.id === optionId.value) ?? null,
-            body: text,
-            name: name.value.trim(),
+            optionLabel: res.data.option_label,
+            optionBody: res.data.option_body,
+            body: res.data.body,
+            name: res.data.respondent_name,
         };
         window.scrollTo(0, 0);
     } catch (e) {
+        if (route.params.token !== token) {
+            return;
+        }
         if (e.status === 410 || e.status === 404) {
             sendGone.value = e;
         } else if (e.status === 422) {
@@ -114,7 +139,9 @@ async function submit() {
             formError.value = '送れませんでした。時間をおいて、もう一度「回答を送る」を押してください。';
         }
     } finally {
-        sending.value = false;
+        if (route.params.token === token) {
+            sending.value = false;
+        }
     }
 }
 
@@ -158,7 +185,7 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 ring-1 ring-ins
                 <dt class="text-sm text-gray-500">
                     選んだもの
                 </dt>
-                <dd>{{ sent.option ? `${sent.option.label}. ${sent.option.body}` : '選んでいません' }}</dd>
+                <dd>{{ sent.optionLabel ? `${sent.optionLabel}. ${sent.optionBody}` : '選んでいません' }}</dd>
                 <dt class="text-sm text-gray-500">
                     書いた内容
                 </dt>
@@ -211,6 +238,7 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 ring-1 ring-ins
                                 name="option"
                                 :value="option.id"
                                 class="mt-1"
+                                :disabled="sending"
                             >
                             <span>
                                 <span class="font-semibold">{{ option.label }}.</span>
@@ -221,7 +249,8 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 ring-1 ring-ins
                     <button
                         v-if="optionId !== null"
                         type="button"
-                        class="mt-2 text-sm text-blue-700 underline hover:text-blue-900"
+                        class="mt-2 text-sm text-blue-700 underline hover:text-blue-900 disabled:cursor-not-allowed disabled:opacity-50"
+                        :disabled="sending"
                         @click="clearOption"
                     >
                         選んだものを外す
@@ -252,6 +281,7 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 ring-1 ring-ins
                         v-model="body"
                         rows="4"
                         :class="inputClass"
+                        :disabled="sending"
                         :aria-invalid="fieldErrors.body ? 'true' : undefined"
                     />
                     <p
@@ -275,7 +305,15 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 ring-1 ring-ins
                         type="text"
                         autocomplete="name"
                         :class="inputClass"
+                        :disabled="sending"
+                        :aria-invalid="fieldErrors.respondent_name ? 'true' : undefined"
                     >
+                    <p
+                        v-if="fieldErrors.respondent_name"
+                        class="mt-1 text-sm text-red-700"
+                    >
+                        {{ fieldErrors.respondent_name[0] }}
+                    </p>
                 </div>
 
                 <p
