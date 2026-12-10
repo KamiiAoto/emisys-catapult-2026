@@ -263,6 +263,7 @@ stateDiagram-v2
 - `users.name`・`email`・`github_login` は、ログインのたびに GitHub の値で上書きする。
   - `name`：GitHub の名前（表示名）は空のことがある（設定していない人がいる）。空なら `github_login` を入れる（`name` は空にできない列なので、入れないとログインで失敗する）。
   - `email`：GitHub の主なメアドで、確かめ済みのもの（OAuth の scope に `user:email` が要る）。確かめ済みのメールが 1 つもない人は空（NULL）になる。API では `""` で返す。
+    - ほかの人の行に同じメールが残っていたら、その行のメールを空にしてから保存する（GitHub の確かめ済みのメールは 1 つのアカウントにしか付かないので、残っている方はその人が手放した古いメール。`unique(email)` のまま、メールで探す API 5-4 も 1 人に決まる。2026-12-10、B1 #20）。
 - パスワードは持たない。パスワードのログイン・新規登録・パスワード再設定の画面と API は作らない。Laravel の初めのマイグレーションにある `users.password`・`email_verified_at` と `password_reset_tokens` 表は、D1 で外す（`sessions` 表は使うので残す）。
 - 開発者は `users.github_id`・`github_login`・`github_token` に保存される。
 - `github_token` は Laravel の `encrypted` キャストで暗号化して保存し、API では絶対に返さない（モデルの `$hidden` に入れる）。

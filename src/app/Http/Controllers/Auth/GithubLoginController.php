@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\GithubProvider;
 use Laravel\Socialite\Two\User as GithubUser;
@@ -47,18 +48,28 @@ class GithubLoginController extends Controller
         }
 
         $login = (string) $github->getNickname();
+        $email = $github->getEmail();
 
-        $user = User::updateOrCreate(
-            ['github_id' => $github->getId()],
-            [
-                // GitHub の表示名は空のことがあるので、そのときはユーザー名にする（name は空にできない）
-                'name' => filled($github->getName()) ? $github->getName() : $login,
-                // 確かめ済みの主なメールが無ければ null（Socialite が user:email の権限で探す）
-                'email' => $github->getEmail(),
-                'github_login' => $login,
-                'github_token' => $github->token,
-            ],
-        );
+        $user = DB::transaction(function () use ($github, $login, $email) {
+            // GitHub の確かめ済みのメールは 1 つのアカウントにしか付かない。ほかの人の行に同じメールが
+            // 残っていたら、その人が GitHub で手放した古いメールなので空にする（users.email は一意。
+            // その人は次のログインで今のメールに上書きされる）
+            if ($email !== null) {
+                User::where('email', $email)->where('github_id', '!=', $github->getId())->update(['email' => null]);
+            }
+
+            return User::updateOrCreate(
+                ['github_id' => $github->getId()],
+                [
+                    // GitHub の表示名は空のことがあるので、そのときはユーザー名にする（name は空にできない）
+                    'name' => filled($github->getName()) ? $github->getName() : $login,
+                    // 確かめ済みの主なメールが無ければ null（Socialite が user:email の権限で探す）
+                    'email' => $email,
+                    'github_login' => $login,
+                    'github_token' => $github->token,
+                ],
+            );
+        });
 
         Auth::login($user);
         $request->session()->regenerate();

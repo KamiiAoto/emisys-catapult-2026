@@ -87,6 +87,33 @@ class GithubLoginTest extends TestCase
         $this->assertNull($user->email);
     }
 
+    public function test_email_left_on_another_users_row_is_cleared_and_login_succeeds(): void
+    {
+        // A さんが GitHub でメールを手放し、B さんがそのメールで初めてログインする。
+        // GitHub の確かめ済みのメールは 1 つのアカウントにしか付かないので、A さんの行に残るメールは古い。
+        $old = User::factory()->create(['github_id' => 1, 'email' => 'taro@example.com']);
+        $this->fakeGithubUser(['id' => 2]);
+
+        $this->get('/auth/github/callback')->assertRedirect('/projects');
+
+        $new = User::where('github_id', 2)->sole();
+        $this->assertAuthenticatedAs($new);
+        $this->assertSame('taro@example.com', $new->email);
+        $this->assertNull($old->fresh()?->email);
+    }
+
+    public function test_existing_user_can_take_over_email_left_on_another_users_row(): void
+    {
+        $me = User::factory()->create(['github_id' => 1234, 'email' => 'me-old@example.com']);
+        $other = User::factory()->create(['github_id' => 1, 'email' => 'taro@example.com']);
+        $this->fakeGithubUser();
+
+        $this->get('/auth/github/callback')->assertRedirect('/projects');
+
+        $this->assertSame('taro@example.com', $me->fresh()?->email);
+        $this->assertNull($other->fresh()?->email);
+    }
+
     public function test_failed_or_denied_login_goes_back_to_login_page(): void
     {
         Socialite::shouldReceive('driver->user')->andThrow(new InvalidStateException);
