@@ -1,7 +1,7 @@
 <!-- タイトルは「[C1] DB 設計を確定する」のように、Issue と同じタスクID＋「〜する」 -->
 
 ## 関係する Issue
-<!-- Issue を終わらせる PR は「Closes #番号」（マージしたときに Issue が閉じ、ボードが「完了」になる）。途中の PR は「関連 #番号」。複数なら行を分ける -->
+<!-- 必ず 1 つの Issue を「Closes #番号」（マージしたときに Issue が閉じ、ボードが「完了」になる）。Issue が無ければ先に作る。1 つの PR で終わらない大きな Issue は、先にサブ Issue に分け、サブ Issue の番号を書く（/issue で作れる）。develop → main の取り込みの PR だけは「なし（develop → main の取り込み）」 -->
 Closes #
 
 ## 何をしたか

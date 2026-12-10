@@ -1,6 +1,6 @@
 ---
 name: pr
-description: このリポジトリの Pull Request を、チームでそろえた形（ブランチ名・コミット・タイトル・テンプレート・Closes／関連）で作る。PR を作る・出すよう頼まれたときに使う。
+description: このリポジトリの Pull Request を、チームでそろえた形（ブランチ名・コミット・タイトル・テンプレート・サブ Issue を Closes）で作る。PR を作る・出すよう頼まれたときに使う。
 ---
 
 # PR を作る
@@ -18,7 +18,7 @@ AGENTS.md の「Issue・PR・コミットの書き方」に従う。
      --title "[B3] 仮置き API を追加する" --body-file /tmp/pr.md
    ```
    - タイトル：Issue と同じ `[タスクID] 〜する`
-   - 本文：`.github/pull_request_template.md` の見出しをそのまま使う。Issue を終わらせる PR なら **`Closes #番号`**、途中の PR なら **`関連 #番号`** と書く（どちらか分からなければ頼んだ人に聞く。Issue がなければ「なし」と書き、Issue を作るか聞く）
+   - 本文：`.github/pull_request_template.md` の見出しをそのまま使う。必ず 1 つの Issue を **`Closes #番号`** と書く。この PR で Issue の完了条件を満たさない（途中の PR）なら、先に `/issue` の「サブ Issue に分ける」でサブ Issue を作り、その番号を `Closes` する。どの Issue か分からなければ頼んだ人に聞く。Issue が無ければ、先に `/issue` で作る（作ってよいか頼んだ人に聞く）。`develop` → `main` の取り込みの PR だけは例外で、関係する Issue は「なし（develop → main の取り込み）」と書く
    - 「確かめ方」には、**実際に実行して確かめたこと**だけを書く。やっていないことにチェックを付けない
    - 「レビューで見てほしいところ」には、自信がない部分を正直に書く
 5. CI（`gh pr checks`）の結果と PR の URL を報告する。CI が落ちたら原因を見て直す。
