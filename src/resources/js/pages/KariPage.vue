@@ -20,8 +20,16 @@ import { kariAdvice } from '../utils/kariAdvice';
 
 const route = useRoute();
 const kariUrl = computed(() => `/api/karis/${route.params.kari}`);
+// 別の仮置きへ移ると、新しい仮置きが返るまで data は null（useApiGet）。
+// 保存・AI で作る・送るなどは、送り始めたときの仮置きの ID で送り、返事を受けたときに今も同じ仮置きを出しているかを確かめる
+// （別の仮置きへ移っていたら、前の仮置きの返事を今の画面に入れない＝PR #73 のレビュー）
 const { data, error, loading, reload } = useApiGet(kariUrl);
 const kari = computed(() => data.value?.data ?? null);
+
+function isShowing(kariId) {
+    return kari.value?.id === kariId;
+}
+
 const advice = computed(() => (kari.value ? kariAdvice(kari.value) : null));
 
 const errorText = computed(() => {
@@ -71,22 +79,33 @@ async function saveReason() {
     if (alternatives !== kari.value.alternatives) {
         body.alternatives = alternatives;
     }
+    const kariId = kari.value.id;
     reasonSaving.value = true;
     reasonMessage.value = '';
     reasonError.value = '';
     try {
-        data.value = await api.patch(kariUrl.value, body);
+        const res = await api.patch(`/api/karis/${kariId}`, body);
+        if (!isShowing(kariId)) {
+            return;
+        }
+        data.value = res;
         reasonForm.reason = reason;
         reasonForm.alternatives = alternatives;
         reasonMessage.value = '✓ 保存しました。';
-        // 下書きがあれば読み直す（AI の案の下書きは、理由を直すと「古い」になる＝6-3）
+        // 下書きがあれば読み直す（AI の案の下書きは、理由を直すと「古い」になる＝6-3）。
+        // 書きかけの下書きの入力は、下書きの欄（QuestionDraftEditor）が残す
         await loadDraft();
     } catch (e) {
+        if (!isShowing(kariId)) {
+            return;
+        }
         reasonError.value = e.status === 422
             ? Object.values(e.body?.errors ?? {}).flat()[0] ?? e.message
             : `保存できませんでした：${e.message}`;
     } finally {
-        reasonSaving.value = false;
+        if (isShowing(kariId)) {
+            reasonSaving.value = false;
+        }
     }
 }
 
@@ -100,7 +119,10 @@ const canCreate = computed(() => kari.value?.status === 'unasked' && !draftSumma
 // 下書きの中身（7-5）。仮置きの questions には文しか無いので、選択肢やメモは質問の API で読む
 const draft = ref(null);
 const draftError = ref('');
+// 読み込みが重なったとき（理由の保存と、別の仮置きへの移動など）、いちばん新しい読み込みの返事だけを使うための番号
+let draftLoad = 0;
 async function loadDraft() {
+    const mine = ++draftLoad;
     draftError.value = '';
     if (!draftSummary.value) {
         draft.value = null;
@@ -108,9 +130,13 @@ async function loadDraft() {
     }
     try {
         const res = await api.get(`/api/questions/${draftSummary.value.id}`);
-        draft.value = res.data;
+        if (mine === draftLoad) {
+            draft.value = res.data;
+        }
     } catch (e) {
-        draftError.value = `下書きを読み込めませんでした：${e.message}`;
+        if (mine === draftLoad) {
+            draftError.value = `下書きを読み込めませんでした：${e.message}`;
+        }
     }
 }
 watch(() => draftSummary.value?.id, loadDraft, { immediate: true });
@@ -131,15 +157,23 @@ const aiFailure = ref('');
 const writingByHand = ref(false);
 
 async function generate() {
+    const kariId = kari.value.id;
     generating.value = true;
     createError.value = '';
     aiFailure.value = '';
     try {
-        const res = await api.post(`${kariUrl.value}/questions/generate`);
+        const res = await api.post(`/api/karis/${kariId}/questions/generate`);
+        if (!isShowing(kariId)) {
+            return;
+        }
+        draftLoad++;
         draft.value = res.data;
         writingByHand.value = false;
         await reload();
     } catch (e) {
+        if (!isShowing(kariId)) {
+            return;
+        }
         if (e.status === 503) {
             // 下書きは作られない・変わらない。手で書く欄を開く（下書きがあれば、その欄で直せる）
             aiFailure.value = AI_FAILURE[e.body?.ai_status] ?? e.message;
@@ -150,7 +184,9 @@ async function generate() {
             createError.value = `質問を作れませんでした：${e.message}`;
         }
     } finally {
-        generating.value = false;
+        if (isShowing(kariId)) {
+            generating.value = false;
+        }
     }
 }
 
@@ -163,7 +199,11 @@ function regenerate() {
     }
 }
 
-async function onSaved(question) {
+async function onSaved(question, kariId) {
+    if (!isShowing(kariId)) {
+        return;
+    }
+    draftLoad++;
     draft.value = question;
     writingByHand.value = false;
     // 手で書いて保存できたら、AI で作れなかった知らせは消す
@@ -174,7 +214,12 @@ async function onSaved(question) {
 // 送った後に出す回答用のリンク（7-4）。この返事の中でしか見られないので、画面を離れるまで出しておく
 const sentLink = ref(null);
 const copied = ref(false);
-async function onSent(res) {
+async function onSent(res, kariId) {
+    // 別の仮置きへ移った後に返った送信の返事は、今の画面に出さない（ほかの仮置きの回答用リンクを出さない）
+    if (!isShowing(kariId)) {
+        return;
+    }
+    draftLoad++;
     sentLink.value = res;
     copied.value = false;
     draft.value = null;
@@ -197,6 +242,10 @@ watch(() => route.params.kari, () => {
     aiFailure.value = '';
     createError.value = '';
     writingByHand.value = false;
+    // 前の仮置きで送っている途中のものは、返事を受けても今の画面には入れない（上の isShowing）
+    generating.value = false;
+    reasonSaving.value = false;
+    statusSaving.value = false;
 });
 
 // ---- 状態（6-4）と履歴 ----
@@ -224,17 +273,27 @@ async function changeStatus() {
     if (statusNote.value.trim()) {
         body.note = statusNote.value.trim();
     }
+    const kariId = kari.value.id;
     statusSaving.value = true;
     statusError.value = '';
     try {
-        data.value = await api.patch(`${kariUrl.value}/status`, body);
+        const res = await api.patch(`/api/karis/${kariId}/status`, body);
+        if (!isShowing(kariId)) {
+            return;
+        }
+        data.value = res;
         statusNote.value = '';
     } catch (e) {
+        if (!isShowing(kariId)) {
+            return;
+        }
         statusError.value = e.status === 409
             ? '今の状態では変えられませんでした。ほかの人が変えたかもしれません。画面を読み直してください。'
             : `変えられませんでした：${e.message}`;
     } finally {
-        statusSaving.value = false;
+        if (isShowing(kariId)) {
+            statusSaving.value = false;
+        }
     }
 }
 
@@ -387,6 +446,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         v-model="reasonForm.reason"
                         rows="2"
                         :class="inputClass"
+                        :disabled="reasonSaving"
                         placeholder="例：お客様に聞く前に画面を作る必要があったので、よくある 30 分刻みで仮に作った"
                     />
                 </div>
@@ -402,6 +462,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         v-model="reasonForm.alternatives"
                         rows="2"
                         :class="inputClass"
+                        :disabled="reasonSaving"
                         placeholder="例：15 分刻み・60 分刻み"
                     />
                 </div>
@@ -538,6 +599,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         <span class="text-gray-700">{{ draft ? 'まだ送っていません。確かめて、直してから送ってください。' : '質問を手で書きます。' }}</span>
                     </p>
                     <QuestionDraftEditor
+                        :key="kari.id"
                         :kari-id="kari.id"
                         :question="draft"
                         :busy="generating"

@@ -4,6 +4,8 @@
 // - 「お客様に送る」は、直した所があれば先に保存してから送る（7-4）。送ると回答用のリンクが返る
 // - AI の案（ai_body）と注意（ai_warnings）は、送る前に読めるように出す。仮置きの情報が変わった（ai_stale）ときは知らせる
 // 親に知らせること：saved（保存した下書き）・sent（7-4 の返事）・regenerate（AI で作り直したい）・cancel（新しく書くのをやめた）
+//   saved と sent の 2 つ目は、送り始めたときの仮置きの ID（親が、今も同じ仮置きを出しているかを確かめる）
+// - 保存・送る・AI で作っている間は、入力欄も触れないようにする（返事で書きかけが消えないように）
 import { computed, reactive, ref, watch } from 'vue';
 import { api } from '../../api/client';
 import BaseButton from '../ui/BaseButton.vue';
@@ -28,7 +30,22 @@ function toForm(question) {
     form.options = (question?.options ?? []).map((option) => ({ key: nextKey++, body: option.body }));
 }
 
-watch(() => props.question, toForm, { immediate: true });
+// 文・選択肢・メモが同じか
+function sameContent(a, b) {
+    return a.body === b.body
+        && a.dev_note === b.dev_note
+        && JSON.stringify(a.options.map((o) => o.body)) === JSON.stringify(b.options.map((o) => o.body));
+}
+
+// 別の下書きになったとき・保存や AI の作り直しで中身が変わったときは、入力欄をその中身にする。
+// 同じ下書きを読み直しただけ（文・選択肢・メモがサーバで変わっていない）なら、書きかけの入力は残す。
+// 例：仮置きの理由を保存すると、親が下書きを読み直し、ai_stale（AI の案が古いか）だけが変わる（PR #73 のレビュー）
+watch(() => props.question, (next, prev) => {
+    if (next && prev && next.id === prev.id && sameContent(next, prev)) {
+        return;
+    }
+    toForm(next);
+}, { immediate: true });
 
 const LABELS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
@@ -104,11 +121,13 @@ async function saveDraft() {
     if (!checkBody()) {
         return;
     }
+    // 親は、この仮置きを今も出しているときだけ受け取る（保存の途中で別の仮置きへ移ったとき）
+    const kariId = props.kariId;
     saving.value = true;
     try {
         const saved = await save();
         message.value = '✓ 下書きを保存しました（まだ送っていません）。';
-        emit('saved', saved);
+        emit('saved', saved, kariId);
     } catch (e) {
         showError(e, '保存');
     } finally {
@@ -126,15 +145,16 @@ async function send() {
     if (!ok) {
         return;
     }
+    const kariId = props.kariId;
     sending.value = true;
     try {
         let question = props.question;
         if (changed.value) {
             question = await save();
-            emit('saved', question);
+            emit('saved', question, kariId);
         }
         const res = await api.post(`/api/questions/${question.id}/send`);
-        emit('sent', res.data);
+        emit('sent', res.data, kariId);
     } catch (e) {
         showError(e, '送ることが');
     } finally {
@@ -184,6 +204,7 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                 v-model="form.body"
                 rows="4"
                 :class="inputClass"
+                :disabled="locked"
                 :aria-invalid="fieldErrors.body ? 'true' : undefined"
             />
             <p
@@ -218,11 +239,13 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                         v-model="option.body"
                         type="text"
                         class="block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600"
+                        :disabled="locked"
                     >
                     <BaseButton
                         variant="secondary"
                         class="shrink-0 whitespace-nowrap"
                         :aria-label="`選択肢 ${LABELS[index]} を外す`"
+                        :disabled="locked"
                         @click="removeOption(index)"
                     >
                         外す
@@ -238,7 +261,7 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
             <BaseButton
                 variant="secondary"
                 class="mt-2"
-                :disabled="form.options.length >= LABELS.length"
+                :disabled="locked || form.options.length >= LABELS.length"
                 @click="addOption"
             >
                 選択肢を足す
@@ -257,6 +280,7 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                 v-model="form.dev_note"
                 rows="2"
                 :class="inputClass"
+                :disabled="locked"
             />
         </div>
 
