@@ -27,17 +27,16 @@ NEXT ENGINEER CATAPULT 2026 のチーム開発（メンター企業：株式会�
 ```
 
 ## はじめての準備（clone したあと 1 回だけ）
-必要なもの：Git、Docker Desktop（Windows は WSL2 も。コードは WSL の中に clone すると速い）
+必要なもの：Git、Docker Desktop、make（Windows は WSL2 も。**clone も `make` も WSL の中で**行う。WSL の Ubuntu には make が入っていないので `sudo apt install make`。Mac は最初から入っている）
 
 ```bash
 git clone https://github.com/KamiiAoto/emisys-catapult-2026.git
 cd emisys-catapult-2026
-cp src/.env.example src/.env
-docker compose up -d --build
-docker compose exec app composer install
-docker compose exec app php artisan key:generate
-docker compose exec app php artisan migrate
+make setup
 ```
+
+`make setup` は次をまとめて行う（何度打ってもよい。`src/.env` と `APP_KEY` がもうあれば作り直さない。DB を空にしたあとや、PC を再起動してコンテナが止まったときも、これを打てばよい）：
+`cp src/.env.example src/.env` → `docker compose up -d --build --wait`（DB の準備ができるまで待つ） → `docker compose exec app composer install` → `docker compose exec app php artisan key:generate` → `docker compose exec app php artisan migrate`
 
 → http://localhost:8080 を開いて「Laravel + Vue が動いています。」が出れば OK。
 （Vue の変更は保存するとすぐ反映される。`node` コンテナが初回に `npm install` するので、最初は 1 分ほどかかる）
@@ -49,6 +48,8 @@ docker compose exec app php artisan migrate
 | artisan | `docker compose exec app php artisan <コマンド>` |
 | composer | `docker compose exec app composer <コマンド>` |
 | npm | `docker compose exec node npm <コマンド>` |
+| **終える前のチェック（5 つまとめて）** | `make check`（テスト・Pint・PHPStan・ESLint・ビルド。CI と同じ） |
+| **書き方を自動で直す** | `make fix`（Pint と ESLint の自動修正） |
 | テスト | `docker compose exec app php artisan test` |
 | コードの整形 | `docker compose exec app ./vendor/bin/pint` |
 | PHP の静的解析 | `docker compose exec app ./vendor/bin/phpstan analyse --memory-limit=1G` |
@@ -56,6 +57,8 @@ docker compose exec app php artisan migrate
 | ログを見る | `docker compose logs -f web app node` |
 | 担当ごとの進み具合（毎週火曜の MTG の報告） | `make progress`（Docker ではなく手元の `gh` で動く。`project` の権限が要る：`gh auth refresh -h github.com -s project`） |
 | DB を空にしてやり直す | `docker compose down -v`（**データが消える**） |
+
+Codex など Claude Code 以外の AI を使う人は、`docker compose exec ...` と `make check`・`make fix` を、自分の AI の設定で許可しておく（許可しないと、チェックのたびに確認で止まる。`docker compose down -v` など、データを消すコマンドは許可しない）。
 
 ## 開発の流れ（ブランチ）
 ```
