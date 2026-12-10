@@ -33,10 +33,12 @@ async function addMember() {
         errorText.value = 'GitHub のユーザー名か、メールアドレスを入れてください。';
         return;
     }
+    // 親は、足したプロジェクトを今も出しているときだけ一覧に入れる（送った後に別のプロジェクトへ移ったとき）
+    const projectId = props.projectId;
     adding.value = true;
     try {
-        const res = await api.post(`/api/projects/${props.projectId}/members`, toBody(text));
-        emit('added', res.data);
+        const res = await api.post(`/api/projects/${projectId}/members`, toBody(text));
+        emit('added', res.data, projectId);
         doneText.value = `${res.data.name} さんを足しました。`;
         who.value = '';
     } catch (e) {

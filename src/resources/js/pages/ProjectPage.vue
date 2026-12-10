@@ -19,8 +19,15 @@ import { formatDateTime, isOlderThanDays } from '../utils/datetime';
 const route = useRoute();
 const projectPath = computed(() => `/api/projects/${route.params.project}`);
 
+// 別のプロジェクトへ移ると、新しいプロジェクトが返るまで data は null（useApiGet）。
+// 取込み・メンバー追加の送り先は、URL でなく画面に出ているプロジェクト（project.id）から作る
 const { data, error, loading, reload } = useApiGet(projectPath);
 const project = computed(() => data.value?.data ?? null);
+
+// 送った後に返事を受けたとき、まだ同じプロジェクトを出しているか（別のプロジェクトへ移っていたら、返事を画面に入れない）
+function isShowing(projectId) {
+    return project.value?.id === projectId;
+}
 
 const errorText = computed(() => {
     if (!error.value) {
@@ -124,7 +131,10 @@ watch(() => project.value?.id, () => {
     urlError.value = '';
     importError.value = '';
 }, { immediate: true });
-watch(() => route.params.project, stopTracking);
+watch(() => route.params.project, () => {
+    stopTracking();
+    starting.value = false;
+});
 onBeforeUnmount(stopTracking);
 
 const urlChanged = computed(() => !!project.value && repoUrl.value.trim() !== project.value.repository_url);
@@ -139,15 +149,22 @@ async function startImport() {
     }
     // URL を変えたときだけ送る（送ると、プロジェクトの URL もその値に変わる＝5-5）
     const body = urlChanged.value ? { repository_url: url } : {};
+    const projectId = project.value.id;
     starting.value = true;
     try {
-        const res = await api.post(`${projectPath.value}/imports`, body);
+        const res = await api.post(`/api/projects/${projectId}/imports`, body);
+        if (!isShowing(projectId)) {
+            return;
+        }
         putImport(res.data);
         track(res.data.id);
         if (body.repository_url) {
             reload();
         }
     } catch (e) {
+        if (!isShowing(projectId)) {
+            return;
+        }
         if (e.status === 422) {
             urlError.value = e.body?.errors?.repository_url?.[0] ?? e.message;
         } else if (e.status === 409) {
@@ -156,14 +173,16 @@ async function startImport() {
             importError.value = `取り込めませんでした：${e.message}`;
         }
     } finally {
-        starting.value = false;
+        if (isShowing(projectId)) {
+            starting.value = false;
+        }
     }
 }
 
-// メンバーを足したら、一覧に入れる（もういる人は足さない）
-function addMemberToList(member) {
-    const current = data.value?.data;
-    if (!current || current.members.some((m) => m.id === member.id)) {
+// メンバーを足したら、一覧に入れる（もういる人は足さない）。足したプロジェクトを今も出しているときだけ
+function addMemberToList(member, projectId) {
+    const current = project.value;
+    if (!isShowing(projectId) || current.members.some((m) => m.id === member.id)) {
         return;
     }
     current.members.push(member);
@@ -350,6 +369,7 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
             </div>
 
             <MemberPanel
+                :key="project.id"
                 :project-id="project.id"
                 :members="project.members"
                 @added="addMemberToList"
