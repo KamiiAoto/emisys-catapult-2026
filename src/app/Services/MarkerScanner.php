@@ -39,6 +39,12 @@ class MarkerScanner
     /** この文字を含む行だけを目印の候補にする（文字列・正規表現・「KARI(仮置き)」の説明で警告を出さないため） */
     private const MARKER_TRIGGER = 'KARI(Q-';
 
+    /**
+     * 目印の ID（Q-001〜Q-999）。数字は半角だけで、000 は除く。
+     * /u を付けた正規表現の \d は全角やアラビア文字の数字にも当たるので使わない。
+     */
+    private const CODE = 'Q-(?!000)[0-9]{3}';
+
     private const UTF8_BOM = "\xEF\xBB\xBF";
 
     /**
@@ -162,9 +168,10 @@ class MarkerScanner
 
             $marker = $this->parseMarker($line, $styles);
             if ($marker === null) {
-                // 番号が読めれば code も入れる（K2 が「消えた」でなく「要確認」にできるように）
+                // 番号が読めれば code も入れる（K2 が「消えた」でなく「要確認」にできるように）。
+                // 読めるのは目印と同じ規則の番号だけ（範囲外の番号で K2 が仮置きを作らないように）
                 $warning = ['type' => 'invalid_format', 'file' => $path, 'line' => $i + 1];
-                if (preg_match('/KARI\((Q-\d{3})\)/', $line, $m) === 1) {
+                if (preg_match('/KARI\(('.self::CODE.')\)/', $line, $m) === 1) {
                     $warning = ['type' => 'invalid_format', 'code' => $m[1], 'file' => $path, 'line' => $i + 1];
                 }
                 $warnings[] = $warning;
@@ -232,7 +239,8 @@ class MarkerScanner
             ['open' => $open, 'close' => $close] = self::COMMENT_STYLES[$style];
             $s = self::SPACE;
             // 行の終わりは CRLF の \r を許す
-            $pattern = "/^{$s}*{$open}{$s}*KARI\\((Q-\\d{3})\\)(?:{$s}*:{$s}*(.*?))?{$s}*{$close}{$s}*\\r?$/u";
+            $code = self::CODE;
+            $pattern = "/^{$s}*{$open}{$s}*KARI\\(({$code})\\)(?:{$s}*:{$s}*(.*?))?{$s}*{$close}{$s}*\\r?$/u";
 
             if (preg_match($pattern, $line, $m) === 1) {
                 return ['code' => $m[1], 'description' => $m[2] ?? ''];

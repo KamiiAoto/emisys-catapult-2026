@@ -305,6 +305,46 @@ class MarkerScannerTest extends TestCase
     }
 
     #[Test]
+    public function 番号は半角の_001_から_999_だけで_範囲外は_code_を付けずに_invalid_format(): void
+    {
+        $result = $this->scanFiles([
+            'a.php' => implode("\n", [
+                '// KARI(Q-001): いちばん小さい',
+                '$a = 1;',
+                '// KARI(Q-999): いちばん大きい',
+                '$b = 2;',
+                '// KARI(Q-000): 000 は使わない',
+                '$c = 3;',
+                '// KARI(Q-１２３): 全角の数字',
+                '$d = 4;',
+                '// KARI(Q-١٢٣): アラビア文字の数字',
+                '$e = 5;',
+                '$f = 6; // KARI(Q-000): コードの後ろでも、範囲外なら code は付けない',
+                '',
+            ]),
+        ]);
+
+        $this->assertSame(['Q-001', 'Q-999'], array_column($result['markers'], 'code'));
+        $this->assertSame([
+            ['type' => 'invalid_format', 'file' => 'a.php', 'line' => 5],
+            ['type' => 'invalid_format', 'file' => 'a.php', 'line' => 7],
+            ['type' => 'invalid_format', 'file' => 'a.php', 'line' => 9],
+            ['type' => 'invalid_format', 'file' => 'a.php', 'line' => 11],
+        ], $result['warnings']);
+    }
+
+    #[Test]
+    public function 分かっている限界_複数行コメントの中の目印も拾ってしまう(): void
+    {
+        // docs/marker.md 7 章。/* */ を追うと、文字列の '/*'（'app/*' など）でほかの目印を見落とすので、MVP では追わない
+        $result = $this->scanFiles([
+            'a.php' => "<?php\n/*\n // KARI(Q-001): コメントの中\n \$x = 30;\n*/\n",
+        ]);
+
+        $this->assertSame([['Q-001', 4, '$x = 30;']], array_map(fn (array $m) => [$m['code'], $m['line'], $m['snippet']], $result['markers']));
+    }
+
+    #[Test]
     public function シンボリックリンクはファイルもフォルダもたどらない(): void
     {
         $this->scanFiles([
