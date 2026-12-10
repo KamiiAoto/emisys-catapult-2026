@@ -38,6 +38,17 @@ class SessionTest extends TestCase
         $this->get('/api/me')->assertUnauthorized()->assertExactJson(['message' => 'Unauthenticated.']);
     }
 
+    public function test_bearer_header_without_login_returns_401_not_500(): void
+    {
+        // トークンは発行しないので、Authorization: Bearer を付けられても 401 にする（壊し役のレビューで 500 だった）
+        foreach (['abc', '1|abc'] as $token) {
+            $this->withToken($token)->getJson('/api/me')
+                ->assertUnauthorized()->assertExactJson(['message' => 'Unauthenticated.']);
+            $this->withToken($token)->get('/api/me')->assertUnauthorized();
+            $this->withToken($token)->postJson('/api/logout')->assertUnauthorized();
+        }
+    }
+
     public function test_logout_ends_session(): void
     {
         $user = User::factory()->create();
