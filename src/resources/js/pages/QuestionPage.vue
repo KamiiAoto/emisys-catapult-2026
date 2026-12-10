@@ -4,7 +4,7 @@
 // - 質問は1往復で終わる（2026-12-07 の決定）ので、やりとりの履歴は出さない。
 //   同じ仮置きのほかの質問へは、仮置き詳細（F4）から移る
 // - 下書き（draft）を直す・送るのは仮置き詳細（F4）。この画面でできるのは、送った質問の取り下げ（7-6）だけ
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../api/client';
 import BaseButton from '../components/ui/BaseButton.vue';
@@ -13,6 +13,7 @@ import { useApiGet } from '../composables/useApiGet';
 import { formatDateTime } from '../utils/datetime';
 
 const route = useRoute();
+// 別の質問へ移ると、新しい質問が返るまで data は null（useApiGet）＝前の質問を出したまま取り下げられることはない
 const { data, error, loading } = useApiGet(() => `/api/questions/${route.params.question}`);
 const question = computed(() => data.value?.data ?? null);
 
@@ -64,19 +65,34 @@ async function closeQuestion() {
     if (!ok) {
         return;
     }
+    // 取り下げの返事が返る前に別の質問へ移ったら、その返事で今の画面を書き換えない（PR #74 のレビュー）
+    const questionId = question.value.id;
     closing.value = true;
     closeError.value = '';
     try {
-        data.value = await api.post(`/api/questions/${question.value.id}/close`);
+        const res = await api.post(`/api/questions/${questionId}/close`);
+        if (question.value?.id === questionId) {
+            data.value = res;
+        }
     } catch (e) {
-        closeError.value =
-            e.status === 409
-                ? '取り下げられませんでした。もう回答が来たか、取り下げ済みです。画面を読み直してください。'
-                : `取り下げられませんでした：${e.message}`;
+        if (question.value?.id === questionId) {
+            closeError.value =
+                e.status === 409
+                    ? '取り下げられませんでした。もう回答が来たか、取り下げ済みです。画面を読み直してください。'
+                    : `取り下げられませんでした：${e.message}`;
+        }
     } finally {
-        closing.value = false;
+        if (question.value?.id === questionId) {
+            closing.value = false;
+        }
     }
 }
+
+// 別の質問へ移ったら、前の質問の取り下げの表示を消す
+watch(() => route.params.question, () => {
+    closing.value = false;
+    closeError.value = '';
+});
 </script>
 
 <template>
