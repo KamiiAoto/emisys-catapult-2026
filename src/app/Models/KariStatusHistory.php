@@ -12,6 +12,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * 仮置きの状態を、いつ・誰が・なぜ変えたか（docs/db.md §6）
+ *
+ * casts() で enum にする列（PHPStan がマイグレーションの string と読まないように書く）
+ *
+ * @property KariStatus|null $from_status 最初の行（取込みで作った）だけ null
+ * @property KariStatus $to_status
+ * @property KariStatusCause $cause
  */
 #[Fillable(['kari_id', 'from_status', 'to_status', 'cause', 'changed_by', 'note'])]
 class KariStatusHistory extends Model
