@@ -163,7 +163,7 @@ erDiagram
         bigint graph_run_id FK
         bigint kari_location_id FK
         bigint node_id FK "(graph_run_id, id) で参照・空でもよい"
-        string status "linked／ambiguous／out_of_scope／unmatched／stale"
+        string status "linked／ambiguous／out_of_scope／unmatched（stale は G2 が返すだけで保存しない）"
     }
 ```
 - `created_at`・`updated_at` はどの表にも Laravel が付ける（図には意味のあるものだけ書いた）。
@@ -207,6 +207,7 @@ erDiagram
 1. 取り込むたびに `imports` に 1 行足す。失敗しても行は残す（`status = failed`、`error_message` に理由）。
 2. GitHub から、取り込む人（`imported_by`）のトークンでリポジトリを読む（§7）。読んだコミットを `commit_sha` に入れる。
 3. K1 の `markers` にある場所は、判定に関係なく `kari_locations` に `marker_present = true` で 1 行ずつ足す（同じ番号が 2 か所なら 2 行）。DB にない番号は `karis` を作る（`first_import_id` は今回、`status = unasked`、履歴に `cause = import`）。`karis.description` は最新で上書きする。
+   - 警告（`no_snippet`・`code` のある `invalid_format`）にしか出てこない新しい番号も、`karis` を作る（要確認を画面に出すため。`docs/marker.md` 6 章）。場所の行（`kari_locations`）は作らないので、API の `locations` は `[]` になる。
 4. 仮置きごとに、前回（その仮置きの `kari_locations` が最後に記録された取込み）と突き合わせる。**上から順に見て、最初に当てはまった判定にする。要確認は正常な突き合わせより先に見る**（`docs/marker.md` §6 の表と同じ順）。
    1. 前回の場所のファイルが `unreadable_file` → **要確認**（`markers` にこの番号がなくても「消えた」にしない）。
    2. この番号の警告（`duplicate_code`・`no_snippet`・`code` のある `invalid_format`）がある → **要確認**。正常な目印が 1 か所あっても、こちらを先にする。
@@ -311,3 +312,5 @@ stateDiagram-v2
 | 2026-12-09 | `users.github_login` に索引を足した（API 5-4 でユーザー名でも探す、と PR #62 で決まったため）。§9 の表をそれに合わせた |
 | 2026-12-09 | GitHub でのログインの抜けを直した（§7）。GitHub の名前が空なら `github_login` を入れる。`users.email` は空でもよい（確かめ済みのメールがない人）。OAuth App は手元用と公開用の 2 つを作る |
 | 2026-12-09 | D1（#12）のマイグレーションと照らし合わせて、ER 図の説明に「空でもよい」とその理由を足した（23 列）。`answer_token_hash` の型を `char`（SHA-256）にした。`/schema-check` の照合で見つかったもの |
+| 2026-12-09 | §4 の 3 に、警告にしか出てこない新しい番号も仮置きを作る（場所の行はない）と書いた。PR #62 の担当B のレビューを受けて（`docs/marker.md` 6 章と同じ） |
+| 2026-12-09 | `graph_kari_links.status` から `stale` を外した。`stale` は G2 が返すだけで、G6 は保存を断る（PR #55 a6f7a44 で担当D が決めた）。列は文字列なのでマイグレーションは変えない |
