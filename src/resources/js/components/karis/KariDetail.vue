@@ -7,7 +7,6 @@
 // - 「修正済みにする」と、その取消し（6-4）。状態の履歴（いつ・誰が・何から何へ）
 // - コード構造グラフ（G5 #39）を置く場所。描く部品は担当D が作る（2026-12-08）
 import { computed, reactive, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
 import { api } from '../../api/client';
 import { useApiGet } from '../../composables/useApiGet';
 import { KARI_HISTORY_CAUSE } from '../../constants/status';
@@ -18,17 +17,15 @@ import DataTable from '../ui/DataTable.vue';
 import StatusBadge from '../ui/StatusBadge.vue';
 import QuestionDraftEditor from './QuestionDraftEditor.vue';
 
-const route = useRoute();
-const kariUrl = computed(() => `/api/karis/${route.params.kari}`);
-// 別の仮置きへ移ると、新しい仮置きが返るまで data は null（useApiGet）。
-// 保存・AI で作る・送るなどは、送り始めたときの仮置きの ID で送り、返事を受けたときに今も同じ仮置きを出しているかを確かめる
-// （別の仮置きへ移っていたら、前の仮置きの返事を今の画面に入れない＝PR #73 のレビュー）
-const { data, error, loading, reload } = useApiGet(kariUrl);
-const kari = computed(() => data.value?.data ?? null);
+const props = defineProps({
+    // 開く仮置きの ID（URL の /karis/{kari}）。画面（pages/KariPage.vue）は、ID が変わるとこの部品ごと作り直すので、
+    // 1つの部品が出す仮置きは変わらない。別の仮置きへ移った後に届いた返事は、前の部品に入るだけで、今の画面には出ない。
+    // A → B → A と戻っても、戻った A は新しい部品になる（処理中の印・入力・エラーは持ち越さない＝PR #73 のレビュー A・B）
+    kariId: { type: String, required: true },
+});
 
-function isShowing(kariId) {
-    return kari.value?.id === kariId;
-}
+const { data, error, loading, reload } = useApiGet(() => `/api/karis/${props.kariId}`);
+const kari = computed(() => data.value?.data ?? null);
 
 const advice = computed(() => (kari.value ? kariAdvice(kari.value) : null));
 
@@ -57,7 +54,7 @@ const reasonSaving = ref(false);
 const reasonMessage = ref('');
 const reasonError = ref('');
 
-// 別の仮置きを開いたら、入力欄をその仮置きの値にする
+// 仮置きを読み込んだら、入力欄をその値にする（読み直し＝reload では、書きかけの入力を残す）
 watch(() => kari.value?.id, () => {
     reasonForm.reason = kari.value?.reason ?? '';
     reasonForm.alternatives = kari.value?.alternatives ?? '';
@@ -79,15 +76,11 @@ async function saveReason() {
     if (alternatives !== kari.value.alternatives) {
         body.alternatives = alternatives;
     }
-    const kariId = kari.value.id;
     reasonSaving.value = true;
     reasonMessage.value = '';
     reasonError.value = '';
     try {
-        const res = await api.patch(`/api/karis/${kariId}`, body);
-        if (!isShowing(kariId)) {
-            return;
-        }
+        const res = await api.patch(`/api/karis/${kari.value.id}`, body);
         data.value = res;
         reasonForm.reason = reason;
         reasonForm.alternatives = alternatives;
@@ -96,16 +89,11 @@ async function saveReason() {
         // 書きかけの下書きの入力は、下書きの欄（QuestionDraftEditor）が残す
         await loadDraft();
     } catch (e) {
-        if (!isShowing(kariId)) {
-            return;
-        }
         reasonError.value = e.status === 422
             ? Object.values(e.body?.errors ?? {}).flat()[0] ?? e.message
             : `保存できませんでした：${e.message}`;
     } finally {
-        if (isShowing(kariId)) {
-            reasonSaving.value = false;
-        }
+        reasonSaving.value = false;
     }
 }
 
@@ -155,25 +143,22 @@ const generating = ref(false);
 const createError = ref('');
 const aiFailure = ref('');
 const writingByHand = ref(false);
+// AI で作った・作り直した回数。下書きの欄（QuestionDraftEditor）は、これが変わると、入力欄を AI の案に置き換える。
+// 前と同じ案が返っても置き換える（確認の文のとおり＝PR #73 のレビュー C）
+const aiRevision = ref(0);
 
 async function generate() {
-    const kariId = kari.value.id;
     generating.value = true;
     createError.value = '';
     aiFailure.value = '';
     try {
-        const res = await api.post(`/api/karis/${kariId}/questions/generate`);
-        if (!isShowing(kariId)) {
-            return;
-        }
+        const res = await api.post(`/api/karis/${kari.value.id}/questions/generate`);
         draftLoad++;
         draft.value = res.data;
+        aiRevision.value++;
         writingByHand.value = false;
         await reload();
     } catch (e) {
-        if (!isShowing(kariId)) {
-            return;
-        }
         if (e.status === 503) {
             // 下書きは作られない・変わらない。手で書く欄を開く（下書きがあれば、その欄で直せる）
             aiFailure.value = AI_FAILURE[e.body?.ai_status] ?? e.message;
@@ -184,25 +169,20 @@ async function generate() {
             createError.value = `質問を作れませんでした：${e.message}`;
         }
     } finally {
-        if (isShowing(kariId)) {
-            generating.value = false;
-        }
+        generating.value = false;
     }
 }
 
 function regenerate() {
     const ok = window.confirm(
-        'AI で作り直しますか？\n今の「お客様に送る文」と選択肢は、新しい案に置き換わります（開発者のメモは残ります）。',
+        'AI で作り直しますか？\n今の「お客様に送る文」と選択肢は、新しい案に置き換わります（開発者のメモは、保存していない分も残ります）。',
     );
     if (ok) {
         generate();
     }
 }
 
-async function onSaved(question, kariId) {
-    if (!isShowing(kariId)) {
-        return;
-    }
+async function onSaved(question) {
     draftLoad++;
     draft.value = question;
     writingByHand.value = false;
@@ -214,11 +194,7 @@ async function onSaved(question, kariId) {
 // 送った後に出す回答用のリンク（7-4）。この返事の中でしか見られないので、画面を離れるまで出しておく
 const sentLink = ref(null);
 const copied = ref(false);
-async function onSent(res, kariId) {
-    // 別の仮置きへ移った後に返った送信の返事は、今の画面に出さない（ほかの仮置きの回答用リンクを出さない）
-    if (!isShowing(kariId)) {
-        return;
-    }
+async function onSent(res) {
     draftLoad++;
     sentLink.value = res;
     copied.value = false;
@@ -235,18 +211,6 @@ async function copyLink() {
         window.alert('コピーできませんでした。リンクの欄を選んで、コピーしてください。');
     }
 }
-
-// 別の仮置きへ移ったら、前の仮置きの表示を消す
-watch(() => route.params.kari, () => {
-    sentLink.value = null;
-    aiFailure.value = '';
-    createError.value = '';
-    writingByHand.value = false;
-    // 前の仮置きで送っている途中のものは、返事を受けても今の画面には入れない（上の isShowing）
-    generating.value = false;
-    reasonSaving.value = false;
-    statusSaving.value = false;
-});
 
 // ---- 状態（6-4）と履歴 ----
 const STATUS_ACTIONS = {
@@ -273,27 +237,18 @@ async function changeStatus() {
     if (statusNote.value.trim()) {
         body.note = statusNote.value.trim();
     }
-    const kariId = kari.value.id;
     statusSaving.value = true;
     statusError.value = '';
     try {
-        const res = await api.patch(`/api/karis/${kariId}/status`, body);
-        if (!isShowing(kariId)) {
-            return;
-        }
+        const res = await api.patch(`/api/karis/${kari.value.id}/status`, body);
         data.value = res;
         statusNote.value = '';
     } catch (e) {
-        if (!isShowing(kariId)) {
-            return;
-        }
         statusError.value = e.status === 409
             ? '今の状態では変えられませんでした。ほかの人が変えたかもしれません。画面を読み直してください。'
             : `変えられませんでした：${e.message}`;
     } finally {
-        if (isShowing(kariId)) {
-            statusSaving.value = false;
-        }
+        statusSaving.value = false;
     }
 }
 
@@ -318,7 +273,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
             読み込んでいます…
         </p>
         <p
-            v-else-if="error"
+            v-else-if="error && !kari"
             class="text-sm text-red-700"
             role="alert"
         >
@@ -332,6 +287,15 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
             >
                 ← 仮置き一覧
             </RouterLink>
+
+            <!-- 読み直し（reload）だけが失敗したとき。前に読んだ内容と、送った後の回答用のリンクは出したままにする（PR #73 のレビュー F） -->
+            <p
+                v-if="error"
+                class="text-sm text-red-700"
+                role="alert"
+            >
+                {{ errorText }} 下は、前に読んだ内容です。
+            </p>
 
             <header class="space-y-2">
                 <div class="flex flex-wrap items-center gap-3">
@@ -602,6 +566,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         :key="kari.id"
                         :kari-id="kari.id"
                         :question="draft"
+                        :ai-revision="aiRevision"
                         :busy="generating"
                         @saved="onSaved"
                         @sent="onSent"
@@ -685,6 +650,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                                 v-model="statusNote"
                                 type="text"
                                 :class="inputClass"
+                                :disabled="statusSaving"
                                 :placeholder="statusAction.to === 'fixed' ? '例：15 分刻みに直した' : '例：押し間違えたので戻す'"
                             >
                         </div>

@@ -4,9 +4,10 @@
 // - 「お客様に送る」は、直した所があれば先に保存してから送る（7-4）。送ると回答用のリンクが返る
 // - AI の案（ai_body）と注意（ai_warnings）は、送る前に読めるように出す。仮置きの情報が変わった（ai_stale）ときは知らせる
 // 親に知らせること：saved（保存した下書き）・sent（7-4 の返事）・regenerate（AI で作り直したい）・cancel（新しく書くのをやめた）
-//   saved と sent の 2 つ目は、送り始めたときの仮置きの ID（親が、今も同じ仮置きを出しているかを確かめる）
 // - 保存・送る・AI で作っている間は、入力欄も触れないようにする（返事で書きかけが消えないように）
+// - 送っている途中に、ほかの画面（別の仮置きも）へ移ろうとしたら確かめる（回答用のリンクは、送った時の返事にしか無い）
 import { computed, reactive, ref, watch } from 'vue';
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import { api } from '../../api/client';
 import BaseButton from '../ui/BaseButton.vue';
 
@@ -14,6 +15,8 @@ const props = defineProps({
     kariId: { type: Number, required: true },
     // 下書き（7-5 の形）。null なら新しく書く
     question: { type: Object, default: null },
+    // 親が AI で作った・作り直した回数。変わったら、入力欄を AI の案（question）に置き換える
+    aiRevision: { type: Number, default: 0 },
     // 親が AI で作り直している間は、ボタンを押せないようにする
     busy: { type: Boolean, default: false },
 });
@@ -37,10 +40,18 @@ function sameContent(a, b) {
         && JSON.stringify(a.options.map((o) => o.body)) === JSON.stringify(b.options.map((o) => o.body));
 }
 
-// 別の下書きになったとき・保存や AI の作り直しで中身が変わったときは、入力欄をその中身にする。
+// 別の下書きになったとき・保存で中身が変わったときは、入力欄をその中身にする。
 // 同じ下書きを読み直しただけ（文・選択肢・メモがサーバで変わっていない）なら、書きかけの入力は残す。
 // 例：仮置きの理由を保存すると、親が下書きを読み直し、ai_stale（AI の案が古いか）だけが変わる（PR #73 のレビュー）
-watch(() => props.question, (next, prev) => {
+// AI で作り直したとき（aiRevision が変わる）は、前と同じ案が返っても、お客様に送る文と選択肢を案に置き換える（PR #73 のレビュー C）。
+// 開発者のメモはサーバでも残る（7-1）ので、保存していない書きかけのメモも入力欄に残す（PR #73 のレビュー E）
+watch([() => props.question, () => props.aiRevision], ([next, revision], [prev, prevRevision] = []) => {
+    if (next && prevRevision !== undefined && revision !== prevRevision) {
+        const devNote = form.dev_note;
+        toForm(next);
+        form.dev_note = devNote;
+        return;
+    }
     if (next && prev && next.id === prev.id && sameContent(next, prev)) {
         return;
     }
@@ -121,13 +132,11 @@ async function saveDraft() {
     if (!checkBody()) {
         return;
     }
-    // 親は、この仮置きを今も出しているときだけ受け取る（保存の途中で別の仮置きへ移ったとき）
-    const kariId = props.kariId;
     saving.value = true;
     try {
         const saved = await save();
         message.value = '✓ 下書きを保存しました（まだ送っていません）。';
-        emit('saved', saved, kariId);
+        emit('saved', saved);
     } catch (e) {
         showError(e, '保存');
     } finally {
@@ -145,16 +154,15 @@ async function send() {
     if (!ok) {
         return;
     }
-    const kariId = props.kariId;
     sending.value = true;
     try {
         let question = props.question;
         if (changed.value) {
             question = await save();
-            emit('saved', question, kariId);
+            emit('saved', question);
         }
         const res = await api.post(`/api/questions/${question.id}/send`);
-        emit('sent', res.data, kariId);
+        emit('sent', res.data);
     } catch (e) {
         showError(e, '送ることが');
     } finally {
@@ -163,6 +171,19 @@ async function send() {
 }
 
 const locked = computed(() => saving.value || sending.value || props.busy);
+
+// 送っている途中に、ほかの画面へ移ろうとしたら確かめる。移っても送信は進むが、
+// 回答用のリンクは送った時の返事にしか無いので、見られなくなる（PR #73 のレビュー G）
+function confirmLeave() {
+    if (!sending.value) {
+        return true;
+    }
+    return window.confirm(
+        'お客様に送っている途中です。\n今ほかの画面へ移ると、回答用のリンクが見られなくなります（後から出し直すことはできません）。移りますか？',
+    );
+}
+onBeforeRouteUpdate(confirmLeave);
+onBeforeRouteLeave(confirmLeave);
 
 const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600';
 </script>

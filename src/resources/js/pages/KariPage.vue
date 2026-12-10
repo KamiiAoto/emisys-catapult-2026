@@ -9,5 +9,8 @@ const route = useRoute();
 </script>
 
 <template>
-    <KariDetail :key="route.params.kari" />
+    <KariDetail
+        :key="route.params.kari"
+        :kari-id="route.params.kari"
+    />
 </template>
