@@ -2,14 +2,14 @@
 # 担当ごとの進み具合を出す（毎週火曜の MTG の報告用。`make progress` から呼ぶ）。
 # GitHub Projects のボードを gh で読み、区切り①〜⑥（1/15 まで）の Issue を担当ごとに数える。
 # - サブ Issue を持つ親のカードは数えない（docs/project-board.md「作業中は 1 人 2 件まで」と同じ）
-# - 完了：Issue が閉じている。今週閉じた：前の火曜日の 0 時（日本時間）から閉じた数
+# - 完了：Issue が閉じている（カードを「完了」の列に動かしただけの、開いた Issue は数えない）
+# - 今週閉じた：前の火曜日の 0 時（日本時間）から閉じた数
 # - 担当は Assignees で決める（2 人以上なら、それぞれに数える）
 # 要るもの：gh（`project` の権限つき）。jq は gh に入っているものを使う
 set -euo pipefail
 
 OWNER=KamiiAoto
 PROJECT=1
-export TZ=Asia/Tokyo
 
 # 担当の並びと名前（.claude/skills/issue/SKILL.md の表と同じ）
 MEMBERS=(
@@ -37,13 +37,18 @@ QUERY='query($owner:String!, $number:Int!, $endCursor:String) {
   } }
 }'
 
-# 1 件 1 行（担当・状態・今週閉じたか）にして出す。今週の始まりは jq の中で計算する
-# （火曜なら 7 日前の火曜。mktime は UTC として扱うので、日本時間との差を引く）
-JQ='
-  (now | localtime) as $t
+# 今週の始まり（前の火曜日の 0 時。火曜なら 7 日前の火曜）を jq で計算する。
+# 日本時間は「UTC ＋ 9 時間」で出す（日本に夏時間は無い）。TZ とタイムゾーンのデータ（tzdata）に頼らないため。
+# $since_jst は「日本時間の日時を UTC として読んだ値」、$since は本当の時刻（closedAt と比べる）
+WEEK='
+  (now + 32400) as $jst
+  | ($jst | gmtime) as $t
   | ((($t[6] - 2 + 7) % 7) | if . == 0 then 7 else . end) as $back
-  | (((now | localtime | mktime) - (now | floor)) / 60 | round * 60) as $offset
-  | ([$t[0], $t[1], $t[2] - $back, 0, 0, 0, 0, 0] | mktime - $offset) as $since
+  | ([$t[0], $t[1], $t[2] - $back, 0, 0, 0, 0, 0] | mktime) as $since_jst
+  | ($since_jst - 32400) as $since'
+
+# 1 件 1 行（担当・状態・今週閉じたか）にして出す
+JQ="$WEEK"'
   | .data.user.projectV2.items.nodes[]
   | select(.content.number != null)
   | select(.iteration.title != null)
@@ -51,7 +56,10 @@ JQ='
   | (.content.state == "CLOSED") as $closed
   | ($closed and ((.content.closedAt | fromdateiso8601) >= $since)) as $week
   | .content.assignees.nodes[].login as $who
-  | [$who, (if $closed then "完了" else (.status.name // "未着手") end), (if $week then 1 else 0 end)]
+  | (if $closed then "完了"
+     elif (.status.name // "未着手") == "完了" then "未着手"
+     else .status.name // "未着手" end) as $state
+  | [$who, $state, (if $week then 1 else 0 end)]
   | @tsv'
 
 if ! ROWS="$(gh api graphql --paginate -f query="$QUERY" -F owner="$OWNER" -F number="$PROJECT" --jq "$JQ" 2>&1)"; then
@@ -61,7 +69,7 @@ if ! ROWS="$(gh api graphql --paginate -f query="$QUERY" -F owner="$OWNER" -F nu
     exit 1
 fi
 
-SINCE="$(gh api rate_limit --jq '(now | localtime) as $t | ((($t[6] - 2 + 7) % 7) | if . == 0 then 7 else . end) as $back | [$t[0], $t[1], $t[2] - $back, 0, 0, 0, 0, 0] | mktime | strftime("%m/%d")')"
+SINCE="$(gh api rate_limit --jq "$WEEK"' | $since_jst | gmtime | strftime("%m/%d")')"
 echo "進み具合（区切り①〜⑥・親のカードは数えない・今週＝${SINCE}（火）から）"
 
 for m in "${MEMBERS[@]}"; do
