@@ -14,7 +14,8 @@ const byKari = reactive({});
 
 // その仮置きの印（どの部品からも同じ物）。値は、頼みを出した部品の印（owner）か null
 export function useKariPending(kariId) {
-    const key = String(kariId);
+    // URL の "01" と、仮置きの id の 1 を同じ印にする（PR #73 のレビュー）
+    const key = String(Number(kariId));
     if (!byKari[key]) {
         byKari[key] = Object.fromEntries(KARI_PENDING_KINDS.map((kind) => [kind, null]));
     }

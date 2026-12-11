@@ -46,14 +46,37 @@ KARI_PENDING_KINDS.forEach((kind) => {
     });
 });
 
+// A → B → A と戻った画面は、前の画面の頼みが終わって読み直すまで、ボタンと入力欄をすべて止める（PR #73 のレビュー）。
+// 印が外れてから読み直しが画面に入るまでの間に、古い下書きのまま送る・AI の案で手書きを置き換える・書いた物が読み直しで消える、を防ぐ。
+// 読み直しに失敗したときも、前に読んだ内容のまま止めておき、「読み直す」で読めたら外す。ふだんの1画面の操作では止まらない
+const othersPending = computed(() => KARI_PENDING_KINDS.some((kind) => pending[kind] && pending[kind] !== owner));
+const refreshing = ref(0);
+const refreshFailed = ref(false);
+const waitingOther = computed(() => othersPending.value || refreshing.value > 0 || refreshFailed.value);
+
 async function refreshAfterOther(kind) {
-    await reload();
-    if (kind === 'reasonSaving') {
-        // 保存している間は理由の欄を触れないので、書きかけは無い。保存した値にする
-        reasonForm.reason = kari.value?.reason ?? '';
-        reasonForm.alternatives = kari.value?.alternatives ?? '';
+    refreshing.value++;
+    try {
+        await reload();
+        if (error.value) {
+            refreshFailed.value = true;
+            return;
+        }
+        if (kind === 'reasonSaving') {
+            // 読み直すまでは理由の欄を触れないので、書きかけは無い。保存した値にする
+            reasonForm.reason = kari.value?.reason ?? '';
+            reasonForm.alternatives = kari.value?.alternatives ?? '';
+        }
+        refreshFailed.value = !(await loadDraft());
+    } finally {
+        refreshing.value--;
     }
-    await loadDraft();
+}
+
+// 読み直しに失敗したときの「読み直す」。読めたら止めるのをやめる
+function retryRefresh() {
+    refreshFailed.value = false;
+    refreshAfterOther(null);
 }
 
 const advice = computed(() => (kari.value ? kariAdvice(kari.value) : null));
@@ -95,7 +118,7 @@ const reasonChanged = computed(() => !!kari.value
 
 async function saveReason() {
     // 状態の変更と重ねない（後から届いた返事で、状態が前に戻らないように＝PR #73 のレビュー 4）
-    if (pending.reasonSaving || pending.statusSaving) {
+    if (pending.reasonSaving || pending.statusSaving || waitingOther.value) {
         return;
     }
     // 直した項目だけ送る
@@ -140,22 +163,25 @@ const draft = ref(null);
 const draftError = ref('');
 // 読み込みが重なったとき（理由の保存と、別の仮置きへの移動など）、いちばん新しい読み込みの返事だけを使うための番号
 let draftLoad = 0;
+// 読めたら（下書きが無いときも）true、読めなかったら false を返す
 async function loadDraft() {
     const mine = ++draftLoad;
     draftError.value = '';
     if (!draftSummary.value) {
         draft.value = null;
-        return;
+        return true;
     }
     try {
         const res = await api.get(`/api/questions/${draftSummary.value.id}`);
         if (mine === draftLoad) {
             draft.value = res.data;
         }
+        return true;
     } catch (e) {
         if (mine === draftLoad) {
             draftError.value = `下書きを読み込めませんでした：${e.message}`;
         }
+        return false;
     }
 }
 watch(() => draftSummary.value?.id, loadDraft, { immediate: true });
@@ -178,7 +204,7 @@ const writingByHand = ref(false);
 const aiRevision = ref(0);
 
 async function generate() {
-    if (pending.generating) {
+    if (pending.generating || waitingOther.value) {
         return;
     }
     createError.value = '';
@@ -220,10 +246,13 @@ async function onSaved(question) {
     writingByHand.value = false;
     // 手で書いて保存できたら、AI で作れなかった知らせは消す
     aiFailure.value = '';
+    // 送る途中の保存（7-4 の前）か。読み直す前に見る（読み直しの間に 7-4 が終わると、送った下書きを読みに行ってしまう＝PR #73 のレビュー）
+    const whileSending = !!pending.sending;
     await reload();
     // 保存を待っている間に理由を保存していると、返ってきた下書きは「AI の案が古い」（ai_stale）を知らない。
-    // 読み直して、今の下書きにする（PR #73 のレビュー 3）。送る途中の保存（7-4 の前）は、送った後に読み直すので飛ばす
-    if (!pending.sending) {
+    // 読み直して、今の下書きにする（PR #73 のレビュー 3）。送る途中の保存は、送った後に読み直すので飛ばす。
+    // 仮置きを読み直せなかったときも飛ばす（古い仮置きを見て、保存した下書きの欄を消さない＝PR #73 のレビュー）
+    if (!whileSending && !error.value) {
         await loadDraft();
     }
 }
@@ -270,7 +299,7 @@ const statusError = ref('');
 
 async function changeStatus() {
     // 理由の保存と重ねない（PR #73 のレビュー 4）
-    if (pending.statusSaving || pending.reasonSaving) {
+    if (pending.statusSaving || pending.reasonSaving || waitingOther.value) {
         return;
     }
     const body = { status: statusAction.value.to };
@@ -334,6 +363,29 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                 role="alert"
             >
                 {{ errorText }} 下は、前に読んだ内容です。
+            </p>
+
+            <!-- A → B → A と戻った画面で、前の画面の頼みが終わって読み直すまでの間（PR #73 のレビュー） -->
+            <p
+                v-if="refreshFailed && !othersPending && !refreshing"
+                class="rounded bg-red-50 p-3 text-sm text-red-900 ring-1 ring-red-300"
+                role="alert"
+            >
+                前の画面で出した頼みの結果を読めませんでした。下は前に読んだ内容なので、ボタンと入力欄を止めています。
+                <BaseButton
+                    variant="secondary"
+                    class="ml-2"
+                    @click="retryRefresh"
+                >
+                    読み直す
+                </BaseButton>
+            </p>
+            <p
+                v-else-if="waitingOther"
+                class="rounded bg-gray-50 p-3 text-sm text-gray-700 ring-1 ring-gray-300"
+                role="status"
+            >
+                前の画面の処理が終わるのを待っています…（終わったら読み直して、結果を出します。それまでは、ボタンと入力欄を止めています）
             </p>
 
             <header class="space-y-2">
@@ -449,7 +501,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         v-model="reasonForm.reason"
                         rows="2"
                         :class="inputClass"
-                        :disabled="reasonSaving"
+                        :disabled="reasonSaving || waitingOther"
                         placeholder="例：お客様に聞く前に画面を作る必要があったので、よくある 30 分刻みで仮に作った"
                     />
                 </div>
@@ -465,7 +517,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         v-model="reasonForm.alternatives"
                         rows="2"
                         :class="inputClass"
-                        :disabled="reasonSaving"
+                        :disabled="reasonSaving || waitingOther"
                         placeholder="例：15 分刻み・60 分刻み"
                     />
                 </div>
@@ -487,7 +539,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                     type="submit"
                     variant="secondary"
                     :loading="reasonSaving"
-                    :disabled="!reasonChanged || statusSaving"
+                    :disabled="!reasonChanged || statusSaving || waitingOther"
                 >
                     保存
                 </BaseButton>
@@ -553,13 +605,14 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                     <div class="flex flex-wrap gap-2">
                         <BaseButton
                             :loading="generating"
+                            :disabled="waitingOther"
                             @click="generate"
                         >
                             {{ generating ? 'AI が作っています…' : 'AI で質問を作る' }}
                         </BaseButton>
                         <BaseButton
                             variant="secondary"
-                            :disabled="generating"
+                            :disabled="generating || waitingOther"
                             @click="writingByHand = true"
                         >
                             手で書く
@@ -607,7 +660,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         :question="draft"
                         :owner="owner"
                         :ai-revision="aiRevision"
-                        :busy="generating"
+                        :busy="generating || waitingOther"
                         @saved="onSaved"
                         @sent="onSent"
                         @regenerate="regenerate"
@@ -690,14 +743,14 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                                 v-model="statusNote"
                                 type="text"
                                 :class="inputClass"
-                                :disabled="statusSaving"
+                                :disabled="statusSaving || waitingOther"
                                 :placeholder="statusAction.to === 'fixed' ? '例：15 分刻みに直した' : '例：押し間違えたので戻す'"
                             >
                         </div>
                         <BaseButton
                             :variant="statusAction.variant"
                             :loading="statusSaving"
-                            :disabled="reasonSaving"
+                            :disabled="reasonSaving || waitingOther"
                             @click="changeStatus"
                         >
                             {{ statusAction.label }}
