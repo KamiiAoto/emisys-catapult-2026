@@ -56,6 +56,27 @@ class ProjectMemberApiTest extends TestCase
     }
 
     #[Test]
+    public function 同じユーザー名の人が_2_人以上いたら足さずに_422(): void
+    {
+        // A さんが taro から名前を変え、B さんが Taro を取った。A さんが次にログインするまでは、2 行とも taro のまま
+        $oldTaro = User::factory()->create(['github_login' => 'taro', 'email' => 'old-taro@example.com']);
+        User::factory()->create(['github_login' => 'Taro']);
+
+        $this->actingAs($this->me)
+            ->postJson("/api/projects/{$this->project->id}/members", ['github_login' => 'taro'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['github_login' => 'メールアドレスで足してください']);
+
+        $this->assertSame(1, $this->project->members()->count());
+
+        // メールアドレスなら 1 人に決まるので、足せる
+        $this->actingAs($this->me)
+            ->postJson("/api/projects/{$this->project->id}/members", ['email' => 'old-taro@example.com'])
+            ->assertCreated()
+            ->assertJsonPath('data.id', $oldTaro->id);
+    }
+
+    #[Test]
     public function メールアドレスでも足せる(): void
     {
         $hanako = User::factory()->create(['email' => 'hanako@example.com']);

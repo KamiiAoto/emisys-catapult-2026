@@ -3,6 +3,7 @@
 // ログインしていないときにログイン画面へ戻すのは router.js（F1 #14）。
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { ApiError } from '../api/ApiError';
 import { forgetMe, me } from '../api/auth';
 import { api, isMock } from '../api/client';
 import BaseButton from '../components/ui/BaseButton.vue';
@@ -12,15 +13,24 @@ const appName = import.meta.env.VITE_APP_NAME || 'emisys';
 const router = useRouter();
 
 const loggingOut = ref(false);
+const logoutFailed = ref(false);
 async function logout() {
     loggingOut.value = true;
+    logoutFailed.value = false;
     try {
         await api.post('/api/logout');
-        forgetMe();
-        router.push('/login');
+    } catch (e) {
+        // 401＝もうログインしていない。ログアウトできたのと同じに扱う
+        if (!(e instanceof ApiError && e.status === 401)) {
+            // 419・500 など。ログインがまだ残っているかもしれないので、ログイン画面へは移さない（#68 のレビュー）
+            logoutFailed.value = true;
+            return;
+        }
     } finally {
         loggingOut.value = false;
     }
+    forgetMe();
+    router.push('/login');
 }
 </script>
 
@@ -52,6 +62,13 @@ async function logout() {
                         モック
                     </span>
                     <span v-if="me">{{ me.name }}</span>
+                    <p
+                        v-if="logoutFailed"
+                        class="text-red-700"
+                        role="alert"
+                    >
+                        ログアウトできませんでした。もう一度押してください。
+                    </p>
                     <BaseButton
                         variant="secondary"
                         :loading="loggingOut"
