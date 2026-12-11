@@ -41,7 +41,7 @@ const statusSaving = computed(() => !!pending.statusSaving);
 KARI_PENDING_KINDS.forEach((kind) => {
     watch(() => pending[kind], (now, before) => {
         if (before && !now && before !== owner) {
-            refreshAfterOther(kind);
+            refreshAfterOther();
         }
     });
 });
@@ -54,7 +54,7 @@ const refreshing = ref(0);
 const refreshFailed = ref(false);
 const waitingOther = computed(() => othersPending.value || refreshing.value > 0 || refreshFailed.value);
 
-async function refreshAfterOther(kind) {
+async function refreshAfterOther() {
     refreshing.value++;
     try {
         await reload();
@@ -62,11 +62,10 @@ async function refreshAfterOther(kind) {
             refreshFailed.value = true;
             return;
         }
-        if (kind === 'reasonSaving') {
-            // 読み直すまでは理由の欄を触れないので、書きかけは無い。保存した値にする
-            reasonForm.reason = kari.value?.reason ?? '';
-            reasonForm.alternatives = kari.value?.alternatives ?? '';
-        }
+        // 戻った画面は、開いた時から読み直すまで理由の欄を触れないので、書きかけは無い。どの頼みの後でも、読み直した値にする
+        // （「読み直す」で読み直したとき・2 つの頼みの読み直しが追い越したときも、古い値のまま開かない）
+        reasonForm.reason = kari.value?.reason ?? '';
+        reasonForm.alternatives = kari.value?.alternatives ?? '';
         refreshFailed.value = !(await loadDraft());
     } finally {
         refreshing.value--;
@@ -76,7 +75,7 @@ async function refreshAfterOther(kind) {
 // 読み直しに失敗したときの「読み直す」。読めたら止めるのをやめる
 function retryRefresh() {
     refreshFailed.value = false;
-    refreshAfterOther(null);
+    refreshAfterOther();
 }
 
 const advice = computed(() => (kari.value ? kariAdvice(kari.value) : null));
