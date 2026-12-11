@@ -3,7 +3,10 @@
 namespace Tests\Feature\Auth;
 
 use App\Http\Controllers\Auth\GithubLoginController;
+use App\Models\Project;
 use App\Models\User;
+use Exception;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\InvalidStateException;
@@ -112,6 +115,52 @@ class GithubLoginTest extends TestCase
 
         $this->assertSame('taro@example.com', $me->fresh()?->email);
         $this->assertNull($other->fresh()?->email);
+    }
+
+    public function test_missing_email_on_next_login_keeps_saved_email(): void
+    {
+        // GitHub の /user/emails が一時的に失敗すると、Socialite はメールを null にして返す。
+        // メールが無い人と見分けられないので、前に保存したメールを消さない
+        $user = User::factory()->create(['github_id' => 1234, 'email' => 'taro@example.com']);
+        $this->fakeGithubUser(['email' => null]);
+
+        $this->get('/auth/github/callback')->assertRedirect('/projects');
+
+        $this->assertSame('taro@example.com', $user->fresh()?->email);
+    }
+
+    public function test_member_whose_email_was_cleared_is_returned_with_empty_email(): void
+    {
+        // 文字の項目は null にせず "" で返す（docs/api.md 1 章・5-3）
+        $old = User::factory()->create(['github_id' => 1, 'email' => 'taro@example.com']);
+        $project = Project::factory()->create(['created_by' => $old->id]);
+        $project->members()->attach($old);
+        $this->fakeGithubUser(['id' => 2]);
+        $this->get('/auth/github/callback')->assertRedirect('/projects');
+        $this->assertNull($old->fresh()?->email);
+
+        $this->actingAs($old)->getJson("/api/projects/{$project->id}")
+            ->assertOk()
+            ->assertJsonPath('data.members.0.email', '');
+    }
+
+    public function test_login_retries_when_same_user_is_created_at_the_same_time(): void
+    {
+        // 同じ人が 2 つのブラウザで同時に初めてログインすると、MySQL では 2 つ目の INSERT が
+        // github_id の一意で失敗する。1 回目だけ失敗させて、やり直しで通ることを確かめる
+        $failed = false;
+        User::creating(function () use (&$failed) {
+            if (! $failed) {
+                $failed = true;
+                throw new UniqueConstraintViolationException('sqlite', 'insert into users', [], new Exception('duplicate'));
+            }
+        });
+        $this->fakeGithubUser();
+
+        $this->get('/auth/github/callback')->assertRedirect('/projects');
+
+        $this->assertTrue($failed);
+        $this->assertAuthenticatedAs(User::sole());
     }
 
     public function test_failed_or_denied_login_goes_back_to_login_page(): void
