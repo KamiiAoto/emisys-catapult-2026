@@ -40,3 +40,12 @@ export const STATUS_KINDS = {
     question: QUESTION_STATUS,
     import: IMPORT_STATUS,
 };
+
+// 仮置きの履歴のきっかけ（API 仕様 2章の cause）。仮置き詳細（F4）の履歴の表に出す
+export const KARI_HISTORY_CAUSE = {
+    import: '取込みで見つかった',
+    question_sent: '質問を送った',
+    question_withdrawn: '質問を取り下げた',
+    answered: 'お客様が回答した',
+    manual: '開発者が変えた',
+};
