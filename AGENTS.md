@@ -45,7 +45,7 @@
 | ブランチ | `feature/`・`fix/`・`docs/`・`chore/` ＋ `タスクID-英小文字の短い説明`。タスク ID のない作業（設定・CI など）は `chore/英小文字の短い説明` | `feature/C1-db-design`、`chore/ci-cache` |
 | コミット | 日本語で1行目に「何をしたか」（〜する、50字くらいまで）。必要なら1行空けて理由 | `仮置き一覧の API を追加する` |
 | PR のタイトル | Issue と同じ `[タスクID] 〜する` | `[B3] 仮置き API を追加する` |
-| PR の本文 | `.github/pull_request_template.md` の見出しをそのまま使う。Issue を**終わらせる PR だけ `Closes #番号`**、途中の PR は **`関連 #番号`**（`Closes` はマージした瞬間に Issue を閉じるため） | |
+| PR の本文 | `.github/pull_request_template.md` の見出しをそのまま使う。`develop` 宛ての PR は**必ずどれか 1 つの Issue を `Closes #番号`** する（Issue が無ければ先に作る）。1 つの PR で終わらない大きな Issue は、先に**サブ Issue に分け**、PR はサブ Issue を `Closes` する（途中の PR もボードのカードに出るように）。親 Issue は、サブ Issue がすべて閉じたら閉じる。`develop` → `main` の取り込みの PR だけは例外で、関係する Issue は「なし（develop → main の取り込み）」と書く | `Closes #67` |
 
 - 文章は日本語で、短く具体的に書く。テンプレートの見出しは消さない・名前を変えない（書くことがなければ「なし」）。
 - `gh` で作るときは、テンプレートの見出しを本文に含める（`gh issue create --template タスク` でも可）。

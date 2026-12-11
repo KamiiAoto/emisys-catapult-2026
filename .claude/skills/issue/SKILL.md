@@ -1,6 +1,6 @@
 ---
 name: issue
-description: このリポジトリの GitHub Issue を、チームでそろえた形（タイトル・テンプレート・ラベル・Projects の設定）で作る。Issue を作るよう頼まれたときに使う。
+description: このリポジトリの GitHub Issue を、チームでそろえた形（タイトル・テンプレート・ラベル・Projects の設定・サブ Issue）で作る。Issue を作る・サブ Issue に分けるよう頼まれたときに使う。
 ---
 
 # Issue を作る
@@ -71,3 +71,18 @@ AGENTS.md の「Issue・PR・コミットの書き方」に従う。
 
    権限がなくて設定できないときは、Issue にそう書き添えて、頼んだ人に伝える（リーダーが設定する）。
 6. 作った Issue の URL と、設定した区切り・担当領域を報告する。
+
+## サブ Issue に分ける
+1 つの PR で終わらない大きな Issue は、先にサブ Issue に分ける。`develop` 宛ての PR は必ずどれか 1 つの Issue を `Closes #番号` するので（AGENTS.md）、途中の PR はサブ Issue を `Closes` する。
+
+1. サブ Issue を、上の手順 1〜5 で普通の Issue として作る。タイトルは親と同じタスク ID を付け、その PR でやる分だけを書く（例：`[C6] 途中の PR もボードに出るよう、サブ Issue を Closes する形にそろえる`）。本文の「参考」に `親 Issue：#番号` と書く。
+2. 親に付ける。`sub_issue_id` は Issue の**番号ではなく ID**（`.id`）：
+   ```sh
+   CHILD_ID="$(gh api repos/KamiiAoto/emisys-catapult-2026/issues/<サブ Issue の番号> --jq .id)"
+   gh api -X POST repos/KamiiAoto/emisys-catapult-2026/issues/<親の番号>/sub_issues -F sub_issue_id="$CHILD_ID"
+   ```
+3. 付いたかを確かめる：
+   ```sh
+   gh api repos/KamiiAoto/emisys-catapult-2026/issues/<親の番号>/sub_issues --jq '.[] | "#\(.number) \(.state) \(.title)"'
+   ```
+- 親 Issue は、サブ Issue がすべて閉じたら閉じる。最後のサブ Issue を閉じた人が、親の完了条件を確かめて閉じる（自動では閉じない）。
