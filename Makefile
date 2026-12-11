@@ -20,8 +20,8 @@ setup: ## はじめての準備・コンテナの起動（何度打ってもよ�
 	docker compose up -d --build --wait
 	$(APP) composer install
 	@# APP_KEY が空のときだけ作る（作り直すと、今のセッションや暗号化した値が読めなくなる）。
-	@# 空の引用符（APP_KEY=""）や空白・Windows の改行だけのときも「空」とみなす
-	@grep -qE "^APP_KEY=[\"']?[^\"'[:space:]]" src/.env || $(APP) php artisan key:generate
+	@# 空かどうかは Laravel と同じ読み方で決める（src/app/Console/Commands/EnsureAppKey.php）
+	$(APP) php artisan app:ensure-key
 	$(APP) php artisan migrate
 	@echo "→ http://localhost:8080 を開いてください（node の初回の npm install に 1 分ほどかかる）"
 
