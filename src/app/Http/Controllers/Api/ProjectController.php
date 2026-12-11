@@ -67,8 +67,7 @@ class ProjectController extends Controller
      */
     public function show(Request $request, Project $project): ProjectResource
     {
-        // B1（#20）でメンバーか確かめる Policy ができたら、Gate::authorize('view', $project) に替える
-        Gate::allowIf(fn (User $user) => $project->members()->whereKey($user->getKey())->exists());
+        Gate::authorize('view', $project);
 
         return new ProjectResource(ProjectSummary::loadInto($project, withMembers: true));
     }
