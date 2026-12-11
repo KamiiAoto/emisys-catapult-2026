@@ -54,6 +54,7 @@ docker compose exec app php artisan migrate
 | PHP の静的解析 | `docker compose exec app ./vendor/bin/phpstan analyse --memory-limit=1G` |
 | JS / Vue の Lint | `docker compose exec node npm run lint`（自動修正は `npm run lint:fix`） |
 | ログを見る | `docker compose logs -f web app node` |
+| 担当ごとの進み具合（毎週火曜の MTG の報告） | `make progress`（Docker ではなく手元の `gh` で動く。`project` の権限が要る：`gh auth refresh -h github.com -s project`） |
 | DB を空にしてやり直す | `docker compose down -v`（**データが消える**） |
 
 ## 開発の流れ（ブランチ）
