@@ -5,16 +5,20 @@
 // - AI の案（ai_body）と注意（ai_warnings）は、送る前に読めるように出す。仮置きの情報が変わった（ai_stale）ときは知らせる
 // 親に知らせること：saved（保存した下書き）・sent（7-4 の返事）・regenerate（AI で作り直したい）・cancel（新しく書くのをやめた）
 // - 保存・送る・AI で作っている間は、入力欄も触れないようにする（返事で書きかけが消えないように）
-// - 送っている途中に、ほかの画面（別の仮置きも）へ移ろうとしたら確かめる（回答用のリンクは、送った時の返事にしか無い）
-import { computed, reactive, ref, watch } from 'vue';
+// - 送っている途中に、ほかの画面（別の仮置きも）へ移ろうとしたら・タブを閉じようとしたら確かめる（回答用のリンクは、送った時の返事にしか無い）
+// - 保存中・送っている間の印は、仮置きごとに部品の外に持つ（composables/useKariPending.js・PR #73 のレビュー 1）
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import { api } from '../../api/client';
+import { useKariPending, withKariPending } from '../../composables/useKariPending';
 import BaseButton from '../ui/BaseButton.vue';
 
 const props = defineProps({
     kariId: { type: Number, required: true },
     // 下書き（7-5 の形）。null なら新しく書く
     question: { type: Object, default: null },
+    // 親（KariDetail）の印。この欄が出した頼みを、親が「自分の頼み」と見分けるのに使う
+    owner: { type: Symbol, required: true },
     // 親が AI で作った・作り直した回数。変わったら、入力欄を AI の案（question）に置き換える
     aiRevision: { type: Number, default: 0 },
     // 親が AI で作り直している間は、ボタンを押せないようにする
@@ -88,15 +92,40 @@ const changed = computed(() => {
         || JSON.stringify(now.options.map((o) => o.body)) !== JSON.stringify(props.question.options.map((o) => o.body));
 });
 
-const saving = ref(false);
-const sending = ref(false);
+const pending = useKariPending(props.kariId);
+const saving = computed(() => !!pending.draftSaving);
+const sending = computed(() => !!pending.sending);
+// この画面で送っているか（前の画面から送った物は、この画面ではリンクを出せない）
+const sendingHere = computed(() => pending.sending === props.owner);
 const message = ref('');
 const errorText = ref('');
 const fieldErrors = ref({});
 
+// 入力欄の下に出せる 422 の項目。選択肢の中身（options.0.body など）は、選択肢の欄の下に出す
+function fieldOf(name) {
+    if (name === 'body') {
+        return 'body';
+    }
+    return name === 'options' || name.startsWith('options.') ? 'options' : null;
+}
+
 function showError(e, action) {
     if (e.status === 422 && e.body?.errors) {
-        fieldErrors.value = e.body.errors;
+        // 欄の下に出せない名前（dev_note など）は、上のエラーの欄に出す（何も出ない、を無くす＝PR #73 のレビュー 2）
+        const byField = {};
+        const others = [];
+        for (const [name, messages] of Object.entries(e.body.errors)) {
+            const field = fieldOf(name);
+            if (field) {
+                byField[field] = [...(byField[field] ?? []), ...messages];
+            } else {
+                others.push(...messages);
+            }
+        }
+        fieldErrors.value = byField;
+        if (others.length || !Object.keys(byField).length) {
+            errorText.value = `${action}できませんでした：${others.length ? others.join(' ') : e.message}`;
+        }
         return;
     }
     if (e.status === 409) {
@@ -129,23 +158,22 @@ function checkBody() {
 }
 
 async function saveDraft() {
-    if (!checkBody()) {
+    if (locked.value || !checkBody()) {
         return;
     }
-    saving.value = true;
-    try {
-        const saved = await save();
-        message.value = '✓ 下書きを保存しました（まだ送っていません）。';
-        emit('saved', saved);
-    } catch (e) {
-        showError(e, '保存');
-    } finally {
-        saving.value = false;
-    }
+    await withKariPending(pending, 'draftSaving', props.owner, async () => {
+        try {
+            const saved = await save();
+            message.value = '✓ 下書きを保存しました（まだ送っていません）。';
+            emit('saved', saved);
+        } catch (e) {
+            showError(e, '保存');
+        }
+    });
 }
 
 async function send() {
-    if (!checkBody()) {
+    if (locked.value || !checkBody()) {
         return;
     }
     const ok = window.confirm(
@@ -154,20 +182,19 @@ async function send() {
     if (!ok) {
         return;
     }
-    sending.value = true;
-    try {
-        let question = props.question;
-        if (changed.value) {
-            question = await save();
-            emit('saved', question);
+    await withKariPending(pending, 'sending', props.owner, async () => {
+        try {
+            let question = props.question;
+            if (changed.value) {
+                question = await save();
+                emit('saved', question);
+            }
+            const res = await api.post(`/api/questions/${question.id}/send`);
+            emit('sent', res.data);
+        } catch (e) {
+            showError(e, '送ることが');
         }
-        const res = await api.post(`/api/questions/${question.id}/send`);
-        emit('sent', res.data);
-    } catch (e) {
-        showError(e, '送ることが');
-    } finally {
-        sending.value = false;
-    }
+    });
 }
 
 const locked = computed(() => saving.value || sending.value || props.busy);
@@ -175,7 +202,7 @@ const locked = computed(() => saving.value || sending.value || props.busy);
 // 送っている途中に、ほかの画面へ移ろうとしたら確かめる。移っても送信は進むが、
 // 回答用のリンクは送った時の返事にしか無いので、見られなくなる（PR #73 のレビュー G）
 function confirmLeave() {
-    if (!sending.value) {
+    if (!sendingHere.value) {
         return true;
     }
     return window.confirm(
@@ -184,6 +211,17 @@ function confirmLeave() {
 }
 onBeforeRouteUpdate(confirmLeave);
 onBeforeRouteLeave(confirmLeave);
+
+// タブを閉じる・ページを読み直すときも、ブラウザに確かめてもらう（PR #73 のレビュー 5）。
+// ブラウザが出す確認の文は決まっていて、こちらの文は出せない
+function onBeforeUnload(event) {
+    if (sendingHere.value) {
+        event.preventDefault();
+        event.returnValue = '';
+    }
+}
+onMounted(() => window.addEventListener('beforeunload', onBeforeUnload));
+onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload));
 
 const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600';
 </script>

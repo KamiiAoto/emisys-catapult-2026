@@ -9,6 +9,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { api } from '../../api/client';
 import { useApiGet } from '../../composables/useApiGet';
+import { KARI_PENDING_KINDS, useKariPending, withKariPending } from '../../composables/useKariPending';
 import { KARI_HISTORY_CAUSE } from '../../constants/status';
 import { formatDateTime } from '../../utils/datetime';
 import { kariAdvice } from '../../utils/kariAdvice';
@@ -20,12 +21,40 @@ import QuestionDraftEditor from './QuestionDraftEditor.vue';
 const props = defineProps({
     // 開く仮置きの ID（URL の /karis/{kari}）。画面（pages/KariPage.vue）は、ID が変わるとこの部品ごと作り直すので、
     // 1つの部品が出す仮置きは変わらない。別の仮置きへ移った後に届いた返事は、前の部品に入るだけで、今の画面には出ない。
-    // A → B → A と戻っても、戻った A は新しい部品になる（処理中の印・入力・エラーは持ち越さない＝PR #73 のレビュー A・B）
+    // A → B → A と戻っても、戻った A は新しい部品になる（入力・エラーは持ち越さない＝PR #73 のレビュー A・B）
     kariId: { type: String, required: true },
 });
 
 const { data, error, loading, reload } = useApiGet(() => `/api/karis/${props.kariId}`);
 const kari = computed(() => data.value?.data ?? null);
+
+// 処理中の印は、部品の外に仮置きごとに持つ（composables/useKariPending.js）。A → B → A と戻ったとき、
+// 前の画面で出した頼みが終わるまでは、戻った画面でも同じ頼みを押せない（PR #73 のレビュー 1）
+const pending = useKariPending(props.kariId);
+// この部品（と中の下書きの欄）が出した頼みの印
+const owner = Symbol('kari-detail');
+const generating = computed(() => !!pending.generating);
+const reasonSaving = computed(() => !!pending.reasonSaving);
+const statusSaving = computed(() => !!pending.statusSaving);
+
+// 前の画面（もう消えた部品）が出した頼みが終わったら、読み直して、その結果（AI の案・保存した理由・変えた状態・送った質問）を出す
+KARI_PENDING_KINDS.forEach((kind) => {
+    watch(() => pending[kind], (now, before) => {
+        if (before && !now && before !== owner) {
+            refreshAfterOther(kind);
+        }
+    });
+});
+
+async function refreshAfterOther(kind) {
+    await reload();
+    if (kind === 'reasonSaving') {
+        // 保存している間は理由の欄を触れないので、書きかけは無い。保存した値にする
+        reasonForm.reason = kari.value?.reason ?? '';
+        reasonForm.alternatives = kari.value?.alternatives ?? '';
+    }
+    await loadDraft();
+}
 
 const advice = computed(() => (kari.value ? kariAdvice(kari.value) : null));
 
@@ -50,7 +79,6 @@ const ADVICE_BOX = {
 
 // ---- 理由とほかの候補（6-3） ----
 const reasonForm = reactive({ reason: '', alternatives: '' });
-const reasonSaving = ref(false);
 const reasonMessage = ref('');
 const reasonError = ref('');
 
@@ -66,6 +94,10 @@ const reasonChanged = computed(() => !!kari.value
     && (reasonForm.reason.trim() !== kari.value.reason || reasonForm.alternatives.trim() !== kari.value.alternatives));
 
 async function saveReason() {
+    // 状態の変更と重ねない（後から届いた返事で、状態が前に戻らないように＝PR #73 のレビュー 4）
+    if (pending.reasonSaving || pending.statusSaving) {
+        return;
+    }
     // 直した項目だけ送る
     const body = {};
     const reason = reasonForm.reason.trim();
@@ -76,25 +108,24 @@ async function saveReason() {
     if (alternatives !== kari.value.alternatives) {
         body.alternatives = alternatives;
     }
-    reasonSaving.value = true;
     reasonMessage.value = '';
     reasonError.value = '';
-    try {
-        const res = await api.patch(`/api/karis/${kari.value.id}`, body);
-        data.value = res;
-        reasonForm.reason = reason;
-        reasonForm.alternatives = alternatives;
-        reasonMessage.value = '✓ 保存しました。';
-        // 下書きがあれば読み直す（AI の案の下書きは、理由を直すと「古い」になる＝6-3）。
-        // 書きかけの下書きの入力は、下書きの欄（QuestionDraftEditor）が残す
-        await loadDraft();
-    } catch (e) {
-        reasonError.value = e.status === 422
-            ? Object.values(e.body?.errors ?? {}).flat()[0] ?? e.message
-            : `保存できませんでした：${e.message}`;
-    } finally {
-        reasonSaving.value = false;
-    }
+    await withKariPending(pending, 'reasonSaving', owner, async () => {
+        try {
+            const res = await api.patch(`/api/karis/${kari.value.id}`, body);
+            data.value = res;
+            reasonForm.reason = reason;
+            reasonForm.alternatives = alternatives;
+            reasonMessage.value = '✓ 保存しました。';
+            // 下書きがあれば読み直す（AI の案の下書きは、理由を直すと「古い」になる＝6-3）。
+            // 書きかけの下書きの入力は、下書きの欄（QuestionDraftEditor）が残す
+            await loadDraft();
+        } catch (e) {
+            reasonError.value = e.status === 422
+                ? Object.values(e.body?.errors ?? {}).flat()[0] ?? e.message
+                : `保存できませんでした：${e.message}`;
+        }
+    });
 }
 
 // ---- 質問（7-1〜7-4） ----
@@ -139,7 +170,6 @@ const AI_FAILURE = {
     budget_exceeded: 'AI を使える量の上限を超えました',
 };
 
-const generating = ref(false);
 const createError = ref('');
 const aiFailure = ref('');
 const writingByHand = ref(false);
@@ -148,29 +178,31 @@ const writingByHand = ref(false);
 const aiRevision = ref(0);
 
 async function generate() {
-    generating.value = true;
+    if (pending.generating) {
+        return;
+    }
     createError.value = '';
     aiFailure.value = '';
-    try {
-        const res = await api.post(`/api/karis/${kari.value.id}/questions/generate`);
-        draftLoad++;
-        draft.value = res.data;
-        aiRevision.value++;
-        writingByHand.value = false;
-        await reload();
-    } catch (e) {
-        if (e.status === 503) {
-            // 下書きは作られない・変わらない。手で書く欄を開く（下書きがあれば、その欄で直せる）
-            aiFailure.value = AI_FAILURE[e.body?.ai_status] ?? e.message;
-            writingByHand.value = !draft.value;
-        } else if (e.status === 409) {
-            createError.value = '今は質問を作れません。もう質問を送ったか、回答が来ています。画面を読み直してください。';
-        } else {
-            createError.value = `質問を作れませんでした：${e.message}`;
+    await withKariPending(pending, 'generating', owner, async () => {
+        try {
+            const res = await api.post(`/api/karis/${kari.value.id}/questions/generate`);
+            draftLoad++;
+            draft.value = res.data;
+            aiRevision.value++;
+            writingByHand.value = false;
+            await reload();
+        } catch (e) {
+            if (e.status === 503) {
+                // 下書きは作られない・変わらない。手で書く欄を開く（下書きがあれば、その欄で直せる）
+                aiFailure.value = AI_FAILURE[e.body?.ai_status] ?? e.message;
+                writingByHand.value = !draft.value;
+            } else if (e.status === 409) {
+                createError.value = '今は質問を作れません。もう質問を送ったか、回答が来ています。画面を読み直してください。';
+            } else {
+                createError.value = `質問を作れませんでした：${e.message}`;
+            }
         }
-    } finally {
-        generating.value = false;
-    }
+    });
 }
 
 function regenerate() {
@@ -189,6 +221,11 @@ async function onSaved(question) {
     // 手で書いて保存できたら、AI で作れなかった知らせは消す
     aiFailure.value = '';
     await reload();
+    // 保存を待っている間に理由を保存していると、返ってきた下書きは「AI の案が古い」（ai_stale）を知らない。
+    // 読み直して、今の下書きにする（PR #73 のレビュー 3）。送る途中の保存（7-4 の前）は、送った後に読み直すので飛ばす
+    if (!pending.sending) {
+        await loadDraft();
+    }
 }
 
 // 送った後に出す回答用のリンク（7-4）。この返事の中でしか見られないので、画面を離れるまで出しておく
@@ -229,27 +266,29 @@ const STATUS_ACTIONS = {
 };
 const statusAction = computed(() => STATUS_ACTIONS[kari.value?.status] ?? null);
 const statusNote = ref('');
-const statusSaving = ref(false);
 const statusError = ref('');
 
 async function changeStatus() {
+    // 理由の保存と重ねない（PR #73 のレビュー 4）
+    if (pending.statusSaving || pending.reasonSaving) {
+        return;
+    }
     const body = { status: statusAction.value.to };
     if (statusNote.value.trim()) {
         body.note = statusNote.value.trim();
     }
-    statusSaving.value = true;
     statusError.value = '';
-    try {
-        const res = await api.patch(`/api/karis/${kari.value.id}/status`, body);
-        data.value = res;
-        statusNote.value = '';
-    } catch (e) {
-        statusError.value = e.status === 409
-            ? '今の状態では変えられませんでした。ほかの人が変えたかもしれません。画面を読み直してください。'
-            : `変えられませんでした：${e.message}`;
-    } finally {
-        statusSaving.value = false;
-    }
+    await withKariPending(pending, 'statusSaving', owner, async () => {
+        try {
+            const res = await api.patch(`/api/karis/${kari.value.id}/status`, body);
+            data.value = res;
+            statusNote.value = '';
+        } catch (e) {
+            statusError.value = e.status === 409
+                ? '今の状態では変えられませんでした。ほかの人が変えたかもしれません。画面を読み直してください。'
+                : `変えられませんでした：${e.message}`;
+        }
+    });
 }
 
 const historyColumns = [
@@ -448,7 +487,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                     type="submit"
                     variant="secondary"
                     :loading="reasonSaving"
-                    :disabled="!reasonChanged"
+                    :disabled="!reasonChanged || statusSaving"
                 >
                     保存
                 </BaseButton>
@@ -566,6 +605,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         :key="kari.id"
                         :kari-id="kari.id"
                         :question="draft"
+                        :owner="owner"
                         :ai-revision="aiRevision"
                         :busy="generating"
                         @saved="onSaved"
@@ -657,6 +697,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         <BaseButton
                             :variant="statusAction.variant"
                             :loading="statusSaving"
+                            :disabled="reasonSaving"
                             @click="changeStatus"
                         >
                             {{ statusAction.label }}
