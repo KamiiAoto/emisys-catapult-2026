@@ -265,9 +265,20 @@ async function onSaved(question) {
     const whileSending = !!pending.sending;
     await reload();
     // 保存を待っている間に理由を保存していると、返ってきた下書きは「AI の案が古い」（ai_stale）を知らない。
-    // 読み直して、今の下書きにする（PR #73 のレビュー 3）。送る途中の保存は、送った後に読み直すので飛ばす。
+    // 読み直して、今の下書きにする（PR #73 のレビュー 3）。送る途中の保存は、送った後に読み直すので飛ばす
+    // （送れなかったときは、下の onSendFailed で読み直す）。
     // 仮置きを読み直せなかったときも飛ばす（古い仮置きを見て、保存した下書きの欄を消さない＝PR #73 のレビュー）
     if (!whileSending && !error.value) {
+        await loadDraft();
+    }
+}
+
+// 送る前に保存したが、送れなかったとき（7-4 の失敗）。送る途中の保存の後は読み直していないので、ここで読み直す。
+// 保存を待つ間に理由を保存していると、保存の返事は ai_stale を知らず、「仮置きの情報が変わりました」が消えたままになる（PR #73 の任意の指摘）。
+// 仮置きを先に読み直す（送る時に新しく作った下書きは、仮置きを読み直すまで画面が知らない）
+async function onSendFailed() {
+    await reload();
+    if (!error.value) {
         await loadDraft();
     }
 }
@@ -678,6 +689,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         :busy="generating || waitingOther"
                         @saved="onSaved"
                         @sent="onSent"
+                        @send-failed="onSendFailed"
                         @regenerate="regenerate"
                         @cancel="writingByHand = false"
                     />
