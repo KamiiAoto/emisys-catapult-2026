@@ -23,10 +23,20 @@ class ProjectMemberController extends Controller
         $field = $request->filled('github_login') ? 'github_login' : 'email';
         $value = (string) $request->validated($field);
 
-        $member = $field === 'github_login'
-            // GitHub のユーザー名は大文字と小文字を区別しない
-            ? User::query()->whereRaw('LOWER(github_login) = ?', [mb_strtolower($value)])->first()
-            : User::query()->where('email', $value)->first();
+        if ($field === 'github_login') {
+            // GitHub のユーザー名は大文字と小文字を区別しない。
+            // users.github_login は一意ではない（名前を変えた人の行には、次にログインするまで古い名前が残る）ので、
+            // 2 人以上見つかったら、別の人を足さないように止める（#78 のレビュー）
+            $found = User::query()->whereRaw('LOWER(github_login) = ?', [mb_strtolower($value)])->limit(2)->get();
+            if ($found->count() > 1) {
+                throw ValidationException::withMessages([
+                    'github_login' => 'このユーザー名の人が 2 人以上見つかりました。メールアドレスで足してください。',
+                ]);
+            }
+            $member = $found->first();
+        } else {
+            $member = User::query()->where('email', $value)->first();
+        }
 
         if ($member === null) {
             throw ValidationException::withMessages([
