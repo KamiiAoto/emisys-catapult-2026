@@ -22,11 +22,15 @@
 
 ## 変更したら
 - 機能を足したらテスト（`src/tests/Feature/`）も足す。
-- 終える前に次を通す（CI でも同じものが走る）：
+- ファイルを編集したら `make fix`（Pint と ESLint の自動修正）。
+- 終える前に `make check` を通す（CI でも同じものが走る）。中では次の 5 つを順に全部動かし、どれかが落ちたら失敗で終わる：
   - `docker compose exec app php artisan test`（テスト）
   - `docker compose exec app ./vendor/bin/pint --test`（PHP の書き方）
   - `docker compose exec app ./vendor/bin/phpstan analyse --memory-limit=1G`（PHP の静的解析。型の食い違いなど）
-  - `docker compose exec node npm run lint`（JavaScript / Vue の Lint。`npm run lint:fix` で自動修正）
+  - `docker compose exec node npm run lint`（JavaScript / Vue の Lint）
+  - `docker compose exec node npm run build`（Vite のビルド。存在しないファイルの import など、Lint では見つからないもの）
+- `make fix`・`make check` が「コンテナが動いていません」で止まったら、先に `make setup` を打つ（何度打ってもよい）。
+- `make` はリポジトリの一番上で打つ（Windows は WSL の中で）。`make` が使えない環境では、上の 5 つを直接打つ。`make help` で使えるコマンドの一覧が出る。
 - PR の説明は `.github/pull_request_template.md` に沿って書き、**「確かめ方」** に実際に確かめた手順を書く。
 
 ## やらないこと

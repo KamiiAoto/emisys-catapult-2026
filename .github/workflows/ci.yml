@@ -5,6 +5,12 @@ on:
     branches: [main, develop]
   pull_request:
 
+# 同じ PR に続けて push したら、古いほうの実行を止める。
+# develop・main への push は、実行ごとに別の組（run_id）にして、待たせも止めもしない（取り込みごとに確かめたいため）
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   php:
     name: PHP（Pint・テスト）
