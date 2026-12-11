@@ -24,11 +24,19 @@ const routes = [
     ['POST', '/api/logout', null],
     ['GET', '/api/projects', 'projects/index'],
     ['POST', '/api/projects', 'projects/show-not-imported'],
-    ['GET', '/api/projects/:project', 'projects/show'],
+    // プロジェクトは、例の ID で出し分ける：2＝まだ取り込んでいない（履歴も空）・ほか＝取り込んだ後
+    ['GET', '/api/projects/:project', (url) => (url === '/api/projects/2' ? 'projects/show-not-imported' : 'projects/show')],
     ['POST', '/api/projects/:project/members', 'members/store'],
     ['POST', '/api/projects/:project/imports', 'imports/store'],
-    ['GET', '/api/projects/:project/imports', 'imports/index'],
-    ['GET', '/api/imports/:import', 'imports/show'],
+    ['GET', '/api/projects/:project/imports', 'imports/index', (json, url) => {
+        if (url === '/api/projects/2/imports') {
+            json.data = [];
+        }
+    }],
+    // 取込みの結果は、どの ID でも「終わった」形で返す（取り込んだ直後の 4 も、次に見ると終わっている）
+    ['GET', '/api/imports/:import', 'imports/show', (json, url) => {
+        json.data.id = Number(url.split('/').pop());
+    }],
     // 仮置きの一覧（6-1）
     // 絞り込み（status・warning・q）は、本物と同じように、例の 10 個から当てはまるものだけを返す（q は大文字と小文字を区別しない）
     ['GET', '/api/projects/:project/karis', 'karis/index', (json, url, { query }) => {

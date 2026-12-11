@@ -22,6 +22,13 @@ const routes = [
         meta: { title: 'プロジェクト' },
     },
     {
+        // コードの取込みとメンバーの追加（F2）
+        path: '/projects/:project',
+        name: 'projects.show',
+        component: () => import('./pages/ProjectPage.vue'),
+        meta: { title: 'プロジェクトの詳細' },
+    },
+    {
         path: '/projects/:project/karis',
         name: 'karis.index',
         component: () => import('./pages/KarisPage.vue'),
