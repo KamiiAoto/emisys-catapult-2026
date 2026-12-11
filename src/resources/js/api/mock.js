@@ -30,7 +30,14 @@ const routes = [
     ['GET', '/api/projects/:project/imports', 'imports/index'],
     ['GET', '/api/imports/:import', 'imports/show'],
     // 仮置きの一覧（6-1）
-    ['GET', '/api/projects/:project/karis', 'karis/index'],
+    // 絞り込み（status・warning・q）は、本物と同じように、例の 10 個から当てはまるものだけを返す（q は大文字と小文字を区別しない）
+    ['GET', '/api/projects/:project/karis', 'karis/index', (json, url, { query }) => {
+        const statuses = query.status ? query.status.split(',') : [];
+        const words = (query.q ?? '').toLowerCase();
+        json.data = json.data.filter((kari) => (statuses.length === 0 || statuses.includes(kari.status))
+            && (query.warning !== '1' || kari.warnings.length > 0)
+            && (kari.code.toLowerCase().includes(words) || kari.description.toLowerCase().includes(words)));
+    }],
     // 仮置きの詳細と、質問を作る・直す・送る（6-2〜6-4・7-1〜7-4）
     ['GET', '/api/karis/:kari', 'karis/show'],
     ['PATCH', '/api/karis/:kari', 'karis/show'],
