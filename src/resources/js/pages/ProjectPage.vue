@@ -78,8 +78,12 @@ const importError = ref('');
 let timer = null;
 // 結果を読むのに続けて失敗した回数（読めたら 0 に戻す）
 let failures = 0;
+// 見始めた回ごとの番号。やめる・見直すたびに 1 つ増やし、前の回の返事やタイマーは何もしない
+// （A → B → A と戻ったとき、前の回の返事が届いて見る処理が 2 重に走らないように＝PR #89 のレビュー）
+let round = 0;
 
 function stopTracking() {
+    round += 1;
     clearTimeout(timer);
     timer = null;
     trackingId.value = null;
@@ -89,20 +93,24 @@ function track(id) {
     stopTracking();
     failures = 0;
     trackingId.value = id;
-    timer = setTimeout(poll, IMPORT_POLL_MS);
+    const mine = round;
+    timer = setTimeout(() => poll(mine), IMPORT_POLL_MS);
 }
 
-async function poll() {
+async function poll(mine) {
+    if (mine !== round) {
+        return;
+    }
     const id = trackingId.value;
     try {
         const res = await api.get(`/api/imports/${id}`);
-        if (trackingId.value !== id) {
+        if (mine !== round) {
             return;
         }
         failures = 0;
         putImport(res.data);
         if (res.data.status === 'processing') {
-            timer = setTimeout(poll, IMPORT_POLL_MS);
+            timer = setTimeout(() => poll(mine), IMPORT_POLL_MS);
             return;
         }
         stopTracking();
@@ -111,13 +119,13 @@ async function poll() {
         // 仮置きの数・最後の取込みの日時が変わる
         reload();
     } catch (e) {
-        if (trackingId.value !== id) {
+        if (mine !== round) {
             return;
         }
         // 1 回の失敗ではやめない。2 秒ごとのまま見直し、その間は「取り込んでいます」を出したままにする
         failures += 1;
         if (failures < IMPORT_POLL_MAX_FAILURES) {
-            timer = setTimeout(poll, IMPORT_POLL_MS);
+            timer = setTimeout(() => poll(mine), IMPORT_POLL_MS);
             return;
         }
         stopTracking();
@@ -190,9 +198,19 @@ async function startImport() {
 
 // 409＝このプロジェクトの取込みがもう途中（ほかの人が押した、など）。
 // 履歴（5-6）を読み直すと、途中の取込みが先頭に来るので、その結果を見る（上の watch が見始める）（PR #71 のレビュー）
+// 文は、読み直した履歴が画面に入ったときだけ決める（PR #89 のレビュー）
 async function followRunningImport(projectId) {
     await reloadImports();
     if (!isShowing(projectId)) {
+        return;
+    }
+    if (importsError.value) {
+        // 読み直しに失敗した。画面に残っている前の履歴からは、終わったかどうかを決めない
+        importError.value = '今、このプロジェクトを取り込んでいる途中でした（ほかの人が押した、など）。履歴を読めなかったので、少し待ってから画面を読み直してください。';
+        return;
+    }
+    if (!importsData.value) {
+        // 読み直しの結果は、別のプロジェクトへ移って戻ったので捨てられた。戻った画面が履歴を読んだときに、途中の物を見る
         return;
     }
     importError.value = imports.value[0]?.status === 'processing'
