@@ -36,7 +36,7 @@ make setup
 ```
 
 `make setup` は次をまとめて行う（何度打ってもよい。`src/.env` と `APP_KEY` がもうあれば作り直さない。DB を空にしたあとや、PC を再起動してコンテナが止まったときも、これを打てばよい）：
-`cp src/.env.example src/.env` → `docker compose up -d --build --wait`（DB の準備ができるまで待つ） → `docker compose exec app composer install` → `docker compose exec app php artisan key:generate` → `docker compose exec app php artisan migrate`
+`cp src/.env.example src/.env` → `docker compose up -d --build --wait`（DB の準備ができるまで待つ） → `docker compose exec app composer install` → `docker compose exec app php artisan app:ensure-key`（`APP_KEY` が空のときだけ作る） → `docker compose exec app php artisan migrate`
 
 → http://localhost:8080 を開いて「Laravel + Vue が動いています。」が出れば OK。
 （Vue の変更は保存するとすぐ反映される。`node` コンテナが初回に `npm install` するので、最初は 1 分ほどかかる）
