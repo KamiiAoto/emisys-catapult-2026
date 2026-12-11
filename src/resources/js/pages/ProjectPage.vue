@@ -1,7 +1,7 @@
 <script setup>
 // プロジェクトの詳細（F2 #15・API 仕様 5-3〜5-7）。コードの取込みと、メンバーの追加をする画面。
-// - 取込み（5-5）は時間がかかるので、すぐに「取込み中」が返る。終わるまで 2 秒ごとに結果（5-7）を見る
-// - 開いたときに取込みの途中のものがあれば（ほかの人が押した、など）、それも終わるまで見る
+// - 取込み（5-5）は時間がかかるので、すぐに「取込み中」が返る。終わるまで 2 秒ごとに結果（5-7）を見る（3 回続けて読めなければ知らせる）
+// - 開いたときに取込みの途中のものがあれば（ほかの人が押した、など）、それも終わるまで見る。押して 409 が返ったときも、履歴を読み直して見る
 // - 結果は、取込みの履歴（5-6）の同じ行に入れ替えて出す。終わったら、プロジェクト（仮置きの数・最後の取込み）を読み直す
 // - 仮置きの一覧（F3）へは、上のボタンから移る
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
@@ -13,7 +13,8 @@ import BaseButton from '../components/ui/BaseButton.vue';
 import DataTable from '../components/ui/DataTable.vue';
 import StatusBadge from '../components/ui/StatusBadge.vue';
 import { useApiGet } from '../composables/useApiGet';
-import { IMPORT_POLL_MS, IMPORT_STALE_DAYS } from '../constants/import';
+import { isImportStarting, withImportStarting } from '../composables/useImportStarting';
+import { IMPORT_POLL_MAX_FAILURES, IMPORT_POLL_MS, IMPORT_STALE_DAYS } from '../constants/import';
 import { formatDateTime, isOlderThanDays } from '../utils/datetime';
 
 const route = useRoute();
@@ -43,7 +44,7 @@ const errorText = computed(() => {
 });
 
 // 取込みの履歴（5-6）。新しい順
-const { data: importsData, error: importsError } = useApiGet(() => `${projectPath.value}/imports`);
+const { data: importsData, error: importsError, reload: reloadImports } = useApiGet(() => `${projectPath.value}/imports`);
 const imports = computed(() => importsData.value?.data ?? []);
 const latestImport = computed(() => imports.value[0] ?? null);
 
@@ -75,6 +76,8 @@ function putImport(item) {
 const trackingId = ref(null);
 const importError = ref('');
 let timer = null;
+// 結果を読むのに続けて失敗した回数（読めたら 0 に戻す）
+let failures = 0;
 
 function stopTracking() {
     clearTimeout(timer);
@@ -84,6 +87,7 @@ function stopTracking() {
 
 function track(id) {
     stopTracking();
+    failures = 0;
     trackingId.value = id;
     timer = setTimeout(poll, IMPORT_POLL_MS);
 }
@@ -95,16 +99,25 @@ async function poll() {
         if (trackingId.value !== id) {
             return;
         }
+        failures = 0;
         putImport(res.data);
         if (res.data.status === 'processing') {
             timer = setTimeout(poll, IMPORT_POLL_MS);
             return;
         }
         stopTracking();
+        // 終わったので、「途中でした」の知らせ（409 のとき）は消す
+        importError.value = '';
         // 仮置きの数・最後の取込みの日時が変わる
         reload();
     } catch (e) {
         if (trackingId.value !== id) {
+            return;
+        }
+        // 1 回の失敗ではやめない。2 秒ごとのまま見直し、その間は「取り込んでいます」を出したままにする
+        failures += 1;
+        if (failures < IMPORT_POLL_MAX_FAILURES) {
+            timer = setTimeout(poll, IMPORT_POLL_MS);
             return;
         }
         stopTracking();
@@ -123,7 +136,8 @@ watch(importsData, (value) => {
 // 取り込む（5-5）
 const repoUrl = ref('');
 const urlError = ref('');
-const starting = ref(false);
+// 「取り込む」を押して、返事を待っている間（印は画面の外に、プロジェクトごとに持つ＝useImportStarting）
+const starting = computed(() => !!project.value && isImportStarting(project.value.id));
 
 // 別のプロジェクトを開いたら、入力欄をそのプロジェクトの URL に戻す
 watch(() => project.value?.id, () => {
@@ -131,10 +145,8 @@ watch(() => project.value?.id, () => {
     urlError.value = '';
     importError.value = '';
 }, { immediate: true });
-watch(() => route.params.project, () => {
-    stopTracking();
-    starting.value = false;
-});
+// 別のプロジェクトへ移ったら、前のプロジェクトの取込みを見るのはやめる（戻ったら、履歴を読んだときに途中の物をまた見る）
+watch(() => route.params.project, stopTracking);
 onBeforeUnmount(stopTracking);
 
 const urlChanged = computed(() => !!project.value && repoUrl.value.trim() !== project.value.repository_url);
@@ -150,33 +162,42 @@ async function startImport() {
     // URL を変えたときだけ送る（送ると、プロジェクトの URL もその値に変わる＝5-5）
     const body = urlChanged.value ? { repository_url: url } : {};
     const projectId = project.value.id;
-    starting.value = true;
-    try {
-        const res = await api.post(`/api/projects/${projectId}/imports`, body);
-        if (!isShowing(projectId)) {
-            return;
+    await withImportStarting(projectId, async () => {
+        try {
+            const res = await api.post(`/api/projects/${projectId}/imports`, body);
+            if (!isShowing(projectId)) {
+                return;
+            }
+            putImport(res.data);
+            track(res.data.id);
+            if (body.repository_url) {
+                reload();
+            }
+        } catch (e) {
+            if (!isShowing(projectId)) {
+                return;
+            }
+            if (e.status === 422) {
+                urlError.value = e.body?.errors?.repository_url?.[0] ?? e.message;
+            } else if (e.status === 409) {
+                await followRunningImport(projectId);
+            } else {
+                importError.value = `取り込めませんでした：${e.message}`;
+            }
         }
-        putImport(res.data);
-        track(res.data.id);
-        if (body.repository_url) {
-            reload();
-        }
-    } catch (e) {
-        if (!isShowing(projectId)) {
-            return;
-        }
-        if (e.status === 422) {
-            urlError.value = e.body?.errors?.repository_url?.[0] ?? e.message;
-        } else if (e.status === 409) {
-            importError.value = '今、このプロジェクトを取り込んでいる途中です。終わってから、もう一度押してください。';
-        } else {
-            importError.value = `取り込めませんでした：${e.message}`;
-        }
-    } finally {
-        if (isShowing(projectId)) {
-            starting.value = false;
-        }
+    });
+}
+
+// 409＝このプロジェクトの取込みがもう途中（ほかの人が押した、など）。
+// 履歴（5-6）を読み直すと、途中の取込みが先頭に来るので、その結果を見る（上の watch が見始める）（PR #71 のレビュー）
+async function followRunningImport(projectId) {
+    await reloadImports();
+    if (!isShowing(projectId)) {
+        return;
     }
+    importError.value = imports.value[0]?.status === 'processing'
+        ? '今、このプロジェクトを取り込んでいる途中でした（ほかの人が押した、など）。その取込みが終わるまで、結果を確かめます。'
+        : '今、このプロジェクトを取り込んでいる途中です。終わってから、もう一度押してください。';
 }
 
 // メンバーを足したら、一覧に入れる（もういる人は足さない）。足したプロジェクトを今も出しているときだけ
@@ -355,6 +376,13 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                             kind="import"
                             :value="value"
                         />
+                    </template>
+                    <!-- 途中・失敗の回は API が 0 を返す（5-7）。「0」だと「目印が無かった」と読めるので「—」にする（PR #71 のレビュー） -->
+                    <template #cell-marker_count="{ row, value }">
+                        {{ row.status === 'succeeded' ? value : '—' }}
+                    </template>
+                    <template #cell-new_kari_count="{ row, value }">
+                        {{ row.status === 'succeeded' ? value : '—' }}
                     </template>
                     <template #cell-warnings="{ value }">
                         {{ value.length ? `⚠ ${value.length} 件` : 'なし' }}
