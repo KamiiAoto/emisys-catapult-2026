@@ -270,13 +270,13 @@ stateDiagram-v2
 - 取込みは、取り込む人（`imports.imported_by`）のトークンで読む。その人がリポジトリを読めなければ失敗し、`error_message` に理由が入る。
 - 公開リポジトリなら、トークンがなくても読める（デモで、このリポジトリ自身を取り込むとき）。
 - 取り込むブランチは、MVP ではリポジトリの既定のブランチにする（`projects` に列を足さない）。
+- OAuth の権限（scope）は `repo` と `user:email`（2026-12-09 の決定。`docs/api.md` 4 章）。`repo` は非公開のリポジトリを読むためで、書き込みもできる権限だが、このトークンで GitHub に書き込む処理は作らない。
 - OAuth には Laravel Socialite を使う想定。ライブラリを足すので、B1 の PR で理由を書く（AGENTS.md）。
 - GitHub の OAuth App は、戻り先（callback）の URL を 1 つしか持てない。**手元用（`http://localhost:8080/auth/github/callback`）と公開用（`https://….laravel.cloud/auth/github/callback`）の 2 つを作る**（`docs/deploy.md`）。手元用は各自が自分の GitHub で作ってよい。
 
 ## 8. まだ決まっていないこと
 | 決まっていないこと | 影響する所 | どこで決まる |
 |---|---|---|
-| 非公開のリポジトリを読むための権限（OAuth の scope）。`repo` は書き込みまで含む広い権限。公開リポジトリだけなら `read:user user:email` で足りる | §7 | B1 #20 |
 | zip を予備に残すか | `imports.source_type` | Q1 |
 | push での自動取込みを足すとき、`imports` に「きっかけ（手動／push）」の列を足す | `imports` | M3 以降。足すときにマイグレーションを 1 本 |
 | Q5（使う AI・費用の負担・上限・キーの管理者） | `ai_requests` で数えられる形にしてある | C5 #9（PR #56） |
