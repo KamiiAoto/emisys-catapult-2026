@@ -64,14 +64,49 @@ const routes = [
         remember(url.replace(/\/close$/, ''), json);
     }],
     // お客様の回答フォーム（8章）。ログインしない
-    ['GET', '/api/answer/:token', 'answer/show'],
-    ['POST', '/api/answer/:token', 'answer/store'],
+    // リンクの文字で、使えないリンクを出し分ける（下の answerExample）
+    ['GET', '/api/answer/:token', (url) => answerExample(url, 'answer/show')],
+    // 回答の後は、送った中身を返す。そのリンクは、次から回答済み（410）になる（下の storeAnswer）
+    ['POST', '/api/answer/:token', (url) => answerExample(url, 'answer/store'), (json, url, tools) => storeAnswer(json, url, tools)],
 ].map(([method, pattern, example, edit]) => ({
     method,
     regexp: new RegExp(`^${pattern.replace(/:[a-z]+/g, '[^/]+')}$`),
     example,
     edit,
 }));
+
+// 回答フォームのリンクの文字が expired・answered・closed なら使えないリンク（410）、not-found なら無いリンク（404）にする（8-1）
+const GONE_ANSWERS = {
+    expired: '回答の期限が切れています。',
+    answered: 'この質問には、すでに回答をいただいています。',
+    closed: 'この質問は取り下げられました。',
+};
+
+// 回答できたリンクの文字。リンクは 1 回だけ使える（8-2）ので、次からは回答済み（410）にする。ページを読み直すと忘れる
+const answeredTokens = new Set();
+
+function answerExample(url, name) {
+    const token = url.split('/').pop();
+    if (token === 'not-found') {
+        throw new ApiError(404, { message: 'Not Found' });
+    }
+    const reason = answeredTokens.has(token) ? 'answered' : token;
+    if (GONE_ANSWERS[reason]) {
+        throw new ApiError(410, { message: GONE_ANSWERS[reason], reason });
+    }
+    return name;
+}
+
+// 回答の後に返す中身（8-2）を、送った中身にする（例の answer/store は「B を選んだ」で決まっているので）
+async function storeAnswer(json, url, { body, example }) {
+    const show = await example('answer/show');
+    const option = show.data.question.options.find((o) => o.id === body.question_option_id);
+    json.data.option_label = option?.label ?? '';
+    json.data.option_body = option?.body ?? '';
+    json.data.body = body.body ?? '';
+    json.data.respondent_name = body.respondent_name ?? '';
+    answeredTokens.add(url.split('/').pop());
+}
 
 // 読み込み中の表示を確かめられるように、少し待ってから返す
 const DELAY_MS = 300;
