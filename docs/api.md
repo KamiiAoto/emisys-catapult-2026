@@ -204,7 +204,7 @@
 - サーバ側で要る設定（B1）：`bootstrap/app.php` の `$middleware->statefulApi()`、`.env` の `SANCTUM_STATEFUL_DOMAINS=localhost:8080`、GitHub の OAuth App の ID と秘密の値（Laravel Socialite を使う想定。DB 設計 §7）。
 - 公開先（Laravel Cloud）では、`SANCTUM_STATEFUL_DOMAINS` を公開先のアドレスにする。
 - GitHub の OAuth App は戻り先（callback）の URL を 1 つしか持てないので、手元用と公開用の 2 つを作る（作り方と値を入れる所は `docs/deploy.md`）。
-- OAuth の権限（scope）は B1 #20 で決める **（未決）**。
+- OAuth の権限（scope）は `repo` と `user:email`（2026-12-09 の決定。B1 #20）。`repo` は非公開のリポジトリを読むため（5-5）、`user:email` は確かめ済みのメールを読むため。`repo` は書き込みもできる権限だが、このトークンで GitHub に書き込む処理は作らない。
 
 ### 4-1. GitHub でログインする（入口）　`GET /auth/github`
 
@@ -534,7 +534,6 @@ AI を使わずに下書きを作る。
 | 決まっていないこと | 影響する所 | どこで決まる |
 |---|---|---|
 | zip を予備に残すか（GitHub の URL から GitHub API で読むことは決まった） | 5-5 の zip・5-7 の `source_type` | Q1 |
-| GitHub の OAuth の権限（scope）。非公開のリポジトリも読むなら `repo`（書き込みまで含む広い権限）、公開だけなら `read:user user:email` | 4章・5-5 | B1 #20 |
 | 仮置きの警告の値の一覧と、判定のしかた（`removal_unclear` の値の名前も） | 2章の警告・6-1 | K3 #31 |
 | AI の呼び出しを、画面が待つ形にするか（待つ時間の上限）。失敗の理由の値 | 7-1 | C5 #9（PR #56）・A1 #28 |
 | AI で作っている間に、ほかの人が下書きを直した・送ったとき、後から返った AI の案で上書きしない条件。同じ仮置きで作る頼みが重なったとき、古い頼みの結果で新しい案を上書きしない条件。DB は `questions.ai_request_id` と下書きの更新日時で確かめられる形にしてある（PR #66 §6） | 7-1 | A1 #28・A2 #32 |
@@ -557,4 +556,5 @@ AI を使わずに下書きを作る。
 | 2026-12-08 | PR #62 の担当D（ryo-tanaka-phys）のレビューを受けて直した。2章の警告に、PR #54（6d019f3）の「要確認（書式が違う）」`invalid_format` と「要確認（読み取り不能）」`unreadable_file` を足し、要確認を正常な突き合わせより先にする順と、`marker_removed` の条件（記録が無いだけでは消えたにしない）を合わせた。7-1 で AI が失敗したとき、下書きが無ければ 7-2・あれば 7-3 で保存すると書いた。9章に、AI で作っている間の上書きの条件と、送るときに案の古さを確かめ直すかを足した |
 | 2026-12-09 | DB 設計（PR #66 `docs/db.md`）と 12/08 の決定にそろえた。ログインは GitHub だけ（4-1・4-2 を `GET /auth/github`・`GET /auth/github/callback` に。登録とパスワードを外した。`auth/me.json` に `github_login`）。取込みはログインした人のトークンで読む（画面でトークンを入れない）。5-7 の `failure_reason` を `error_message` に。プロジェクトに `description` を戻した。メンバーはメンバーなら誰でも足せる・GitHub のユーザー名でも探せる（5-4）。「修正済み」を取り消せる（6-4 で `answered` も送れる）。取り下げの `cause` を `question_withdrawn` に。`removal_unclear` は K2 が `imports.warnings` に足した物から出す。`ai_stale` は `questions.ai_request_id` がさす案と比べる。回答フォームには仮置きの理由・ほかの候補を出さない（Issue #19）。9章から決まった物を外し、OAuth の権限を足した |
 | 2026-12-09 | PR #62 の担当A（KamiiAoto）の Approve に書かれた DB 設計 §7 の直しと、PR #68 のレビューに合わせた。GitHub の名前が空なら `name` に `github_login` を入れる（4-2）。確かめ済みのメールが無い人は `email` が `""`（4-2・5-3）で、5-4 ではメールで探せない。OAuth App は手元用と公開用の 2 つを作る（4章・`docs/deploy.md`）。画面を返すルートを F0 の `Route::fallback` に合わせた（8章） |
+| 2026-12-10 | OAuth の権限（scope）を `repo`・`user:email` に決めた（4章。B1 #20）。9章から外した |
 | 2026-12-11 | PR #78 の担当A（KamiiAoto）の指摘に合わせて、5-4 に「`github_login` で 2 人以上見つかったら、足さずに 422」を足した |

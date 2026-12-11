@@ -263,19 +263,21 @@ stateDiagram-v2
 - `users.name`・`email`・`github_login` は、ログインのたびに GitHub の値で上書きする。
   - `name`：GitHub の名前（表示名）は空のことがある（設定していない人がいる）。空なら `github_login` を入れる（`name` は空にできない列なので、入れないとログインで失敗する）。
   - `email`：GitHub の主なメアドで、確かめ済みのもの（OAuth の scope に `user:email` が要る）。確かめ済みのメールが 1 つもない人は空（NULL）になる。API では `""` で返す。
+    - 2 回目からのログインで GitHub からメールが来なかったときは、前に保存したメールを残す（GitHub の `/user/emails` が一時的に失敗しても、Socialite はメールを空にして返すので、「メールが無い人」と見分けられないため）。
+    - ほかの人の行に同じメールが残っていたら、その行のメールを空にしてから保存する（GitHub の確かめ済みのメールは 1 つのアカウントにしか付かないので、残っている方はその人が手放した古いメール。`unique(email)` のまま、メールで探す API 5-4 も 1 人に決まる。2026-12-10、B1 #20）。
 - パスワードは持たない。パスワードのログイン・新規登録・パスワード再設定の画面と API は作らない。Laravel の初めのマイグレーションにある `users.password`・`email_verified_at` と `password_reset_tokens` 表は、D1 で外す（`sessions` 表は使うので残す）。
 - 開発者は `users.github_id`・`github_login`・`github_token` に保存される。
 - `github_token` は Laravel の `encrypted` キャストで暗号化して保存し、API では絶対に返さない（モデルの `$hidden` に入れる）。
 - 取込みは、取り込む人（`imports.imported_by`）のトークンで読む。その人がリポジトリを読めなければ失敗し、`error_message` に理由が入る。
 - 公開リポジトリなら、トークンがなくても読める（デモで、このリポジトリ自身を取り込むとき）。
 - 取り込むブランチは、MVP ではリポジトリの既定のブランチにする（`projects` に列を足さない）。
+- OAuth の権限（scope）は `repo` と `user:email`（2026-12-09 の決定。`docs/api.md` 4 章）。`repo` は非公開のリポジトリを読むためで、書き込みもできる権限だが、このトークンで GitHub に書き込む処理は作らない。
 - OAuth には Laravel Socialite を使う想定。ライブラリを足すので、B1 の PR で理由を書く（AGENTS.md）。
 - GitHub の OAuth App は、戻り先（callback）の URL を 1 つしか持てない。**手元用（`http://localhost:8080/auth/github/callback`）と公開用（`https://….laravel.cloud/auth/github/callback`）の 2 つを作る**（`docs/deploy.md`）。手元用は各自が自分の GitHub で作ってよい。
 
 ## 8. まだ決まっていないこと
 | 決まっていないこと | 影響する所 | どこで決まる |
 |---|---|---|
-| 非公開のリポジトリを読むための権限（OAuth の scope）。`repo` は書き込みまで含む広い権限。公開リポジトリだけなら `read:user user:email` で足りる | §7 | B1 #20 |
 | zip を予備に残すか | `imports.source_type` | Q1 |
 | push での自動取込みを足すとき、`imports` に「きっかけ（手動／push）」の列を足す | `imports` | M3 以降。足すときにマイグレーションを 1 本 |
 | Q5（使う AI・費用の負担・上限・キーの管理者） | `ai_requests` で数えられる形にしてある | C5 #9（PR #56） |

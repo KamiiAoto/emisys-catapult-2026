@@ -12,17 +12,13 @@ class StoreProjectMemberRequest extends FormRequest
 {
     /**
      * そのプロジェクトのメンバーなら誰でも足せる（2026-12-08 の決定）。メンバーでなければ 403。
-     * 中身を確かめる前に見るので、メンバーでない人には 422 でなく 403 が返る。
-     * B1（#20）でメンバーか確かめる Policy ができたら、それを使う形に替える。
+     * 中身を確かめる前に見るので、メンバーでない人には 422 でなく 403 が返る（ProjectPolicy::update）。
      */
     public function authorize(): bool
     {
         $project = $this->route('project');
-        $user = $this->user();
 
-        return $project instanceof Project
-            && $user !== null
-            && $project->members()->whereKey($user->getKey())->exists();
+        return $project instanceof Project && $this->user()?->can('update', $project) === true;
     }
 
     /**
