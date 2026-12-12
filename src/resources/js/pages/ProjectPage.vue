@@ -157,6 +157,13 @@ watch(() => project.value?.id, () => {
     urlError.value = '';
     importError.value = '';
 }, { immediate: true });
+// 同じプロジェクトの URL が変わったら（ほかの人が URL を変えて取り込み、読み直した、など）、入力欄に触っていないときだけ新しい URL に合わせる。
+// 合わせないと、触っていない欄が古い URL のまま「変えた」と見なされ、次に押したときに古い URL を送ってしまう（PR #89 のレビュー）
+watch(() => project.value?.repository_url, (now, before) => {
+    if (project.value && repoUrl.value.trim() === (before ?? '')) {
+        repoUrl.value = now ?? '';
+    }
+});
 // 別のプロジェクトへ移った回数。A → B → A と戻っても増えたままなので、押した後に移ったかが分かる（PR #89 のレビュー）
 let visits = 0;
 // 別のプロジェクトへ移ったら、前のプロジェクトの取込みを見るのはやめる（戻ったら、履歴を読んだときに途中の物をまた見る）
