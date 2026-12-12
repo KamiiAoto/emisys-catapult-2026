@@ -25,9 +25,13 @@ const projectPath = computed(() => `/api/projects/${route.params.project}`);
 const { data, error, loading, reload } = useApiGet(projectPath);
 const project = computed(() => data.value?.data ?? null);
 
-// 送った後に返事を受けたとき、まだ同じプロジェクトを出しているか（別のプロジェクトへ移っていたら、返事を画面に入れない）
+// この画面を離れたか（一覧など、別の画面へ移った）。離れた後も data は前のプロジェクトのまま残るので、
+// これを見ないと、離れた後に届いた返事から結果を見る処理を始めてしまう（PR #89 のレビュー）
+let unmounted = false;
+
+// 送った後に返事を受けたとき、まだ同じプロジェクトを出しているか（別のプロジェクトへ移っていたり、この画面を離れていたりしたら、返事を画面に入れない）
 function isShowing(projectId) {
-    return project.value?.id === projectId;
+    return !unmounted && project.value?.id === projectId;
 }
 
 const errorText = computed(() => {
@@ -153,9 +157,17 @@ watch(() => project.value?.id, () => {
     urlError.value = '';
     importError.value = '';
 }, { immediate: true });
+// 別のプロジェクトへ移った回数。A → B → A と戻っても増えたままなので、押した後に移ったかが分かる（PR #89 のレビュー）
+let visits = 0;
 // 別のプロジェクトへ移ったら、前のプロジェクトの取込みを見るのはやめる（戻ったら、履歴を読んだときに途中の物をまた見る）
-watch(() => route.params.project, stopTracking);
-onBeforeUnmount(stopTracking);
+watch(() => route.params.project, () => {
+    visits += 1;
+    stopTracking();
+});
+onBeforeUnmount(() => {
+    unmounted = true;
+    stopTracking();
+});
 
 const urlChanged = computed(() => !!project.value && repoUrl.value.trim() !== project.value.repository_url);
 
@@ -170,6 +182,7 @@ async function startImport() {
     // URL を変えたときだけ送る（送ると、プロジェクトの URL もその値に変わる＝5-5）
     const body = urlChanged.value ? { repository_url: url } : {};
     const projectId = project.value.id;
+    const visit = visits;
     await withImportStarting(projectId, async () => {
         try {
             const res = await api.post(`/api/projects/${projectId}/imports`, body);
@@ -188,7 +201,7 @@ async function startImport() {
             if (e.status === 422) {
                 urlError.value = e.body?.errors?.repository_url?.[0] ?? e.message;
             } else if (e.status === 409) {
-                await followRunningImport(projectId);
+                await followRunningImport(projectId, visit);
             } else {
                 importError.value = `取り込めませんでした：${e.message}`;
             }
@@ -199,9 +212,18 @@ async function startImport() {
 // 409＝このプロジェクトの取込みがもう途中（ほかの人が押した、など）。
 // 履歴（5-6）を読み直すと、途中の取込みが先頭に来るので、その結果を見る（上の watch が見始める）（PR #71 のレビュー）
 // 文は、読み直した履歴が画面に入ったときだけ決める（PR #89 のレビュー）
-async function followRunningImport(projectId) {
-    await reloadImports();
+// 押した後に別のプロジェクトへ移って戻っていたら、履歴によらない文だけを出す。戻った画面は自分で履歴を読み、
+// 途中の物があれば「取り込んでいます」を出すので、読み直さない。読み直しの途中で移ったときも、その結果は捨てられているので使わない
+// （「もう終わっていました」と「取り込んでいます」が並ぶ・捨てられた読み直しの後に文が出る、を防ぐ＝PR #89 のレビュー）
+async function followRunningImport(projectId, visit) {
+    if (visit === visits) {
+        await reloadImports();
+    }
     if (!isShowing(projectId)) {
+        return;
+    }
+    if (visit !== visits) {
+        importError.value = 'ほかの取込みが途中だったので、押した取込みは始まりませんでした（ほかの人が押した、など）。履歴で今の状態を確かめてから、取り込むときはもう一度押してください。';
         return;
     }
     if (importsError.value) {
@@ -402,8 +424,14 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                     <template #cell-new_kari_count="{ row, value }">
                         {{ row.status === 'succeeded' ? value : '—' }}
                     </template>
-                    <template #cell-warnings="{ value }">
-                        {{ value.length ? `⚠ ${value.length} 件` : 'なし' }}
+                    <!-- 警告も、途中・失敗の回は [] が返る（5-7）。「なし」だと「警告が無かった」と読めるので「—」にする（PR #89 のレビュー） -->
+                    <template #cell-warnings="{ row, value }">
+                        <template v-if="row.status !== 'succeeded'">
+                            —
+                        </template>
+                        <template v-else>
+                            {{ value.length ? `⚠ ${value.length} 件` : 'なし' }}
+                        </template>
                     </template>
                     <template #cell-imported_by="{ value }">
                         {{ value?.name }}
