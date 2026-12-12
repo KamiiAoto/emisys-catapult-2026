@@ -70,9 +70,9 @@ feature/…  ○───○   ○───○   ○───○                
    git switch develop && git pull
    git switch -c feature/F1-login
    ```
-3. 小さめにコミットして push し、**`develop` 宛て**に PR を出す（既定のブランチが `develop` なので、そのまま作れば宛先は `develop`）。PR テンプレートの **「確かめ方」** を必ず書き、説明には、Issue を終わらせる PR なら `Closes #番号`、途中の PR なら `関連 #番号` を書く（`Closes` はマージした瞬間に Issue を閉じるため）。
+3. 小さめにコミットして push し、**`develop` 宛て**に PR を出す（既定のブランチが `develop` なので、そのまま作れば宛先は `develop`）。PR テンプレートの **「確かめ方」** を必ず書き、説明には、必ず 1 つの Issue を `Closes #番号` で書く（Issue が無ければ先に作る）。1 つの PR で終わらない大きな Issue は、先にサブ Issue に分けて、PR はサブ Issue を `Closes` する（`Closes` はマージした瞬間に Issue を閉じるため。途中の PR もボードのカードに出るように）。
 4. CI が緑 ＋ 1 人以上の承認で `develop` にマージ。
-5. マイルストーンの節目（メンターミーティングの前など）に、`develop` → `main` の PR を出して取り込む。`main` は「いつでもデモできる版」。
+5. マイルストーンの節目（メンターミーティングの前など）に、`develop` → `main` の PR を出して取り込む。`main` は「いつでもデモできる版」。この PR だけは Issue を `Closes` しない（関係する Issue は「なし（develop → main の取り込み）」）。
    - この PR は **「Create a merge commit」でマージする**（Squash・Rebase にしない）。Squash・Rebase だと、GitHub が develop と main を別の履歴と見なし、次の取り込みで同じ変更が差分に出たり、不要なコンフリクトが起きたりする。
 6. `main` と `develop` には直接 push しない（どちらも保護している）。
 
