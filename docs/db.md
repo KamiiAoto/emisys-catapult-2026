@@ -129,7 +129,7 @@ erDiagram
     ai_requests {
         bigint id PK
         bigint kari_id FK
-        bigint question_id FK "作った質問（失敗なら空）"
+        bigint question_id FK "どの質問のために呼んだか（下書きが無いときに失敗したら空）"
         bigint requested_by FK "users"
         string status "candidate／not_configured／invalid_input／invalid_output／timeout／provider_error／budget_exceeded"
         string provider "使ったサービス（AI に送らなかったときは空）"
@@ -314,3 +314,4 @@ stateDiagram-v2
 | 2026-12-09 | D1（#12）のマイグレーションと照らし合わせて、ER 図の説明に「空でもよい」とその理由を足した（23 列）。`answer_token_hash` の型を `char`（SHA-256）にした。`/schema-check` の照合で見つかったもの |
 | 2026-12-09 | §4 の 3 に、警告にしか出てこない新しい番号も仮置きを作る（場所の行はない）と書いた。PR #62 の担当B のレビューを受けて（`docs/marker.md` 6 章と同じ） |
 | 2026-12-09 | `graph_kari_links.status` から `stale` を外した。`stale` は G2 が返すだけで、G6 は保存を断る（PR #55 a6f7a44 で担当D が決めた）。列は文字列なのでマイグレーションは変えない |
+| 2026-12-13 | `ai_requests.question_id` の説明を直した。下書きがあるときに AI が失敗しても、その下書きの ID を入れる（どの質問のために呼んだかを残す）。PR #93 のレビューで、実装と「失敗なら空」が食い違っていたため。列は空を許したままなのでマイグレーションは変えない |
