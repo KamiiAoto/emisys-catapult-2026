@@ -62,8 +62,7 @@ class KariController extends Controller
      */
     public function show(Request $request, Kari $kari): KariDetailResource
     {
-        // B1（#20）でメンバーか確かめる Policy ができたら、Gate::authorize('view', $kari->project) に替える
-        Gate::allowIf(fn (User $user) => $kari->project->hasMember($user));
+        Gate::authorize('view', $kari->project);
 
         return new KariDetailResource(KariDetails::loadInto($kari));
     }

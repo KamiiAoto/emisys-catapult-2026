@@ -10,13 +10,13 @@ use App\Models\Question;
 class UpdateQuestionRequest extends StoreQuestionRequest
 {
     /**
-     * 質問のプロジェクトのメンバーでなければ 403（中身を確かめる前に見る）
+     * 質問のプロジェクトのメンバーでなければ 403（中身を確かめる前に見る。ProjectPolicy の update）
      */
     public function authorize(): bool
     {
         $question = $this->route('question');
 
-        return $question instanceof Question && $question->kari->project->hasMember($this->user());
+        return $question instanceof Question && $this->user()?->can('update', $question->kari->project) === true;
     }
 
     /**
