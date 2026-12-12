@@ -39,7 +39,7 @@ class QuestionController extends Controller
      */
     public function generate(Request $request, Kari $kari, QuestionGenerator $generator): JsonResponse
     {
-        $this->authorizeMember($kari);
+        $this->authorizeMember($kari, 'update');
         /** @var User $user */
         $user = $request->user();
 
@@ -142,7 +142,7 @@ class QuestionController extends Controller
      */
     public function send(Request $request, Question $question): JsonResponse
     {
-        $this->authorizeMember($question->kari);
+        $this->authorizeMember($question->kari, 'update');
         /** @var User $user */
         $user = $request->user();
 
@@ -184,7 +184,7 @@ class QuestionController extends Controller
      */
     public function show(Question $question): JsonResponse
     {
-        $this->authorizeMember($question->kari);
+        $this->authorizeMember($question->kari, 'view');
 
         return $this->respond($question, 200);
     }
@@ -195,7 +195,7 @@ class QuestionController extends Controller
      */
     public function close(Request $request, Question $question): JsonResponse
     {
-        $this->authorizeMember($question->kari);
+        $this->authorizeMember($question->kari, 'update');
         /** @var User $user */
         $user = $request->user();
 
@@ -216,11 +216,11 @@ class QuestionController extends Controller
     }
 
     /**
-     * B1（#20）でメンバーか確かめる Policy ができたら、Gate::authorize('view', $kari->project) に替える
+     * メンバーでなければ 403（ProjectPolicy。見るのは view、作る・直す・送る・取り下げるのは update）
      */
-    private function authorizeMember(Kari $kari): void
+    private function authorizeMember(Kari $kari, string $ability): void
     {
-        Gate::allowIf(fn (User $user) => $kari->project->hasMember($user));
+        Gate::authorize($ability, $kari->project);
     }
 
     /**
