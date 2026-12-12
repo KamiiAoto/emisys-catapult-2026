@@ -215,7 +215,8 @@ class MarkerScanner
     private function scanFile(string $path, string $content, array $styles, array &$markers, array &$warnings, array &$seenCodes): void
     {
         $lines = explode("\n", $content);
-        $count = count($lines);
+        // 各行から見た「次のコード行」。目印のあるファイルでだけ、最初の目印のときに 1 回求める
+        $nextCode = null;
 
         foreach ($lines as $i => $line) {
             if (! str_contains($line, self::MARKER_TRIGGER)) {
@@ -236,11 +237,9 @@ class MarkerScanner
             }
 
             // 目印の次の、最初のコード行が仮置きの場所（空行と 1 行コメントは飛ばす。別の目印も 1 行コメント）
-            $j = $i + 1;
-            while ($j < $count && (trim($lines[$j]) === '' || $this->isCommentLine($lines[$j], $styles))) {
-                $j++;
-            }
-            if ($j >= $count) {
+            $nextCode ??= $this->nextCodeLines($lines, $styles);
+            $j = $nextCode[$i + 1];
+            if ($j === null) {
                 $warnings[] = ['type' => 'no_snippet', 'code' => $marker['code'], 'file' => $path, 'line' => $i + 1];
 
                 continue;
@@ -261,6 +260,30 @@ class MarkerScanner
             }
             $seenCodes[$marker['code']] = true;
         }
+    }
+
+    /**
+     * 各行について、その行から先で最初のコード行（空行でも 1 行コメントでもない行）の番号を求める。無ければ null。
+     * 後ろから 1 回だけ見るので、目印が何行続いても、どの行も 1 回しか調べない（#77 のレビュー：目印ごとに
+     * 前から探し直すと、目印が n 行続いたとき O(n²) になる）
+     *
+     * @param  list<string>  $lines
+     * @param  list<string>  $styles
+     * @return array<int, int|null> 0〜count($lines)。count($lines) は「最後の行の次」で、いつも null
+     */
+    private function nextCodeLines(array $lines, array $styles): array
+    {
+        $count = count($lines);
+        $next = [$count => null];
+        $following = null;
+        for ($k = $count - 1; $k >= 0; $k--) {
+            if (trim($lines[$k]) !== '' && ! $this->isCommentLine($lines[$k], $styles)) {
+                $following = $k;
+            }
+            $next[$k] = $following;
+        }
+
+        return $next;
     }
 
     /**

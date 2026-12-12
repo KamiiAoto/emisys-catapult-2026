@@ -187,6 +187,39 @@ class MarkerScannerTest extends TestCase
     }
 
     #[Test]
+    public function 目印がたくさん続いても_すぐに読め_どれも同じコード行を指す(): void
+    {
+        // #77 のレビュー：前は目印ごとに次のコード行を探し直したので、8000 行で約 4 秒かかった
+        $count = 8000;
+        $lines = ['<?php'];
+        for ($n = 0; $n < $count; $n++) {
+            $lines[] = sprintf('// KARI(Q-%03d): 説明 %d', $n % 999 + 1, $n);
+            if ($n % 100 === 0) {
+                $lines[] = '';
+                $lines[] = '// 補足のコメント';
+            }
+        }
+        $lines[] = 'public const X = 10;';
+        $lines[] = '// KARI(Q-001): 最後はコードが無い';
+
+        $started = microtime(true);
+        $result = $this->scanFiles(['a.php' => implode("\n", $lines)."\n"]);
+        $elapsed = microtime(true) - $started;
+
+        $this->assertLessThan(2.0, $elapsed, "8000 個の目印に {$elapsed} 秒かかった");
+        $this->assertCount($count, $result['markers']);
+        $codeLine = count($lines) - 1;
+        $this->assertSame([$codeLine], array_values(array_unique(array_column($result['markers'], 'line'))));
+        // 並びは目印の順のまま
+        $this->assertSame(['説明 0', '説明 1', '説明 7999'], [
+            $result['markers'][0]['description'], $result['markers'][1]['description'], $result['markers'][$count - 1]['description'],
+        ]);
+        // 同じ番号の 2 つ目以降は duplicate_code、最後の目印は no_snippet（行の順）
+        $this->assertSame($count - 999, count(array_filter($result['warnings'], fn (array $w) => $w['type'] === 'duplicate_code')));
+        $this->assertSame(['type' => 'no_snippet', 'code' => 'Q-001', 'file' => 'a.php', 'line' => count($lines)], end($result['warnings']));
+    }
+
+    #[Test]
     public function 間に説明のコメントがあれば_飛ばしてコード行を指す(): void
     {
         $result = $this->scanFiles([
