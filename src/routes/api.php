@@ -2,11 +2,16 @@
 
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectMemberController;
+use App\Http\Controllers\Auth\SessionController;
 use Illuminate\Support\Facades\Route;
 
-// docs/api.md 5 章（B2 #21）。URL の頭の /api は bootstrap/app.php で付く。
-// ログインの確かめ方は、B1（#20）で Sanctum が入ったら auth:sanctum に替える。
-Route::middleware('auth')->group(function () {
+// URL の頭に /api が付く（bootstrap/app.php）。API の約束は docs/api.md。
+// ログインした後は Sanctum の SPA 認証（セッションのクッキー）。ログインしていなければ 401。
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/me', [SessionController::class, 'me']);
+    Route::post('/logout', [SessionController::class, 'logout']);
+
+    // docs/api.md 5 章（B2 #21）
     Route::get('/projects', [ProjectController::class, 'index']);
     Route::post('/projects', [ProjectController::class, 'store']);
     Route::get('/projects/{project}', [ProjectController::class, 'show']);
