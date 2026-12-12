@@ -39,12 +39,9 @@ class Project extends Model
         return $this->belongsToMany(User::class)->withTimestamps();
     }
 
-    /**
-     * この人がメンバーか（docs/api.md 1 章「権限」）。B1（#20）で ProjectPolicy ができたら、そちらに寄せる
-     */
-    public function hasMember(?User $user): bool
+    public function hasMember(User $user): bool
     {
-        return $user !== null && $this->members()->whereKey($user->getKey())->exists();
+        return $this->members()->whereKey($user->getKey())->exists();
     }
 
     /**
