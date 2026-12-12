@@ -37,3 +37,4 @@ Route::middleware('auth:sanctum')->group(function () {
 
 // docs/api.md 8 章（B6 #25・B5 #24）。お客様はログインしないので、auth の外に置く
 Route::get('/answer/{token}', [AnswerController::class, 'show']);
+Route::post('/answer/{token}', [AnswerController::class, 'store']);
