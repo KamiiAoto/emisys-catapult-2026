@@ -1,13 +1,16 @@
 // 仮置きの警告を、状態と組み合わせて「何をすればよいか」の一言にする（API 仕様 2章の終わり「画面は、状態と組み合わせて出し分ける」）。
 // 仮置き一覧（F3）と仮置き詳細（F4）で使う。
-// 返す値：{ tone, text }（tone は StatusBadge と同じ色の名前）。当たるものが無ければ null。
+// 返す値：{ tone, text }（tone は StatusBadge と同じ色の名前）。当たるものが無いとき・仮置きがまだ無い（null）ときは null。
 // 例：kariAdvice({ status: 'asked', warnings: ['marker_removed'] }) → { tone: 'red', text: '回答の前に目印が消えました。…' }
 
 // 「要確認」の5つ。1つでも付いていたら、消えた・移った・変わったの判定より先に出す（PR #54 の突き合わせの順）
 export const NEEDS_CHECK_WARNINGS = ['duplicate_code', 'no_snippet', 'invalid_format', 'unreadable_file', 'removal_unclear'];
 
 export function kariAdvice(kari) {
-    const warnings = kari?.warnings ?? [];
+    if (!kari) {
+        return null;
+    }
+    const warnings = kari.warnings ?? [];
     const has = (names) => names.some((name) => warnings.includes(name));
     if (has(NEEDS_CHECK_WARNINGS)) {
         return { tone: 'amber', text: 'コードを見て確かめてください。' };

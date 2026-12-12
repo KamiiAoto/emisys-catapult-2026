@@ -17,3 +17,15 @@ export function formatDateTime(value) {
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? value : FORMAT.format(date);
 }
+
+// value から今までに、days 日以上たったか。値が無い・読めないときは false
+export function isOlderThanDays(value, days, now = new Date()) {
+    if (!value) {
+        return false;
+    }
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+        return false;
+    }
+    return now.getTime() - date.getTime() >= days * 24 * 60 * 60 * 1000;
+}
