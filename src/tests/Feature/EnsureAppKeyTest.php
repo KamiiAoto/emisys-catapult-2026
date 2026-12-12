@@ -89,6 +89,31 @@ class EnsureAppKeyTest extends TestCase
         $this->assertMatchesRegularExpression('/^base64:/', Dotenv::parse($this->readEnv())['APP_KEY']);
     }
 
+    public function test_複数行の値の中にある_app_key_は書き換えず，末尾に足す(): void
+    {
+        $before = "EXAMPLE=\"first\nAPP_KEY=\nlast\"\nAPP_NAME=Emisys\n";
+        $this->writeEnv($before);
+
+        $this->artisan('app:ensure-key')->assertSuccessful();
+
+        $this->assertStringStartsWith($before, $this->readEnv());
+        $env = Dotenv::parse($this->readEnv());
+        $this->assertSame("first\nAPP_KEY=\nlast", $env['EXAMPLE']);
+        $this->assertSame('Emisys', $env['APP_NAME']);
+        $this->assertMatchesRegularExpression('/^base64:/', $env['APP_KEY']);
+    }
+
+    public function test_ほかの値が変わってしまうときは，何も書かずに失敗する(): void
+    {
+        // 本物の空の APP_KEY と、複数行の値の中の APP_KEY= の両方がある
+        $before = "EXAMPLE=\"first\nAPP_KEY=\nlast\"\nAPP_KEY=\n";
+        $this->writeEnv($before);
+
+        $this->artisan('app:ensure-key')->assertFailed();
+
+        $this->assertSame($before, $this->readEnv());
+    }
+
     public function test_2_回打ってもキーは変わらない(): void
     {
         $this->writeEnv("APP_KEY=\n");

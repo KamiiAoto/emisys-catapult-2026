@@ -31,17 +31,26 @@ class EnsureAppKey extends Command
         }
 
         $contents = (string) file_get_contents($path);
-        if ((Dotenv::parse($contents)['APP_KEY'] ?? '') !== '') {
+        $before = Dotenv::parse($contents);
+        if (($before['APP_KEY'] ?? '') !== '') {
             $this->info('APP_KEY はもうあるので，変えません。');
 
             return self::SUCCESS;
         }
 
-        $line = 'APP_KEY=base64:'.base64_encode(Encrypter::generateKey((string) config('app.cipher')));
-        $contents = preg_match(self::LINE, $contents)
-            ? (string) preg_replace_callback(self::LINE, fn () => $line, $contents)
-            : rtrim($contents, "\n")."\n{$line}\n";
-        file_put_contents($path, $contents);
+        $key = 'base64:'.base64_encode(Encrypter::generateKey((string) config('app.cipher')));
+        $new = array_key_exists('APP_KEY', $before)
+            ? (string) preg_replace_callback(self::LINE, fn () => "APP_KEY={$key}", $contents)
+            : rtrim($contents, "\n")."\nAPP_KEY={$key}\n";
+
+        // LINE は行ごとに見るので，引用符で囲んだ複数行の値の中の「APP_KEY=」にも当たる。
+        // 書く前に読み直し，APP_KEY のほかが 1 つでも変わるなら書かない。
+        if (Dotenv::parse($new) !== [...$before, 'APP_KEY' => $key]) {
+            $this->error("{$path} のほかの値を変えずに APP_KEY を書けませんでした（ファイルは変えていません）。APP_KEY の行を手で直してください。");
+
+            return self::FAILURE;
+        }
+        file_put_contents($path, $new);
 
         $this->info('APP_KEY を作りました。');
 
