@@ -43,7 +43,8 @@ feature/… ──PR──▶ develop ──PR（節目ごと）──▶ main �
 | `APP_DEBUG` | `false`（Injected にあれば不要） |
 | `APP_KEY` | `base64:…`（下を参照） |
 | `SESSION_DRIVER`・`QUEUE_CONNECTION` | `database`（データベースをつなぐときの画面で勧められ、チェックを入れたままにすると入る） |
-| `GITHUB_CLIENT_ID`・`GITHUB_CLIENT_SECRET` | GitHub でログインするための **公開用の** OAuth App の値（下を参照）。名前は B1 #20 で `config/services.php` に合わせて決める |
+| `GITHUB_CLIENT_ID`・`GITHUB_CLIENT_SECRET` | GitHub でログインするための **公開用の** OAuth App の値（下を参照。`config/services.php` の `github`）。戻り先は `APP_URL` ＋ `/auth/github/callback` で決まるので、別の変数は要らない |
+| `SANCTUM_STATEFUL_DOMAINS` | 公開先のアドレス（`https://` を付けない。例：`xxxx.laravel.cloud`）。画面からの API にログインのクッキーを使うため（`docs/api.md` 4章） |
 | AI の API キー | 使う AI が決まったら追記（`docs/ai.md` と同じ名前） |
 
 - `APP_KEY` は、Custom の欄にすでに入っていればそのままでよい。なければ手元で `docker compose exec app php artisan key:generate --show` を実行し、出てきた `base64:…` を貼る。開発用の `.env` の値は使い回さない。

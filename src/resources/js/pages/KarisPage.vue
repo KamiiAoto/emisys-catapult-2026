@@ -3,7 +3,8 @@
 // - 絞り込み（状態・警告あり・番号か説明の文字）は、この画面の URL（?status=…&warning=1&q=…）にも残す。
 //   読み直しても、仮置き詳細から戻っても、同じ条件で出る。API にも同じ名前で付ける
 // - 警告は、言葉のバッジと、状態と組み合わせた一言（utils/kariAdvice.js）で出す（色だけで伝えない）
-// - 「次は Q-011」：番号はアプリが発行しない。開発者か AI が、この番号でコードに目印を書く（2026-12-08 の決定）
+// - 「次の番号の目安」：番号はアプリが発行しない。開発者か AI が、この番号でコードに目印を書く（2026-12-08 の決定）。
+//   取っておく（予約する）わけではないので、目安だと分かる言葉で出す（#72 のレビュー）
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import BaseButton from '../components/ui/BaseButton.vue';
@@ -146,12 +147,15 @@ const inputClass = 'block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-
             class="rounded bg-white p-4 text-sm ring-1 ring-gray-200"
         >
             <p>
-                次に使う番号：<span class="font-mono text-base font-semibold">{{ nextCode }}</span>
+                次の番号の目安：<span class="font-mono text-base font-semibold">{{ nextCode }}</span>
             </p>
             <p class="mt-1 text-gray-600">
                 新しく仮に決めた所は、そのコードのすぐ上に
                 <code class="rounded bg-gray-100 px-1">// KARI({{ nextCode }}): 説明</code>
-                と書いて、取り込み直してください（番号はアプリが出しません）。
+                と書いて、取り込み直してください。
+            </p>
+            <p class="mt-1 text-gray-600">
+                この番号は、取り込んだ番号の続きです。アプリが番号を取っておくわけではないので、ほかの人がまだ取り込んでいない目印で同じ番号を使っていると、取り込んだ後に「要確認（2 か所にある）」が付きます。
             </p>
         </div>
 

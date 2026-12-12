@@ -1,11 +1,12 @@
 // 画面の URL と、そこで出す画面（pages/）の対応。
 // - meta.layout：'app'＝上に帯がある、開発者の画面（既定）／'plain'＝帯なし（ログインとお客様の回答フォーム）
 // - meta.public：true の画面は、ログインしなくても開ける。それ以外は、ログインしていなければログイン画面へ戻す（下の beforeEach）
+//   ログインしている人がログイン画面を開いたときは、プロジェクト一覧へ移す（これも下の beforeEach）
 // - meta.title：ブラウザのタブに出す名前
 // URL は、作る画面の Issue（F1〜F6）で変えてよい。変えたら components/DevPageLinks.vue も直す。
 import { createRouter, createWebHistory } from 'vue-router';
 import { ApiError } from './api/ApiError';
-import { loadMe } from './api/auth';
+import { loadMe, me } from './api/auth';
 
 const routes = [
     { path: '/', redirect: '/projects' },
@@ -20,6 +21,13 @@ const routes = [
         name: 'projects.index',
         component: () => import('./pages/ProjectsPage.vue'),
         meta: { title: 'プロジェクト' },
+    },
+    {
+        // コードの取込みとメンバーの追加（F2）
+        path: '/projects/:project',
+        name: 'projects.show',
+        component: () => import('./pages/ProjectPage.vue'),
+        meta: { title: 'プロジェクトの詳細' },
     },
     {
         path: '/projects/:project/karis',
@@ -73,6 +81,11 @@ const router = createRouter({
 // ログインしていないとき（GET /api/me が 401）は、ログイン画面へ戻す（F1 #14）。
 // /api/me がほかの理由で失敗したとき（500 など）は、そのまま画面を開く（画面が呼ぶ API のエラーとして出る）。
 router.beforeEach(async (to) => {
+    // ログインしている人がログイン画面を開いたら、プロジェクト一覧へ（#70 のレビュー）。
+    // ログイン中の人がまだ分からない（me が null）ときは、API を呼ばずにログイン画面を出す
+    if (to.name === 'login' && me.value) {
+        return { name: 'projects.index' };
+    }
     if (to.meta.public) {
         return true;
     }
