@@ -6,7 +6,8 @@ services:
     volumes:
       - ./src:/var/www/html
     depends_on:
-      - db
+      db:
+        condition: service_healthy  # DB が接続を受け付けてから起動する
 
   web:                      # nginx。ブラウザで http://localhost:8080
     image: nginx:1.27
@@ -38,6 +39,11 @@ services:
       - "3307:3306"         # 手元の MySQL とぶつからないよう 3307
     volumes:
       - db-data:/var/lib/mysql
+    healthcheck:            # 初回は準備に数秒〜数十秒かかる。-h 127.0.0.1：準備中の仮のサーバ（ネットワーク無し）を「起動済み」と取り違えない
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot", "--silent"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
 
 volumes:
   db-data:

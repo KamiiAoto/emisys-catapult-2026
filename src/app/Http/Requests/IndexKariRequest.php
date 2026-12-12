@@ -13,13 +13,13 @@ use Illuminate\Foundation\Http\FormRequest;
 class IndexKariRequest extends FormRequest
 {
     /**
-     * メンバーでなければ 403（絞り込みを確かめる前に見る）。B1（#20）の Policy ができたら、それを使う形に替える
+     * メンバーでなければ 403（絞り込みを確かめる前に見る。ProjectPolicy の view）
      */
     public function authorize(): bool
     {
         $project = $this->route('project');
 
-        return $project instanceof Project && $project->hasMember($this->user());
+        return $project instanceof Project && $this->user()?->can('view', $project) === true;
     }
 
     /**

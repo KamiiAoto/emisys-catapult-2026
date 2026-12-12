@@ -11,13 +11,13 @@ use Illuminate\Foundation\Http\FormRequest;
 class UpdateKariRequest extends FormRequest
 {
     /**
-     * 仮置きのプロジェクトのメンバーでなければ 403（中身を確かめる前に見る）
+     * 仮置きのプロジェクトのメンバーでなければ 403（中身を確かめる前に見る。ProjectPolicy の update）
      */
     public function authorize(): bool
     {
         $kari = $this->route('kari');
 
-        return $kari instanceof Kari && $kari->project->hasMember($this->user());
+        return $kari instanceof Kari && $this->user()?->can('update', $kari->project) === true;
     }
 
     /**

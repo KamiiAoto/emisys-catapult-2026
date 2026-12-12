@@ -12,17 +12,13 @@ class StoreProjectMemberRequest extends FormRequest
 {
     /**
      * そのプロジェクトのメンバーなら誰でも足せる（2026-12-08 の決定）。メンバーでなければ 403。
-     * 中身を確かめる前に見るので、メンバーでない人には 422 でなく 403 が返る。
-     * B1（#20）でメンバーか確かめる Policy ができたら、それを使う形に替える。
+     * 中身を確かめる前に見るので、メンバーでない人には 422 でなく 403 が返る（ProjectPolicy::update）。
      */
     public function authorize(): bool
     {
         $project = $this->route('project');
-        $user = $this->user();
 
-        return $project instanceof Project
-            && $user !== null
-            && $project->members()->whereKey($user->getKey())->exists();
+        return $project instanceof Project && $this->user()?->can('update', $project) === true;
     }
 
     /**
@@ -31,7 +27,9 @@ class StoreProjectMemberRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'github_login' => ['required_without:email', 'prohibits:email', 'string', 'max:255'],
+            // GitHub のユーザー名の形（英数字とハイフン、39 字まで）。GithubUserLookup も同じ形で止めるが、
+            // ここで確かめると、入力の誤りを 422 の文で返せる（Issue #90）
+            'github_login' => ['required_without:email', 'prohibits:email', 'string', 'regex:/\A[A-Za-z0-9-]{1,39}\z/'],
             'email' => ['required_without:github_login', 'string', 'email', 'max:255'],
         ];
     }
@@ -45,6 +43,7 @@ class StoreProjectMemberRequest extends FormRequest
             'github_login.required_without' => 'GitHub のユーザー名か、メールアドレスのどちらかを入力してください。',
             'email.required_without' => 'GitHub のユーザー名か、メールアドレスのどちらかを入力してください。',
             'github_login.prohibits' => 'GitHub のユーザー名と、メールアドレスのどちらか1つだけを入力してください。',
+            'github_login.regex' => 'GitHub のユーザー名は、英数字とハイフンで 39 字までです。',
             'email.email' => 'メールアドレスの形で入力してください。',
         ];
     }
