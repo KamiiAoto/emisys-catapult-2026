@@ -35,4 +35,11 @@ return [
         ],
     ],
 
+    // GitHub でログインする（docs/db.md §7・docs/deploy.md）。OAuth App は手元用と公開用を別々に作る。
+    'github' => [
+        'client_id' => env('GITHUB_CLIENT_ID'),
+        'client_secret' => env('GITHUB_CLIENT_SECRET'),
+        'redirect' => rtrim((string) env('APP_URL'), '/').'/auth/github/callback',
+    ],
+
 ];

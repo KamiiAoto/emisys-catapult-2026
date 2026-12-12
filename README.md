@@ -27,17 +27,16 @@ NEXT ENGINEER CATAPULT 2026 のチーム開発（メンター企業：株式会�
 ```
 
 ## はじめての準備（clone したあと 1 回だけ）
-必要なもの：Git、Docker Desktop（Windows は WSL2 も。コードは WSL の中に clone すると速い）
+必要なもの：Git、Docker Desktop、make（Windows は WSL2 も。**clone も `make` も WSL の中で**行う。WSL の Ubuntu には make が入っていないので `sudo apt install make`。Mac は最初から入っている）
 
 ```bash
 git clone https://github.com/KamiiAoto/emisys-catapult-2026.git
 cd emisys-catapult-2026
-cp src/.env.example src/.env
-docker compose up -d --build
-docker compose exec app composer install
-docker compose exec app php artisan key:generate
-docker compose exec app php artisan migrate
+make setup
 ```
+
+`make setup` は次をまとめて行う（何度打ってもよい。`src/.env` と `APP_KEY` がもうあれば作り直さない。DB を空にしたあとや、PC を再起動してコンテナが止まったときも、これを打てばよい）：
+`cp src/.env.example src/.env` → `docker compose up -d --build --wait`（DB の準備ができるまで待つ） → `docker compose exec app composer install` → `docker compose exec app php artisan app:ensure-key`（`APP_KEY` が空のときだけ作る） → `docker compose exec app php artisan migrate`
 
 → http://localhost:8080 を開いて「Laravel + Vue が動いています。」が出れば OK。
 （Vue の変更は保存するとすぐ反映される。`node` コンテナが初回に `npm install` するので、最初は 1 分ほどかかる）
@@ -49,12 +48,17 @@ docker compose exec app php artisan migrate
 | artisan | `docker compose exec app php artisan <コマンド>` |
 | composer | `docker compose exec app composer <コマンド>` |
 | npm | `docker compose exec node npm <コマンド>` |
+| **終える前のチェック（5 つまとめて）** | `make check`（テスト・Pint・PHPStan・ESLint・ビルド。CI と同じ） |
+| **書き方を自動で直す** | `make fix`（Pint と ESLint の自動修正） |
 | テスト | `docker compose exec app php artisan test` |
 | コードの整形 | `docker compose exec app ./vendor/bin/pint` |
 | PHP の静的解析 | `docker compose exec app ./vendor/bin/phpstan analyse --memory-limit=1G` |
 | JS / Vue の Lint | `docker compose exec node npm run lint`（自動修正は `npm run lint:fix`） |
 | ログを見る | `docker compose logs -f web app node` |
+| 担当ごとの進み具合（毎週火曜の MTG の報告） | `make progress`（Docker ではなく手元の `gh` で動く。`project` の権限が要る：`gh auth refresh -h github.com -s project`） |
 | DB を空にしてやり直す | `docker compose down -v`（**データが消える**） |
+
+Codex など Claude Code 以外の AI を使う人は、自分の AI の設定で `make check`・`make fix` と、上の表の「テスト」〜「JS / Vue の Lint」の 4 つのコマンドだけを許可しておく（許可しないと、チェックのたびに確認で止まる）。`docker compose exec` を丸ごと許可しない（`docker compose exec app php artisan migrate:fresh` のように、DB を消すコマンドも確認なしで通ってしまうため）。
 
 ## 開発の流れ（ブランチ）
 ```
@@ -70,9 +74,9 @@ feature/…  ○───○   ○───○   ○───○                
    git switch develop && git pull
    git switch -c feature/F1-login
    ```
-3. 小さめにコミットして push し、**`develop` 宛て**に PR を出す（既定のブランチが `develop` なので、そのまま作れば宛先は `develop`）。PR テンプレートの **「確かめ方」** を必ず書き、説明には、Issue を終わらせる PR なら `Closes #番号`、途中の PR なら `関連 #番号` を書く（`Closes` はマージした瞬間に Issue を閉じるため）。
+3. 小さめにコミットして push し、**`develop` 宛て**に PR を出す（既定のブランチが `develop` なので、そのまま作れば宛先は `develop`）。PR テンプレートの **「確かめ方」** を必ず書き、説明には、必ず 1 つの Issue を `Closes #番号` で書く（Issue が無ければ先に作る）。1 つの PR で終わらない大きな Issue は、先にサブ Issue に分けて、PR はサブ Issue を `Closes` する（`Closes` はマージした瞬間に Issue を閉じるため。途中の PR もボードのカードに出るように）。
 4. CI が緑 ＋ 1 人以上の承認で `develop` にマージ。
-5. マイルストーンの節目（メンターミーティングの前など）に、`develop` → `main` の PR を出して取り込む。`main` は「いつでもデモできる版」。
+5. マイルストーンの節目（メンターミーティングの前など）に、`develop` → `main` の PR を出して取り込む。`main` は「いつでもデモできる版」。この PR だけは Issue を `Closes` しない（関係する Issue は「なし（develop → main の取り込み）」）。
    - この PR は **「Create a merge commit」でマージする**（Squash・Rebase にしない）。Squash・Rebase だと、GitHub が develop と main を別の履歴と見なし、次の取り込みで同じ変更が差分に出たり、不要なコンフリクトが起きたりする。
 6. `main` と `develop` には直接 push しない（どちらも保護している）。
 
