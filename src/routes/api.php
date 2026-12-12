@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AnswerController;
 use App\Http\Controllers\Api\KariController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectMemberController;
@@ -28,3 +29,6 @@ Route::middleware('auth')->group(function () {
     Route::post('/questions/{question}/send', [QuestionController::class, 'send']);
     Route::post('/questions/{question}/close', [QuestionController::class, 'close']);
 });
+
+// docs/api.md 8 章（B6 #25・B5 #24）。お客様はログインしないので、auth の外に置く
+Route::get('/answer/{token}', [AnswerController::class, 'show']);
