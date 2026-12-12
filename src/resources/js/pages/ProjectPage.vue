@@ -78,7 +78,11 @@ function putImport(item) {
 
 // 取込みが終わるまで、2 秒ごとに結果（5-7）を見る
 const trackingId = ref(null);
+// 自分が押した取込みの失敗の文（「取り込めませんでした」など）。次に押すか、別のプロジェクトを開くまで残す
 const importError = ref('');
+// 取込みの状態の知らせ（409 のときの文と、結果を読めなかったときの文）。見ていた取込みが終わったら消す。
+// importError と分けるのは、取込みが終わったときに、自分の POST の失敗の文まで消さないため（PR #89 のレビューの任意 3）
+const trackingNotice = ref('');
 let timer = null;
 // 結果を読むのに続けて失敗した回数（読めたら 0 に戻す）
 let failures = 0;
@@ -118,8 +122,8 @@ async function poll(mine) {
             return;
         }
         stopTracking();
-        // 終わったので、「途中でした」の知らせ（409 のとき）は消す
-        importError.value = '';
+        // 終わったので、「途中でした」などの知らせは消す
+        trackingNotice.value = '';
         // 仮置きの数・最後の取込みの日時が変わる
         reload();
     } catch (e) {
@@ -133,7 +137,7 @@ async function poll(mine) {
             return;
         }
         stopTracking();
-        importError.value = `取込みの結果を読めませんでした：${e.message}（画面を読み直してください）`;
+        trackingNotice.value = `取込みの結果を読めませんでした：${e.message}（画面を読み直してください）`;
     }
 }
 
@@ -156,6 +160,7 @@ watch(() => project.value?.id, () => {
     repoUrl.value = project.value?.repository_url ?? '';
     urlError.value = '';
     importError.value = '';
+    trackingNotice.value = '';
 }, { immediate: true });
 // 同じプロジェクトの URL が変わったら（ほかの人が URL を変えて取り込み、読み直した、など）、入力欄に触っていないときだけ新しい URL に合わせる。
 // 合わせないと、触っていない欄が古い URL のまま「変えた」と見なされ、次に押したときに古い URL を送ってしまう（PR #89 のレビュー）
@@ -181,6 +186,7 @@ const urlChanged = computed(() => !!project.value && repoUrl.value.trim() !== pr
 async function startImport() {
     urlError.value = '';
     importError.value = '';
+    trackingNotice.value = '';
     const url = repoUrl.value.trim();
     if (!url) {
         urlError.value = 'GitHub のリポジトリの URL を入れてください。';
@@ -230,19 +236,19 @@ async function followRunningImport(projectId, visit) {
         return;
     }
     if (visit !== visits) {
-        importError.value = 'ほかの取込みが途中だったので、押した取込みは始まりませんでした（ほかの人が押した、など）。履歴で今の状態を確かめてから、取り込むときはもう一度押してください。';
+        trackingNotice.value = 'ほかの取込みが途中だったので、押した取込みは始まりませんでした（ほかの人が押した、など）。履歴で今の状態を確かめてから、取り込むときはもう一度押してください。';
         return;
     }
     if (importsError.value) {
         // 読み直しに失敗した。画面に残っている前の履歴からは、終わったかどうかを決めない
-        importError.value = '今、このプロジェクトを取り込んでいる途中でした（ほかの人が押した、など）。履歴を読めなかったので、少し待ってから画面を読み直してください。';
+        trackingNotice.value = '今、このプロジェクトを取り込んでいる途中でした（ほかの人が押した、など）。履歴を読めなかったので、少し待ってから画面を読み直してください。';
         return;
     }
     if (!importsData.value) {
         // 読み直しの結果は、別のプロジェクトへ移って戻ったので捨てられた。戻った画面が履歴を読んだときに、途中の物を見る
         return;
     }
-    importError.value = imports.value[0]?.status === 'processing'
+    trackingNotice.value = imports.value[0]?.status === 'processing'
         ? '今、このプロジェクトを取り込んでいる途中でした（ほかの人が押した、など）。その取込みが終わるまで、結果を確かめます。'
         : 'ほかの取込みが途中でしたが、もう終わっていました。取り込むときは、もう一度押してください。';
 }
@@ -390,6 +396,13 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                     role="alert"
                 >
                     {{ importError }}
+                </p>
+                <p
+                    v-if="trackingNotice"
+                    class="text-sm text-red-700"
+                    role="alert"
+                >
+                    {{ trackingNotice }}
                 </p>
 
                 <ImportSummary
