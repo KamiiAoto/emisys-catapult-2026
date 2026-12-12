@@ -53,11 +53,19 @@ const othersPending = computed(() => KARI_PENDING_KINDS.some((kind) => pending[k
 const refreshing = ref(0);
 const refreshFailed = ref(false);
 const waitingOther = computed(() => othersPending.value || refreshing.value > 0 || refreshFailed.value);
+// 読み直しが重なったとき（前の画面の頼みが 2 つ続けて終わったときなど）は、いちばん新しい読み直しだけが、
+// 止めたままにするか外すかを決める。古い読み直しの結果は、画面にも止める印にも入れない
+// （新しい読み直しが失敗した後に届いた、古い読み直しの成功で、止めるのをやめない＝PR #73 のレビュー）
+let refreshRound = 0;
 
 async function refreshAfterOther() {
+    const mine = ++refreshRound;
     refreshing.value++;
     try {
         await reload();
+        if (mine !== refreshRound) {
+            return;
+        }
         if (error.value) {
             refreshFailed.value = true;
             return;
@@ -66,7 +74,12 @@ async function refreshAfterOther() {
         // （「読み直す」で読み直したとき・2 つの頼みの読み直しが追い越したときも、古い値のまま開かない）
         reasonForm.reason = kari.value?.reason ?? '';
         reasonForm.alternatives = kari.value?.alternatives ?? '';
-        refreshFailed.value = !(await loadDraft());
+        const loaded = await loadDraft();
+        if (mine !== refreshRound) {
+            return;
+        }
+        // 下書きを読めたときだけ外す。この読み込みの返事を、後から始まった読み込みが捨てたとき（null）も、止めたままにする
+        refreshFailed.value = loaded !== true;
     } finally {
         refreshing.value--;
     }
@@ -162,7 +175,8 @@ const draft = ref(null);
 const draftError = ref('');
 // 読み込みが重なったとき（理由の保存と、別の仮置きへの移動など）、いちばん新しい読み込みの返事だけを使うための番号
 let draftLoad = 0;
-// 読めたら（下書きが無いときも）true、読めなかったら false を返す
+// 読めたら（下書きが無いときも）true、読めなかったら false を返す。
+// 後から始まった読み込みがあって、この返事を捨てたときは null（読めたかどうかは、後の読み込みが決める＝PR #73 のレビュー）
 async function loadDraft() {
     const mine = ++draftLoad;
     draftError.value = '';
@@ -172,14 +186,16 @@ async function loadDraft() {
     }
     try {
         const res = await api.get(`/api/questions/${draftSummary.value.id}`);
-        if (mine === draftLoad) {
-            draft.value = res.data;
+        if (mine !== draftLoad) {
+            return null;
         }
+        draft.value = res.data;
         return true;
     } catch (e) {
-        if (mine === draftLoad) {
-            draftError.value = `下書きを読み込めませんでした：${e.message}`;
+        if (mine !== draftLoad) {
+            return null;
         }
+        draftError.value = `下書きを読み込めませんでした：${e.message}`;
         return false;
     }
 }
