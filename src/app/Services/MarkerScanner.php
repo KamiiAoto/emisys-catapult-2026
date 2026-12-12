@@ -2,12 +2,8 @@
 
 namespace App\Services;
 
-use FilesystemIterator;
 use InvalidArgumentException;
-use RecursiveCallbackFilterIterator;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
-use SplFileInfo;
+use RuntimeException;
 
 /**
  * プロジェクトのフォルダから仮置きの目印（KARI）を読み取る（タスク K1）。
@@ -59,11 +55,24 @@ class MarkerScanner
     /** 読まないフォルダ（どの深さでも） */
     private const SKIP_DIRECTORIES = ['vendor', 'node_modules', '.git', 'storage'];
 
+    /** lstat() の mode のうち、種類を表すビットと、その値（フォルダ・ふつうのファイル） */
+    private const TYPE_MASK = 0170000;
+
+    private const TYPE_DIRECTORY = 0040000;
+
+    private const TYPE_FILE = 0100000;
+
     /**
+     * 読めないフォルダ・ファイルは止めずに unreadable_file にする（docs/marker.md 4 章）。
+     * 読めないフォルダの file は、フォルダのパスに / を付けたもの（K2 がその下の前回のファイルを読み取り不能と分かるように）。
+     *
      * @return array{
      *     markers: list<array{code: string, file: string, line: int, snippet: string, snippet_hash: string, description: string}>,
      *     warnings: list<array{type: string, file: string, line: int, code?: string}>
      * }
+     *
+     * @throws InvalidArgumentException フォルダがない
+     * @throws RuntimeException 読み取るフォルダそのものが読めない
      */
     public function scan(string $root): array
     {
@@ -72,18 +81,27 @@ class MarkerScanner
         }
         $root = rtrim($root, '/\\');
 
+        $files = [];
+        $unreadableDirectories = [];
+        $this->walk($root, '', $files, $unreadableDirectories);
+        sort($files, SORT_STRING);
+
         $markers = [];
         $warnings = [];
+        foreach ($unreadableDirectories as $directory) {
+            $warnings[] = ['type' => 'unreadable_file', 'file' => $directory, 'line' => 0];
+        }
         $seenCodes = [];
-        foreach ($this->files($root) as $path) {
+        foreach ($files as $path) {
             $styles = $this->stylesFor($path);
             if ($styles === null) {
                 continue;
             }
-            $content = $this->read("{$root}/{$path}");
+            // 名前が UTF-8 でないと JSON に出せない。壊れた所を置き換えた名前で警告にする
+            $content = mb_check_encoding($path, 'UTF-8') ? $this->read("{$root}/{$path}") : null;
             if ($content === null) {
                 // 黙って 0 件にしない（目印があるかどうか分からないことを K2 に伝える）
-                $warnings[] = ['type' => 'unreadable_file', 'file' => $path, 'line' => 0];
+                $warnings[] = ['type' => 'unreadable_file', 'file' => mb_scrub($path, 'UTF-8'), 'line' => 0];
 
                 continue;
             }
@@ -96,30 +114,68 @@ class MarkerScanner
     }
 
     /**
-     * 読むファイルの、フォルダからの相対パス（区切りは /、並べ替え済み）
+     * フォルダをたどり、ふつうのファイルの相対パス（区切りは /）を $files に足す。
+     * シンボリックリンクと、ふつうのファイルでないもの（FIFO など）はたどらない。
+     * 開けないフォルダ・中に入れないフォルダ・名前が UTF-8 でないフォルダは、$unreadable に「パス/」を足して飛ばす。
      *
-     * @return list<string>
+     * @param  list<string>  $files
+     * @param  list<string>  $unreadable
      */
-    private function files(string $root): array
+    private function walk(string $root, string $relative, array &$files, array &$unreadable): void
     {
-        $directories = new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS);
-        $filtered = new RecursiveCallbackFilterIterator(
-            $directories,
-            // シンボリックリンクはたどらない（フォルダの外や、/dev/zero のような終わらないファイルを読まないため）
-            fn (SplFileInfo $file) => ! $file->isLink()
-                && ! ($file->isDir() && in_array($file->getFilename(), self::SKIP_DIRECTORIES, true)),
-        );
+        $directory = $relative === '' ? $root : "{$root}/{$relative}";
+        $prefix = $relative === '' ? '' : "{$relative}/";
 
-        $paths = [];
-        foreach (new RecursiveIteratorIterator($filtered) as $file) {
-            /** @var SplFileInfo $file */
-            if ($file->isFile()) {
-                $paths[] = str_replace('\\', '/', substr($file->getPathname(), strlen($root) + 1));
+        $entries = $this->entries($directory);
+        if ($entries === null) {
+            if ($relative === '') {
+                throw new RuntimeException("フォルダが読めません：{$root}");
+            }
+            $unreadable[] = $prefix;
+
+            return;
+        }
+
+        foreach ($entries as [$name, $type]) {
+            $path = $prefix.$name;
+            if ($type === self::TYPE_FILE) {
+                $files[] = $path;
+            } elseif ($type === self::TYPE_DIRECTORY && ! in_array($name, self::SKIP_DIRECTORIES, true)) {
+                if (mb_check_encoding($name, 'UTF-8')) {
+                    $this->walk($root, $path, $files, $unreadable);
+                } else {
+                    $unreadable[] = mb_scrub($path, 'UTF-8').'/';
+                }
             }
         }
-        sort($paths, SORT_STRING);
+    }
 
-        return $paths;
+    /**
+     * フォルダの中身の名前と種類。開けない、または一覧は読めても中に入れない（実行権がない）ときは null。
+     *
+     * @return list<array{0: string, 1: int}>|null
+     */
+    private function entries(string $directory): ?array
+    {
+        $names = @scandir($directory);
+        if ($names === false) {
+            return null;
+        }
+
+        $entries = [];
+        foreach ($names as $name) {
+            if ($name === '.' || $name === '..') {
+                continue;
+            }
+            // lstat はリンクをたどらない。中に入れないフォルダでは失敗する
+            $stat = @lstat("{$directory}/{$name}");
+            if ($stat === false) {
+                return null;
+            }
+            $entries[] = [$name, $stat['mode'] & self::TYPE_MASK];
+        }
+
+        return $entries;
     }
 
     /** @return list<string>|null */
@@ -217,7 +273,10 @@ class MarkerScanner
         foreach ($styles as $style) {
             ['open' => $open, 'close' => $close] = self::COMMENT_STYLES[$style];
             $s = self::SPACE;
-            $pattern = $close === '' ? "/^{$s}*{$open}/u" : "/^{$s}*{$open}.*{$close}{$s}*\\r?$/u";
+            // Blade は、開いてから最初の --}} で閉じ、そのあとに何もない行だけ（{{-- a --}}<td>…{{-- b --}} はコード行）
+            $pattern = $close === ''
+                ? "/^{$s}*+{$open}/u"
+                : "/^{$s}*+{$open}(?:(?!{$close}).)*+{$close}{$s}*+\\r?$/u";
 
             if (preg_match($pattern, $line) === 1) {
                 return true;
@@ -238,12 +297,17 @@ class MarkerScanner
         foreach ($styles as $style) {
             ['open' => $open, 'close' => $close] = self::COMMENT_STYLES[$style];
             $s = self::SPACE;
-            // 行の終わりは CRLF の \r を許す
             $code = self::CODE;
-            $pattern = "/^{$s}*{$open}{$s}*KARI\\(({$code})\\)(?:{$s}*:{$s}*(.*?))?{$s}*{$close}{$s}*\\r?$/u";
+            // 説明は、閉じ記号があればその手前まで（Blade で --}} のあとにコードが続く行を目印にしない）
+            $text = $close === '' ? '.' : "(?:(?!{$close}).)";
+            $end = $close === '' ? '' : "{$s}*+{$close}";
+            // 繰り返しは後戻りしない形（*+）にする。後戻りすると、空白が長く続く行で preg_match が
+            // 上限（Backtrack limit）に当たって false を返し、正しい目印を見落とすため。
+            // 説明の後ろの空白と、行の終わりの CRLF の \r は、あとで rtrim で取る
+            $pattern = "/^{$s}*+{$open}{$s}*+KARI\\(({$code})\\)(?:{$s}*+:{$s}*+({$text}*+))?{$end}{$s}*+\\r?$/u";
 
             if (preg_match($pattern, $line, $m) === 1) {
-                return ['code' => $m[1], 'description' => $m[2] ?? ''];
+                return ['code' => $m[1], 'description' => rtrim($m[2] ?? '', " \t\r")];
             }
         }
 

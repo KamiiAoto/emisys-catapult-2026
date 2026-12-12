@@ -4,6 +4,8 @@ namespace App\Console\Commands;
 
 use App\Services\MarkerScanner;
 use Illuminate\Console\Command;
+use JsonException;
+use RuntimeException;
 
 /**
  * プロジェクトのフォルダから目印（KARI）を読み取り、JSON で出す（タスク K1）。
@@ -27,8 +29,16 @@ class KariScanCommand extends Command
             return self::FAILURE;
         }
 
-        $result = $scanner->scan($path);
-        $this->line((string) json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        try {
+            $result = $scanner->scan($path);
+            // JSON にできなければ、空の出力で成功にせず失敗で終わる
+            $json = json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        } catch (RuntimeException|JsonException $e) {
+            $this->error($e->getMessage());
+
+            return self::FAILURE;
+        }
+        $this->line($json);
 
         return self::SUCCESS;
     }

@@ -6,6 +6,7 @@ use App\Services\MarkerScanner;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 /**
  * 目印の読み取り（K1）。決まりは docs/marker.md。
@@ -385,6 +386,148 @@ class MarkerScannerTest extends TestCase
 
         $this->assertSame(['a.php', 'b.php'], array_column($result['markers'], 'file'));
         $this->assertSame([['type' => 'duplicate_code', 'code' => 'Q-001', 'file' => 'b.php', 'line' => 2]], $result['warnings']);
+    }
+
+    #[Test]
+    public function 開けないフォルダは止めずに_unreadable_file_にし_ほかは読み続ける(): void
+    {
+        $this->scanFiles([
+            'a.php' => "// KARI(Q-001): 読める\n\$a = 1;\n",
+            'locked/b.php' => "// KARI(Q-002): 読めないフォルダの中\n\$b = 2;\n",
+        ]);
+        chmod("{$this->tmp}/locked", 0000);
+        if (@scandir("{$this->tmp}/locked") !== false) {
+            chmod("{$this->tmp}/locked", 0755);
+            $this->markTestSkipped('root で動かしているので、権限を外しても読めてしまう');
+        }
+
+        $result = (new MarkerScanner)->scan($this->tmp);
+        chmod("{$this->tmp}/locked", 0755);
+
+        $this->assertSame(['Q-001'], array_column($result['markers'], 'code'));
+        // フォルダは / を付けて返す（K2 がその下の前回のファイルを読み取り不能と分かるように）
+        $this->assertSame([['type' => 'unreadable_file', 'file' => 'locked/', 'line' => 0]], $result['warnings']);
+    }
+
+    #[Test]
+    public function 一覧は読めても中に入れないフォルダは_黙って飛ばさず_unreadable_file_にする(): void
+    {
+        $this->scanFiles([
+            'a.php' => "// KARI(Q-001): 読める\n\$a = 1;\n",
+            'noexec/c.php' => "// KARI(Q-003): 中に入れないフォルダの中\n\$c = 3;\n",
+        ]);
+        chmod("{$this->tmp}/noexec", 0644);
+        if (@lstat("{$this->tmp}/noexec/c.php") !== false) {
+            chmod("{$this->tmp}/noexec", 0755);
+            $this->markTestSkipped('root で動かしているので、権限を外しても読めてしまう');
+        }
+
+        $result = (new MarkerScanner)->scan($this->tmp);
+        chmod("{$this->tmp}/noexec", 0755);
+
+        $this->assertSame(['Q-001'], array_column($result['markers'], 'code'));
+        $this->assertSame([['type' => 'unreadable_file', 'file' => 'noexec/', 'line' => 0]], $result['warnings']);
+    }
+
+    #[Test]
+    public function 読み取るフォルダそのものが読めなければ例外になる(): void
+    {
+        $this->scanFiles(['a.php' => "\$a = 1;\n"]);
+        chmod($this->tmp, 0000);
+        if (@scandir($this->tmp) !== false) {
+            chmod($this->tmp, 0755);
+            $this->markTestSkipped('root で動かしているので、権限を外しても読めてしまう');
+        }
+
+        try {
+            $this->expectException(RuntimeException::class);
+            (new MarkerScanner)->scan($this->tmp);
+        } finally {
+            chmod($this->tmp, 0755);
+        }
+    }
+
+    #[Test]
+    public function blade_で同じ行に_コメントとコードが並ぶ行は_コード行として指す(): void
+    {
+        $result = $this->scanFiles([
+            'a.blade.php' => implode("\n", [
+                '{{-- KARI(Q-001): 表の中身 --}}',
+                '{{-- a --}}<td>{{ $slot }}</td>{{-- b --}}',
+                '<p>3 行目</p>',
+                '',
+            ]),
+        ]);
+
+        $this->assertSame(
+            [['Q-001', 2, '{{-- a --}}<td>{{ $slot }}</td>{{-- b --}}']],
+            array_map(fn (array $m) => [$m['code'], $m['line'], $m['snippet']], $result['markers']),
+        );
+    }
+
+    #[Test]
+    public function blade_の目印のあとにコードが続く行は_invalid_format_にする(): void
+    {
+        $result = $this->scanFiles([
+            'a.blade.php' => "{{-- KARI(Q-001): 説明 --}}<p>{{ \$price }}</p>{{-- b --}}\n<p>x</p>\n",
+        ]);
+
+        $this->assertSame([], $result['markers']);
+        $this->assertSame([['type' => 'invalid_format', 'code' => 'Q-001', 'file' => 'a.blade.php', 'line' => 1]], $result['warnings']);
+    }
+
+    #[Test]
+    public function 説明に空白が長く続いても_目印として拾う(): void
+    {
+        $files = [];
+        foreach ([140, 145, 300, 3000] as $n) {
+            $files["slash-{$n}.php"] = '// KARI(Q-001): a'.str_repeat(' ', $n)."b  \r\n\$a = 1;\n";
+            $files["blade-{$n}.blade.php"] = '{{-- KARI(Q-002): a'.str_repeat(' ', $n)."b --}}\n<p>x</p>\n";
+            $files["nodesc-{$n}.php"] = '// KARI(Q-003)'.str_repeat(' ', $n)."\n\$c = 3;\n";
+        }
+        $result = $this->scanFiles($files);
+
+        $this->assertCount(12, $result['markers']);
+        foreach ($result['markers'] as $marker) {
+            $this->assertMatchesRegularExpression('/^(a {140,}b)?$/', $marker['description'], $marker['file']);
+        }
+        // 2 つ目以降の duplicate_code だけで、invalid_format は出ない
+        $this->assertSame(['duplicate_code'], array_values(array_unique(array_column($result['warnings'], 'type'))));
+    }
+
+    #[Test]
+    public function 名前が_utf_8_でないファイルとフォルダは_unreadable_file_にし_ほかは読み続ける(): void
+    {
+        $this->scanFiles(['ok.php' => "// KARI(Q-001): 読める\n\$a = 1;\n"]);
+        $badFile = "{$this->tmp}/caf\xE9.php";
+        $badDir = "{$this->tmp}/d\xE9";
+        if (@file_put_contents($badFile, "// KARI(Q-002)\n\$b = 2;\n") === false || ! @mkdir($badDir)) {
+            $this->markTestSkipped('この OS では UTF-8 でない名前のファイルを作れない');
+        }
+        file_put_contents("{$badDir}/x.php", "// KARI(Q-003)\n\$c = 3;\n");
+        file_put_contents("{$this->tmp}/caf\xE9.txt", 'KARI(Q-004)');
+
+        $result = (new MarkerScanner)->scan($this->tmp);
+
+        $this->assertSame(['Q-001'], array_column($result['markers'], 'code'));
+        $this->assertSame([
+            ['type' => 'unreadable_file', 'file' => mb_scrub("caf\xE9.php", 'UTF-8'), 'line' => 0],
+            ['type' => 'unreadable_file', 'file' => mb_scrub("d\xE9", 'UTF-8').'/', 'line' => 0],
+        ], $result['warnings']);
+        // JSON にできる（できなければ JsonException）
+        json_encode($result, JSON_THROW_ON_ERROR);
+    }
+
+    #[Test]
+    public function ファイル名の_バックスラッシュは区切りにしない(): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $this->markTestSkipped('Windows ではファイル名に \\ を使えない');
+        }
+        $result = $this->scanFiles(['a\\b.php' => "// KARI(Q-001)\n\$a = 1;\n"]);
+
+        $this->assertSame(['a\\b.php'], array_column($result['markers'], 'file'));
+        $this->assertSame([], $result['warnings']);
     }
 
     #[Test]
