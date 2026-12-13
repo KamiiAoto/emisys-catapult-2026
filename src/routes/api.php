@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\KariController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectMemberController;
+use App\Http\Controllers\Api\QuestionController;
 use App\Http\Controllers\Auth\SessionController;
 use Illuminate\Support\Facades\Route;
 
@@ -23,4 +24,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/karis/{kari}', [KariController::class, 'show']);
     Route::patch('/karis/{kari}', [KariController::class, 'update']);
     Route::patch('/karis/{kari}/status', [KariController::class, 'updateStatus']);
+
+    // docs/api.md 7 章（B4 #23）
+    Route::post('/karis/{kari}/questions/generate', [QuestionController::class, 'generate']);
+    Route::post('/karis/{kari}/questions', [QuestionController::class, 'store']);
+    Route::get('/questions/{question}', [QuestionController::class, 'show']);
+    Route::patch('/questions/{question}', [QuestionController::class, 'update']);
+    Route::post('/questions/{question}/send', [QuestionController::class, 'send']);
+    Route::post('/questions/{question}/close', [QuestionController::class, 'close']);
 });

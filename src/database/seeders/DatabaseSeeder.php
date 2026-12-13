@@ -14,6 +14,7 @@ use App\Models\KariStatusHistory;
 use App\Models\Project;
 use App\Models\Question;
 use App\Models\User;
+use App\Queries\KariInputHash;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -227,11 +228,15 @@ class DatabaseSeeder extends Seeder
             'provider' => 'fake',
             'model' => 'fake',
             'prompt_version' => 'v1',
-            // 本物の指紋の求め方は A1・A2 で決める。ここでは形だけ
-            'input_hash' => hash('sha256', $kari->code.$kari->description.$kari->reason.$kari->alternatives),
+            // 7-5 の ai_stale と同じ決まりで作る（作った直後なので false になる）。正式な決まりは A1・A2 で決める
+            'input_hash' => KariInputHash::of($kari),
             'input_tokens' => 320,
             'output_tokens' => 85,
-            'response' => ['body' => $aiBody, 'options' => array_map(fn ($o) => ['label' => $o], $options)],
+            'response' => [
+                'body' => $aiBody,
+                'options' => array_map(fn ($o) => ['label' => $o], $options),
+                'warnings' => ['キャンセル料をいくらにするかは、この質問には入れていません。'],
+            ],
         ]);
 
         $question = $kari->questions()->create([
