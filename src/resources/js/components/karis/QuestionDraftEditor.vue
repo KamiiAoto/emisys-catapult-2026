@@ -3,7 +3,7 @@
 // - question が null なら、新しく手で書く（7-2）。下書きがあれば、それを直す（7-3）
 // - 「お客様に送る」は、直した所があれば先に保存してから送る（7-4）。送ると回答用のリンクが返る
 // - AI の案（ai_body）と注意（ai_warnings）は、送る前に読めるように出す。仮置きの情報が変わった（ai_stale）ときは知らせる
-// 親に知らせること：saved（保存した下書き）・sent（7-4 の返事）・regenerate（AI で作り直したい）・cancel（新しく書くのをやめた）
+// 親に知らせること：saved（保存した下書き）・sent（7-4 の返事）・send-failed（送る前に保存したが、送れなかった。保存した下書きを渡す）・regenerate（AI で作り直したい）・cancel（新しく書くのをやめた）
 // - 保存・送る・AI で作っている間は、入力欄も触れないようにする（返事で書きかけが消えないように）
 // - 送っている途中に、ほかの画面（別の仮置きも）へ移ろうとしたら・タブを閉じようとしたら確かめる（回答用のリンクは、送った時の返事にしか無い）
 // - 保存中・送っている間の印は、仮置きごとに部品の外に持つ（composables/useKariPending.js・PR #73 のレビュー 1）
@@ -25,7 +25,7 @@ const props = defineProps({
     busy: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['saved', 'sent', 'regenerate', 'cancel']);
+const emit = defineEmits(['saved', 'sent', 'send-failed', 'regenerate', 'cancel']);
 
 // 入力欄。選択肢は、並べた順にサーバが A・B・C… を振る（7-2）
 const form = reactive({ body: '', dev_note: '', options: [] });
@@ -183,16 +183,25 @@ async function send() {
         return;
     }
     await withKariPending(pending, 'sending', props.owner, async () => {
+        // 送る前に保存した下書き（保存しなかったときは null）
+        let saved = null;
         try {
             let question = props.question;
             if (changed.value) {
                 question = await save();
+                saved = question;
                 emit('saved', question);
             }
             const res = await api.post(`/api/questions/${question.id}/send`);
             emit('sent', res.data);
         } catch (e) {
             showError(e, '送ることが');
+            // 送る前に保存してから送れなかったときは、保存した下書きを渡して、親に読み直してもらう。
+            // 親は送る途中の保存の後に読み直さない（送った後に読み直すため）ので、このままだと保存の返事のまま残る。
+            // 保存を待つ間に理由を保存していると、保存の返事は「AI の案が古い」（ai_stale）を知らない（PR #73 の任意の指摘）
+            if (saved) {
+                emit('send-failed', saved);
+            }
         }
     });
 }
@@ -239,7 +248,8 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
         >
             <p>
                 ⚠ AI が案を作った後で、仮置きの情報（理由・ほかの候補など）が変わりました。
-                AI で作り直すか、このまま直して使うかを選んでください。
+                今の情報に案が合っているかを確かめて、AI で作り直すか、このまま直して使うかを選んでください。
+                理由とほかの候補は AI に送らないので、作り直しても案には入りません。
             </p>
             <BaseButton
                 variant="secondary"
