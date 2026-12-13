@@ -248,7 +248,8 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
         >
             <p>
                 ⚠ AI が案を作った後で、仮置きの情報（理由・ほかの候補など）が変わりました。
-                AI で作り直すか、このまま直して使うかを選んでください。
+                今の情報に案が合っているかを確かめて、AI で作り直すか、このまま直して使うかを選んでください。
+                理由とほかの候補は AI に送らないので、作り直しても案には入りません。
             </p>
             <BaseButton
                 variant="secondary"
