@@ -1,8 +1,9 @@
 // API を呼ぶ部品。画面からは必ずこれを通す（fetch を画面に直接書かない）。
 //
 // モックと本物の切り替え：
-// - 開発中（npm run dev）は、モック（例の JSON＝resources/api-examples/）を返す。
-// - 本物の API につなぐときは、src/.env に VITE_API_MOCK=false と書いて、Vite（node コンテナ）を起動し直す。
+// - ふだんは本物の API を呼ぶ（GitHub でログインして使う。準備は README の「はじめての準備」）。
+// - src/.env に VITE_API_MOCK=true と書いて Vite（node コンテナ）を起動し直すと、開発中（npm run dev）だけ
+//   モック（例の JSON＝resources/api-examples/）を返す。API がまだ無い画面を先に作るとき用。
 // - 本番の build（npm run build）では、いつも本物を呼ぶ。
 //
 // 使い方：
@@ -12,7 +13,7 @@
 import { ApiError } from './ApiError';
 import { mockRequest } from './mock';
 
-export const isMock = import.meta.env.DEV && import.meta.env.VITE_API_MOCK !== 'false';
+export const isMock = import.meta.env.DEV && import.meta.env.VITE_API_MOCK === 'true';
 
 function readCookie(name) {
     const hit = document.cookie.split('; ').find((row) => row.startsWith(`${name}=`));
