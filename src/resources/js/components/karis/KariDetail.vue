@@ -1,7 +1,8 @@
 <script setup>
 // 仮置き詳細と質問作成（F4 #17・API 仕様 6-2〜6-4・7-1〜7-4）。困りごと③「直す場所」と、必須条件1「理由」の画面。
 // - 場所（ファイル・行・抜粋）と目印の説明。警告は、言葉のバッジと「何をすればよいか」の一言（utils/kariAdvice.js）で出す
-// - 理由とほかの候補は、コードのコメントには書かず、この画面で入れる（PR #54）。AI が質問を作るときの材料になる（7-1）
+// - 理由とほかの候補は、コードのコメントには書かず、この画面で入れる（PR #54）。お客様には見せず、AI にも送らない
+//   （AI に送るのは、仮置きの説明と目印のすぐ下のコードの 1 行だけ＝docs/ai.md 2.3・PR #56）
 // - 質問：AI で作る（7-1）か、手で書く（7-2）→ 下書きを直す（7-3）→ 送る（7-4）。AI で作れなかったときは、手で書く欄を開く
 //   1つの仮置きに、終わっていない質問（下書き・回答待ち）は1つまで。送った後・回答の後の中身は、質問詳細（F5）で見る
 // - 「修正済みにする」と、その取消し（6-4）。状態の履歴（いつ・誰が・何から何へ）
@@ -265,10 +266,28 @@ async function onSaved(question) {
     const whileSending = !!pending.sending;
     await reload();
     // 保存を待っている間に理由を保存していると、返ってきた下書きは「AI の案が古い」（ai_stale）を知らない。
-    // 読み直して、今の下書きにする（PR #73 のレビュー 3）。送る途中の保存は、送った後に読み直すので飛ばす。
+    // 読み直して、今の下書きにする（PR #73 のレビュー 3）。送る途中の保存は、送った後に読み直すので飛ばす
+    // （送れなかったときは、下の onSendFailed で下書きだけを読み直す）。
     // 仮置きを読み直せなかったときも飛ばす（古い仮置きを見て、保存した下書きの欄を消さない＝PR #73 のレビュー）
     if (!whileSending && !error.value) {
         await loadDraft();
+    }
+}
+
+// 送る前に保存したが、送れなかったとき（7-4 の失敗）。送る途中の保存の後は読み直していないので、ここで保存した下書きを読み直す（7-5）。
+// 保存を待つ間に理由を保存していると、保存の返事は ai_stale を知らず、「仮置きの情報が変わりました」が消えたままになる（PR #73 の任意の指摘）。
+// 仮置きは読み直さない（PR #96 のレビュー）。読み直すと、7-4 がサーバでは済んでいた（返事が届かない）か、ほかの人が先に送っていた（409）ときに
+// 下書きの欄ごと「送れなかった」が消える。遅れて届いた読み直しで、もう一度送っている・書いている下書きの欄も消える。
+// 下書きがもう draft でない（送られていた）ときは、欄をそのままにする。後から下書きを読んだ・保存した・送ったときは、この返事を捨てる
+async function onSendFailed(question) {
+    const mine = ++draftLoad;
+    try {
+        const res = await api.get(`/api/questions/${question.id}`);
+        if (mine === draftLoad && res.data.status === 'draft') {
+            draft.value = res.data;
+        }
+    } catch {
+        // 読めなかったときは、保存の返事のまま（送れなかったことは、下書きの欄に出ている）
     }
 }
 
@@ -502,7 +521,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                     仮に決めた理由とほかの候補
                 </h2>
                 <p class="text-xs text-gray-500">
-                    コードのコメントには書かず、ここに入れます。AI が質問を作るときの材料になります（お客様には見えません）。
+                    コードのコメントには書かず、ここに入れます。お客様には見えず、AI にも送りません。AI の案を確かめるときや、質問を手で書くときに見てください。
                 </p>
                 <div>
                     <label
@@ -609,13 +628,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                 <!-- まだ聞いていない：AI で作る・手で書く -->
                 <template v-if="canCreate && !draft && !writingByHand">
                     <p class="text-sm text-gray-700">
-                        AI が、この仮置きの説明・理由・ほかの候補・コードから、お客様向けの質問文と選択肢の案を作ります。送る前に確かめて、直せます。
-                    </p>
-                    <p
-                        v-if="!kari.reason && !kari.alternatives"
-                        class="text-xs text-gray-500"
-                    >
-                        上の「理由とほかの候補」を先に入れると、AI の案がよくなります。
+                        AI が、この仮置きの説明と、目印のすぐ下のコードの 1 行から、お客様向けの質問文と選択肢の案を作ります（理由とほかの候補は AI に送りません）。送る前に確かめて、直せます。
                     </p>
                     <div class="flex flex-wrap gap-2">
                         <BaseButton
@@ -678,6 +691,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         :busy="generating || waitingOther"
                         @saved="onSaved"
                         @sent="onSent"
+                        @send-failed="onSendFailed"
                         @regenerate="regenerate"
                         @cancel="writingByHand = false"
                     />
