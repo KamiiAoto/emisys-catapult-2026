@@ -46,6 +46,16 @@ class GraphTablesTest extends TestCase
     }
 
     #[Test]
+    public function ダミーのリンクは_取込みもプロジェクトもそろう(): void
+    {
+        $link = GraphKariLink::factory()->create();
+        $import = $link->run->import;
+
+        $this->assertSame($import->id, $link->kariLocation->import_id);
+        $this->assertSame($import->project_id, $link->kariLocation->kari->project_id);
+    }
+
+    #[Test]
     public function 読む側は_完了していて被覆のある_id_が一番大きい_run_を使う(): void
     {
         $import = Import::factory()->create();
@@ -56,8 +66,11 @@ class GraphTablesTest extends TestCase
             'coverage_detail' => ['diagnostics' => []],
         ]);
 
-        $make(['coverage_status' => 'complete_for_declared_scope']);
-        $expected = $make([]);
+        $latestId = fn () => GraphRun::latestPublished($import->id)?->id;
+
+        $partial = $make([]);
+        $this->assertSame($partial->id, $latestId());
+        $expected = $make(['coverage_status' => 'complete_for_declared_scope']);
         $make(['status' => 'processing']);
         $make(['status' => 'failed']);
         $make(['coverage_status' => 'failed']);
@@ -66,10 +79,8 @@ class GraphTablesTest extends TestCase
         $make(['extractor_version' => 'legacy']);
         $make(['import_id' => Import::factory()->create()->id]);
 
-        $latest = GraphRun::latestPublished($import->id);
-        $this->assertNotNull($latest);
-        $this->assertSame($expected->id, $latest->id);
-        $this->assertSame(['diagnostics' => []], $latest->coverage_detail);
+        $this->assertSame($expected->id, $latestId());
+        $this->assertSame(['diagnostics' => []], $expected->refresh()->coverage_detail);
     }
 
     #[Test]
@@ -97,7 +108,10 @@ class GraphTablesTest extends TestCase
         $this->assertFalse(Schema::hasColumn('graph_runs', 'coverage_detail'));
         $this->assertSame(2, DB::table('graph_kari_links')->count());
 
+        // node_id が空の行どうしの重複では止まらない（G6 で守る）
         DB::table('graph_kari_links')->where('id', $duplicate)->delete();
+        $unmatched = ['node_id' => null, 'status' => 'unmatched'] + $row;
+        DB::table('graph_kari_links')->insert([$unmatched, $unmatched]);
         $migration->up();
 
         $old = GraphRun::findOrFail($run);
@@ -106,7 +120,8 @@ class GraphTablesTest extends TestCase
         $this->assertNull(GraphRun::latestPublished($import->id));
         $this->assertSame('old-key', $old->nodes->sole()->node_key);
         $this->assertSame('old-edge', $old->edges->sole()->edge_key);
-        $this->assertSame($node, $old->kariLinks->sole()->node_id);
+        $this->assertSame($node, $old->kariLinks->whereNotNull('node_id')->sole()->node_id);
+        $this->assertSame(3, $old->kariLinks->count());
     }
 
     private function assertRejected(callable $write): void

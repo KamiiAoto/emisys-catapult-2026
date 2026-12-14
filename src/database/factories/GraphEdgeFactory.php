@@ -23,7 +23,7 @@ class GraphEdgeFactory extends Factory
             'edge_key' => hash('sha256', fake()->unique()->uuid()),
             // 両端は同じ graph_run の点にする（複合外部キー）
             'source_node_id' => fn (array $a) => GraphNode::factory()->create(['graph_run_id' => $a['graph_run_id']]),
-            'target_node_id' => fn (array $a) => GraphNode::factory()->create(['graph_run_id' => $a['graph_run_id']]),
+            'target_node_id' => fn (array $a) => GraphNode::factory()->create(['graph_run_id' => $a['graph_run_id'], 'type' => 'CLASS', 'name' => 'Example']),
         ];
     }
 }

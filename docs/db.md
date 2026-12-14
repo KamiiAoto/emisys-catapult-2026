@@ -230,7 +230,7 @@ erDiagram
 
 - `type`・`origin`・`match_level`・`basis` などに入る値の意味は `docs/graph.md` に従う。
 - `node_key`・`edge_key` には、元の文字列の SHA-256（16 進小文字 64 桁）を入れる。同じ行で同じメソッドを 2 回呼んでも別の辺になるよう、出現順も元の文字列に入れる。MySQL の照合順序は大文字と小文字を区別しないので、パスをそのまま入れると `app/Foo.php` と `app/foo.php` が重複になるため。
-- **保存の順**：`processing` の行を先に確定する → 解析と検証は DB に書かずに済ませる → 1 つのトランザクションで点・辺・被覆を保存し、最後に `succeeded` にする。失敗したら取り消して `failed` にし、理由を `coverage_detail` の `diagnostics` に残す。保存の処理は、抽出器（#102）の後の PR で入れる。
+- **保存の順**：`processing` の行を先に確定する → 解析と検証は DB に書かずに済ませる → 1 つのトランザクションで点・辺・被覆を保存し、最後に `succeeded` にする。失敗したら取り消して `failed` にし、理由を `coverage_detail` の `diagnostics` に残す。MySQL は JSON のキーを並べ替えて持つので、`coverage_detail` を比べるときはキーの順に頼らない。保存の処理は、抽出器（#102）の後の PR で入れる。
 - `coverage_status` は、解析が終わるまで空。終わったら `complete_for_declared_scope`／`partial`／`failed`。`status`（保存まで終わったか）とは分ける。解析は終わったが保存に失敗したときは、`status` だけが `failed` になる。
 - グラフが失敗しても、取込み（`imports`）は成功のままにする。グラフがなくても一覧や質問は使えるため。
 - **読む側が使う run**：その取込みの `succeeded` のうち、被覆が `complete_for_declared_scope` か `partial` で、`coverage_detail` があり、id が一番大きいもの（`GraphRun::latestPublished()`）。`partial` は不完全だと分かるように返す。リンクの行がない間は `unmatched` ではなく「まだ照合していない」。
