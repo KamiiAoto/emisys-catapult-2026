@@ -114,6 +114,42 @@ class AnswerStoreApiTest extends TestCase
         $this->getJson("/api/answer/{$token}")->assertStatus(410)->assertJsonPath('reason', 'answered');
     }
 
+    /**
+     * 最初の確かめとロックのあいだに、別の回答が入ったとき（同時に 2 回送られたとき）。
+     * ロックした後の ensureUsable() を消すと、このテストが落ちる。
+     * 割り込ませた回答も 8-2 のトランザクションの中で書くので、410 で一緒に消える。件数ではなく 410 の理由で確かめる
+     */
+    #[Test]
+    public function ロックの前に別の回答が入っていたら_410_answered(): void
+    {
+        [$question, $token, $options] = $this->sentQuestion();
+        $this->beforeLock(function () use ($question, $options) {
+            Answer::create(['question_id' => $question->id, 'question_option_id' => $options[0]->id]);
+            Question::whereKey($question->id)->update(['status' => QuestionStatus::Closed]);
+        });
+
+        $this->postJson("/api/answer/{$token}", ['body' => 'やっぱり B'])
+            ->assertStatus(410)
+            ->assertJsonPath('reason', 'answered');
+    }
+
+    /**
+     * 最初の確かめとロックのあいだに、質問が取り下げられたとき（7-6 と同時）
+     */
+    #[Test]
+    public function ロックの前に取り下げられていたら_410_closed_で_回答は残らない(): void
+    {
+        [$question, $token] = $this->sentQuestion();
+        $this->beforeLock(fn () => Question::whereKey($question->id)->update(['status' => QuestionStatus::Closed]));
+
+        $this->postJson("/api/answer/{$token}", ['body' => '答え'])
+            ->assertStatus(410)
+            ->assertJsonPath('reason', 'closed');
+
+        $this->assertSame(0, Answer::count());
+        $this->assertSame(KariStatus::Asked, $question->kari->fresh()->status);
+    }
+
     #[Test]
     public function 取り下げた質問は_410_closed(): void
     {
@@ -170,6 +206,21 @@ class AnswerStoreApiTest extends TestCase
         // API が足した履歴：送った（unasked → asked）・回答が来た（asked → answered）
         $this->assertSame([['unasked', 'asked', 'question_sent'], ['asked', 'answered', 'answered']], $kari->statusHistories()->orderBy('id')->get()
             ->map(fn ($h) => [$h->from_status?->value, $h->to_status->value, $h->cause->value])->all());
+    }
+
+    /**
+     * 8-2 が仮置きを読んだ直後（質問を読み直す前）に、1 回だけ $race を動かす（先に通った別のリクエストの代わり）。
+     * 8-2 は最初の確かめのあとで、はじめて仮置きを読む
+     */
+    private function beforeLock(callable $race): void
+    {
+        $done = false;
+        Kari::retrieved(function () use (&$done, $race) {
+            if (! $done) {
+                $done = true;
+                $race();
+            }
+        });
     }
 
     /**
