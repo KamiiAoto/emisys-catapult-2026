@@ -12,6 +12,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * AI を呼んだ記録（古くなったかの判定・費用の上限）。秘密値は入れない
+ *
+ * @property AiRequestStatus $status casts() で enum にする（PHPStan がマイグレーションの string と読まないように書く）
+ * @property array<string, mixed>|null $response
  */
 #[Fillable(['kari_id', 'question_id', 'requested_by', 'status', 'provider', 'model', 'prompt_version', 'input_hash', 'input_tokens', 'output_tokens', 'response'])]
 class AiRequest extends Model
