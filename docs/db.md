@@ -146,7 +146,7 @@ erDiagram
         bigint import_id FK
         string status "processing／succeeded／failed"
         string extractor_version
-        string coverage_status "解析終了まで NULL"
+        string coverage_status "解析が終わるまで空"
         json coverage_detail "解析結果・診断（空でもよい）"
     }
     graph_nodes {
@@ -228,11 +228,13 @@ erDiagram
 | `graph_edges` | `type`・`status`・`origin`(20)、`site_path`(1024・空可)、`site_line`（空可） |
 | `graph_kari_links` | `match_level`・`precision`(20・空可)、`basis`(64)、`reason`(64・空可) |
 
-- `node_key`・`edge_key` には、元の文字列の SHA-256（16 進小文字 64 桁）を入れる。MySQL の照合順序は大文字と小文字を区別しないので、パスをそのまま入れると `app/Foo.php` と `app/foo.php` が重複になるため。
+- `type`・`origin`・`match_level`・`basis` などに入る値の意味は `docs/graph.md` に従う。
+- `node_key`・`edge_key` には、元の文字列の SHA-256（16 進小文字 64 桁）を入れる。同じ行で同じメソッドを 2 回呼んでも別の辺になるよう、出現順も元の文字列に入れる。MySQL の照合順序は大文字と小文字を区別しないので、パスをそのまま入れると `app/Foo.php` と `app/foo.php` が重複になるため。
 - **保存の順**：`processing` の行を先に確定する → 解析と検証は DB に書かずに済ませる → 1 つのトランザクションで点・辺・被覆を保存し、最後に `succeeded` にする。失敗したら取り消して `failed` にし、理由を `coverage_detail` の `diagnostics` に残す。保存の処理は、抽出器（#102）の後の PR で入れる。
-- `coverage_status` は、解析が終わるまで空。終わったら `complete_for_declared_scope`／`partial`／`failed`。`status`（保存まで終わったか）とは分ける。
-- **読む側が使う run**：その取込みの `succeeded` のうち、被覆が `complete_for_declared_scope` か `partial` で、id が一番大きいもの（`GraphRun::latestPublished()`）。`partial` は不完全だと分かるように返す。リンクの行がない間は `unmatched` ではなく「まだ照合していない」。
-- **リンクの重複**：`node_id` が空の行どうしの重複と、`linked`・`ambiguous` の混在は、一意制約では止まらない。G6（#63）の保存で守る。
+- `coverage_status` は、解析が終わるまで空。終わったら `complete_for_declared_scope`／`partial`／`failed`。`status`（保存まで終わったか）とは分ける。解析は終わったが保存に失敗したときは、`status` だけが `failed` になる。
+- グラフが失敗しても、取込み（`imports`）は成功のままにする。グラフがなくても一覧や質問は使えるため。
+- **読む側が使う run**：その取込みの `succeeded` のうち、被覆が `complete_for_declared_scope` か `partial` で、`coverage_detail` があり、id が一番大きいもの（`GraphRun::latestPublished()`）。`partial` は不完全だと分かるように返す。リンクの行がない間は `unmatched` ではなく「まだ照合していない」。
+- **リンクの重複**：`node_id` が空の行どうしの重複と、`linked`・`ambiguous` の混在は、一意制約では止まらない。G6（#63）の保存で、`graph_runs` の行をロックし、その run のリンクがまだないことを確かめてから、まとめて入れて守る。
 - **列を足す前からある行**：値が分からないので、`extractor_version`・`type`・`basis` などは `legacy`、名前とパスは空文字、行は 0 にし、読む側は使わない。この既定値は前からある行のためのもので、新しく保存するときは必ず値を入れる。同じ候補のリンクが既に重複しているときは、マイグレーションを始める前に止まる（自動では消さない）。
 
 ## 4. 取込みのルール（K2・K3）
@@ -268,7 +270,7 @@ erDiagram
 | 質問をいつ送り、誰が承認したか | `questions.sent_at`・`sent_by` |
 | AI の案が古くなったか | `questions.ai_request_id` がさす `ai_requests.input_hash` と、今の仮置きの情報の指紋が違う（下書きだけ） |
 | AI の費用・回数（上限） | `ai_requests` のトークン数・件数を数える |
-| 仮置きがコードのどの関数にあるか | 同じ取込みの `graph_runs`（完了）の `graph_kari_links` |
+| 仮置きがコードのどの関数にあるか | 同じ取込みの、読む側が使う `graph_runs`（§3）の `graph_kari_links` |
 | 次に使える番号 | そのプロジェクトの `karis.code` の最大＋1 |
 
 ## 6. 仮置きの状態の流れ

@@ -62,6 +62,7 @@ class GraphTablesTest extends TestCase
         $make(['status' => 'failed']);
         $make(['coverage_status' => 'failed']);
         $make(['coverage_status' => null]);
+        $make(['coverage_detail' => null]);
         $make(['extractor_version' => 'legacy']);
         $make(['import_id' => Import::factory()->create()->id]);
 
