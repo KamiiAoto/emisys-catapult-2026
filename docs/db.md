@@ -3,7 +3,7 @@
 - タスク：C1（Issue #5）。マイグレーション・モデルは D1（Issue #12）でこの文書どおりに作る。
 - 2026-12-07 のチーム MTG で決めた形（案 v2）に、12/08 に決まったこと（PR #54・#55・#56 でのやりとり、取込みは GitHub の OAuth）を重ねた版。
 - **15 の表**：アプリの本体 10 表＋AI の呼び出し記録 1 表＋コード構造グラフ 4 表。
-- グラフの 4 表は、**表の名前とつながりだけを確定**する。列の細部は G1（#29）、AI の候補の表は G3（#38）を作るときに決める。
+- グラフの 4 表は、G1（#29・#102）の列案を含む。AI の候補の表は G3（#38）を作るときに決める。
 - 変えたいところがあれば、黙って外さずに、先にこの文書を直す PR を出す（`docs/architecture.md` と同じ）。
 
 ## 1. ER 図
@@ -144,17 +144,30 @@ erDiagram
     graph_runs {
         bigint id PK
         bigint import_id FK
-        string status "作成中／完了／失敗"
+        string status "processing／succeeded／failed"
+        string extractor_version
+        string coverage_status "解析終了まで NULL"
+        json coverage_detail "解析結果・診断（空でもよい）"
     }
     graph_nodes {
         bigint id PK
         bigint graph_run_id FK
         string node_key "run と組で一意"
+        string type
+        string name
+        string path
+        int start_line
+        int end_line
     }
     graph_edges {
         bigint id PK
         bigint graph_run_id FK
         string edge_key "run と組で一意"
+        string type
+        string status
+        string origin
+        string site_path "空でもよい"
+        int site_line "空でもよい"
         bigint source_node_id FK "(graph_run_id, id) で参照"
         bigint target_node_id FK "(graph_run_id, id) で参照"
     }
@@ -163,11 +176,15 @@ erDiagram
         bigint graph_run_id FK
         bigint kari_location_id FK
         bigint node_id FK "(graph_run_id, id) で参照・空でもよい"
+        string match_level "空でもよい"
+        string precision "空でもよい"
+        string basis
+        string reason "空でもよい"
         string status "linked／ambiguous／out_of_scope／unmatched（stale は G2 が返すだけで保存しない）"
     }
 ```
 - `created_at`・`updated_at` はどの表にも Laravel が付ける（図には意味のあるものだけ書いた）。
-- グラフの 4 表は、つながりに要る列だけを書いた。ほかの列は `docs/graph.md`（PR #55 §4.1）の案をもとに G1 で決める。
+- グラフの 4 表は §3 と [#29 の列案](https://github.com/KamiiAoto/emisys-catapult-2026/issues/29#issuecomment-7653022178) を参照。
 
 ## 2. 表の役割
 | 表 | 何を持つか | 主に使う Issue |
@@ -199,7 +216,16 @@ erDiagram
 | `answers` | `unique(question_id)` | 質問は 1 往復なので、二重登録は DB で止める。選択肢がその質問のものかは、B5 の入力チェックで確かめる |
 | `graph_nodes` | `unique(graph_run_id, node_key)`、`unique(graph_run_id, id)` | 後者は、辺とリンクから組で参照するため |
 | `graph_edges` | `unique(graph_run_id, edge_key)`、外部キー `(graph_run_id, source_node_id)` → `graph_nodes(graph_run_id, id)`（target も同じ） | 別の地図の点と結べない |
-| `graph_kari_links` | 外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)` | 「同じ取込みの目印とだけ結ぶ」は外部キーで守れないので、G6 で確かめる。`ambiguous` は候補の点ごとに 1 行 |
+| `graph_kari_links` | `unique(graph_run_id, kari_location_id, node_id)`、外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)` | 「同じ取込みの目印とだけ結ぶ」は外部キーで守れないので、G6 で確かめる。`ambiguous` は候補の点ごとに 1 行 |
+
+### G1 の追加列と公開条件（#102）
+
+- 新規マイグレーションで追加。括弧は文字数。空可の列以外は必須。
+- graph_runs の extractor_version(50)、coverage_status(40、空可)、coverage_detail(JSON、空可)。先に processing を確定し、DB 外で解析・検証後、点・辺・被覆・succeeded を同一トランザクションで保存。失敗時はロールバックし failed と diagnostics を別途記録する。coverage_status は解析後に complete_for_declared_scope／partial／failed を入れ、保存エラー時も解析結果と区別する。
+- 同一取込みで保存成功かつ被覆が完全または部分の最新 run（最大 id）だけを公開。partial はそのまま明示する。リンクなしは未照合。現時点の保存入口は隔離試験専用。K2 の manifest 契約と実取込みへの接続は保留。
+- graph_nodes は type(20)、name・path(1024)、start_line・end_line（符号なし整数、1 始まり、両端を含む）。graph_edges は type・status・origin(20)、site_path(1024、空可)、site_line（符号なし整数、空可）。新規キーは型・位置・名前や端点・出現順を含む配列の SHA-256（小文字16進64桁）。旧キー列の幅と履歴を維持する。
+- graph_kari_links は match_level・precision(20、空可)、basis(64)、reason(64、空可)。NULL の重複と状態混在、同一取込み検証は G6 の担当。既存の非 NULL 候補重複は DDL 前に検出し、自動削除しない。
+- 更新中は書込みを停止する。旧行の未記録情報は legacy、空文字、0 行で識別し、被覆は NULL のままにする。旧 run の状態と主外部キーを維持し、公開対象から除く。これらの既定値は互換用で、新規解析には使わない。
 
 ## 4. 取込みのルール（K2・K3）
 `docs/marker.md`（PR #54）の決まりと同じ。
@@ -316,3 +342,4 @@ stateDiagram-v2
 | 2026-12-09 | D1（#12）のマイグレーションと照らし合わせて、ER 図の説明に「空でもよい」とその理由を足した（23 列）。`answer_token_hash` の型を `char`（SHA-256）にした。`/schema-check` の照合で見つかったもの |
 | 2026-12-09 | §4 の 3 に、警告にしか出てこない新しい番号も仮置きを作る（場所の行はない）と書いた。PR #62 の担当B のレビューを受けて（`docs/marker.md` 6 章と同じ） |
 | 2026-12-09 | `graph_kari_links.status` から `stale` を外した。`stale` は G2 が返すだけで、G6 は保存を断る（PR #55 a6f7a44 で担当D が決めた）。列は文字列なのでマイグレーションは変えない |
+| 2026-12-13 | G1 #102 の隔離実装に合わせ、4 表の列、候補重複制約、公開条件と移行時の扱いを追加 |

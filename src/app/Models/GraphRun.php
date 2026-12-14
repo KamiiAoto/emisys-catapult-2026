@@ -10,9 +10,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * 取込みごとのコード構造グラフ（列の細部は G1 #29 で足す）
+ * @property array<string,mixed>|null $coverage_detail
+ *
+ * 取込みごとのコード構造グラフ
  */
-#[Fillable(['import_id', 'status'])]
+#[Fillable(['import_id', 'status', 'extractor_version', 'coverage_status', 'coverage_detail'])]
 class GraphRun extends Model
 {
     /** @use HasFactory<GraphRunFactory> */
@@ -48,5 +50,19 @@ class GraphRun extends Model
     public function kariLinks(): HasMany
     {
         return $this->hasMany(GraphKariLink::class);
+    }
+
+    protected function casts(): array
+    {
+        return ['coverage_detail' => 'array'];
+    }
+
+    /** The greatest run ID wins even when workers finish in reverse order. */
+    public static function latestPublished(int $importId): ?self
+    {
+        return self::query()->where('import_id', $importId)->where('status', 'succeeded')
+            ->where('extractor_version', '!=', 'legacy')
+            ->whereIn('coverage_status', ['complete_for_declared_scope', 'partial'])
+            ->whereNotNull('coverage_detail')->orderByDesc('id')->first();
     }
 }

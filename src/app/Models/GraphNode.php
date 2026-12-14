@@ -10,9 +10,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * グラフの点（列の細部は G1 #29 で足す）
+ * グラフの点
  */
-#[Fillable(['graph_run_id', 'node_key'])]
+#[Fillable(['graph_run_id', 'node_key', 'type', 'name', 'path', 'start_line', 'end_line'])]
 class GraphNode extends Model
 {
     /** @use HasFactory<GraphNodeFactory> */
