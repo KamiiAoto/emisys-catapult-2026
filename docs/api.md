@@ -313,7 +313,9 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
   { "repository_url": "https://github.com/example/reservation-app" }
   ```
   プロジェクトにも、送った物にも URL が無ければ 422（`errors.repository_url`）。
-- zip を送る場合：`multipart/form-data` で `file` に zip を入れる。
+- zip を送る場合：`multipart/form-data` で `file` に zip を入れる。zip を予備に残すか（Q1）が決まるまでは、`file` を送ると 422（`errors.file`）にする（K2 #30。黙って URL から取り込まないように）。
+- GitHub の URL は `https://github.com/持ち主/名前`（末尾の `.git`・`/` は付いていてもよい）。ほかの形は 422（`errors.repository_url`）。
+- 取込みはキューのジョブで動く。15 分たっても `processing` のままの取込みは、ジョブが止まったとみなして、次に取り込むときに `failed` にする（ずっと 409 にならないように）。
 
 返る（202）：例＝[`imports/store.json`](../src/resources/api-examples/imports/store.json)（`status` が `processing`）
 
@@ -581,3 +583,4 @@ AI を使わずに下書きを作る。
 | 2026-12-12 | 回答リンクの期限を 14 日に決めた（8章。B6 #25）。9章から外した。8-1 の `reason` は、回答済み・取り下げを期限切れより先に見ると書いた |
 | 2026-12-13 | PR #77・#93・#103 のレビューで続きに回した直しを入れた。2章の `unreadable_file` に、読めないフォルダ（`/` で終わる `file`）の下のファイルがすべて当たることを足した（`docs/marker.md`）。7-2 に上限を、7-3 に「下書きの間は `body` を空にできる」を足した（B4）。8-2 に、両方空の 422 の付き方・上限・確かめる順・仮置きが `asked` でないときの扱いを足した（B5） |
 | 2026-12-14 | PR #106 の担当D（ryo-tanaka-phys）の指摘に合わせて、7-2 の 422 の条件を「上限を超えたとき、または必須の質問文・各選択肢の文が空のとき」に直し、`dev_note` の空と選択肢 0 個は送れると書いた（B4 #93 の入力の決まり） |
+| 2026-12-15 | 5-5 に、zip を送ったときの 422、GitHub の URL の形、長く `processing` のままの取込みの扱いを足した（K2 #30） |

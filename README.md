@@ -85,3 +85,4 @@ feature/…  ○───○   ○───○   ○───○                
 - **`storage` に書けないエラー**（Linux・WSL で出やすい）：`docker compose exec app chown -R www-data:www-data storage bootstrap/cache`
 - **画面が真っ白**：`docker compose logs node` で Vite が起動しているか見る。
 - **`.env` を変えたのに反映されない**：`docker compose exec app php artisan config:clear`
+- **取込みが「取り込み中」のまま終わらない**：取込みは `queue` コンテナが動かす。`docker compose ps` で `queue` が動いているか、`docker compose logs queue` で止まった理由を見る。取込みの PHP のコードを直したときは `docker compose restart queue`（動いているワーカーは古いコードのまま）。
