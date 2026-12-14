@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * 目印の場所とグラフの点の結び付き。同じ取込みどうしかは G6 #63 で確かめる
  */
-#[Fillable(['graph_run_id', 'kari_location_id', 'node_id', 'status'])]
+#[Fillable(['graph_run_id', 'kari_location_id', 'node_id', 'status', 'match_level', 'precision', 'basis', 'reason'])]
 class GraphKariLink extends Model
 {
     /** @use HasFactory<GraphKariLinkFactory> */
