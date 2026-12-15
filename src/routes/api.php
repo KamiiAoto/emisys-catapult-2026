@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AnswerController;
+use App\Http\Controllers\Api\ImportController;
 use App\Http\Controllers\Api\KariController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectMemberController;
@@ -19,6 +20,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/projects', [ProjectController::class, 'store']);
     Route::get('/projects/{project}', [ProjectController::class, 'show']);
     Route::post('/projects/{project}/members', [ProjectMemberController::class, 'store']);
+
+    // docs/api.md 5-5〜5-7（K2 #30）
+    Route::post('/projects/{project}/imports', [ImportController::class, 'store']);
+    Route::get('/projects/{project}/imports', [ImportController::class, 'index']);
+    Route::get('/imports/{import}', [ImportController::class, 'show']);
 
     // docs/api.md 6 章（B3 #22）
     Route::get('/projects/{project}/karis', [KariController::class, 'index']);
