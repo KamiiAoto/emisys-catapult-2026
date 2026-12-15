@@ -8,12 +8,9 @@ use App\Enums\KariStatusCause;
 use App\Models\Import;
 use App\Models\Kari;
 use App\Models\KariLocation;
-use FilesystemIterator;
+use App\Support\ImportManifest;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
-use SplFileInfo;
 
 /**
  * 読み取り（K1）の結果を DB に反映する（K2 #30。docs/db.md §4・docs/marker.md 6 章）。
@@ -57,7 +54,7 @@ class ImportApplier
     public function apply(Import $import, string $root): void
     {
         $result = $this->scanner->scan($root);
-        $manifest = $this->manifest($root);
+        $manifest = ImportManifest::of($root);
 
         DB::transaction(function () use ($import, $root, $result, $manifest) {
             // 時間切れで failed にされた取込みは、反映しない（キューで長く待ったジョブが、あとから動いたとき）。
@@ -276,36 +273,5 @@ class ImportApplier
         }
 
         return explode("\n", $content);
-    }
-
-    /**
-     * 取り込んだファイル一覧の指紋（imports.manifest_sha256）。相対パスと中身のハッシュを、パスの順に並べたもののハッシュ。
-     * 同じ中身を取り込んだかどうかを、あとから比べられるようにする。シンボリックリンクはたどらない
-     */
-    private function manifest(string $root): string
-    {
-        $root = rtrim($root, '/');
-        $entries = [];
-        $files = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
-            RecursiveIteratorIterator::LEAVES_ONLY,
-            RecursiveIteratorIterator::CATCH_GET_CHILD,
-        );
-        /** @var SplFileInfo $file */
-        foreach ($files as $file) {
-            if ($file->isLink() || ! $file->isFile() || ! $file->isReadable()) {
-                continue;
-            }
-            $relative = substr($file->getPathname(), strlen($root) + 1);
-            $entries[$relative] = (string) hash_file('sha256', $file->getPathname());
-        }
-        ksort($entries, SORT_STRING);
-
-        $lines = [];
-        foreach ($entries as $path => $hash) {
-            $lines[] = "{$hash}  {$path}";
-        }
-
-        return hash('sha256', implode("\n", $lines));
     }
 }
