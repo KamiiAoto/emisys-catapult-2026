@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\ImportStatus;
 use App\Enums\KariStatus;
 use App\Enums\KariStatusCause;
+use App\Jobs\RunImport;
 use App\Models\Import;
 use App\Models\Kari;
 use App\Models\KariLocation;
@@ -210,6 +211,85 @@ class ImportApplierTest extends TestCase
         $this->importFrom($this->tree(['app/a.php' => "<?php\n// KARI(Q-001): 新しい説明\nf();\n"]));
 
         $this->assertSame('新しい説明', Kari::where('code', 'Q-001')->value('description'));
+    }
+
+    /**
+     * MySQL の TEXT（65,535 バイト）に入らない長さの行（#113 のレビュー A）。SQLite は止めないので、長さで確かめる
+     */
+    #[Test]
+    public function 目印の下の行と説明が長すぎれば_列に入るように切り詰め_ハッシュは全文のまま(): void
+    {
+        $longLine = 'INSERT INTO t VALUES ('.str_repeat("'x', ", 40_000).'1);';   // 約 200 KB
+        $longDescription = str_repeat('あ', 30_000);                               // 90,000 バイト
+        $this->importFrom($this->tree(['db/seed.sql' => "-- KARI(Q-007): {$longDescription}\n{$longLine}\n"]));
+
+        $kari = Kari::where('code', 'Q-007')->firstOrFail();
+        $location = $kari->locations()->sole();
+        $this->assertLessThanOrEqual(ImportApplier::MAX_TEXT_BYTES, strlen($location->snippet));
+        $this->assertStringStartsWith('INSERT INTO t VALUES (', $location->snippet);
+        $this->assertSame(hash('sha256', $longLine), $location->snippet_hash);
+        foreach ([(string) $location->description, (string) $kari->description] as $description) {
+            $this->assertLessThanOrEqual(ImportApplier::MAX_TEXT_BYTES, strlen($description));
+            // 文字の途中で切らない
+            $this->assertTrue(mb_check_encoding($description, 'UTF-8'));
+            $this->assertSame(intdiv(ImportApplier::MAX_TEXT_BYTES, 3), mb_strlen($description));
+        }
+    }
+
+    #[Test]
+    public function 長い行の目印だけ消えても_切り詰めた行で記録する(): void
+    {
+        $longLine = '$x = '.str_repeat('1 + ', 30_000).'1;';
+        $this->importFrom($this->tree(['a.php' => "<?php\n// KARI(Q-001): 仮\n{$longLine}\n"]));
+        $second = $this->importFrom($this->tree(['a.php' => "<?php\n{$longLine}\n"]));
+
+        $row = $second->kariLocations()->sole();
+        $this->assertFalse($row->marker_present);
+        $this->assertLessThanOrEqual(ImportApplier::MAX_TEXT_BYTES, strlen($row->snippet));
+        $this->assertSame(hash('sha256', $longLine), $row->snippet_hash);
+    }
+
+    #[Test]
+    public function パスが長すぎれば_列に入るように切り詰める(): void
+    {
+        $this->assertSame('app/a.php', ImportApplier::fitPath('app/a.php'));
+        $long = str_repeat('ディレクトリ/', 200).'a.php';
+        $this->assertSame(ImportApplier::MAX_PATH_CHARS, mb_strlen(ImportApplier::fitPath($long)));
+    }
+
+    /**
+     * 15 分たって failed にされた取込みのジョブが、あとから動いたとき（#113 のレビュー B）
+     */
+    #[Test]
+    public function 反映の前に失敗にされた取込みは_何も書かず_失敗のまま(): void
+    {
+        $import = Import::factory()->for($this->project)->create([
+            'status' => ImportStatus::Failed,
+            'error_message' => '取り込みが時間内に終わりませんでした。',
+            'warnings' => null,
+            'manifest_sha256' => null,
+        ]);
+
+        app(ImportApplier::class)->apply($import, base_path(self::SAMPLE.'/marked'));
+
+        $import->refresh();
+        $this->assertSame(ImportStatus::Failed, $import->status);
+        $this->assertSame('取り込みが時間内に終わりませんでした。', $import->error_message);
+        $this->assertNull($import->manifest_sha256);
+        $this->assertSame(0, Kari::count());
+        $this->assertSame(0, KariLocation::count());
+    }
+
+    #[Test]
+    public function 成功した取込みは_あとから失敗にしない(): void
+    {
+        $import = $this->importFrom(base_path(self::SAMPLE.'/marked'));
+
+        $this->assertFalse(RunImport::markFailed($import, '取り込みが時間内に終わりませんでした。'));
+
+        $this->assertSame(ImportStatus::Succeeded, $import->status);
+        $this->assertNull($import->error_message);
+        $this->assertNotNull($import->manifest_sha256);
     }
 
     #[Test]
