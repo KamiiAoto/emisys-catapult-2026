@@ -13,7 +13,7 @@
 - JSON の形を変えるときは、このファイル・例の JSON・Resource・テストを同じ PR で直す。
 - テストは `assertMatchesApiExample('<リソース>/<名前>', $response)` で、キーと型だけを比べる（値は比べない）。この仕組みは PR #57 で用意している。入るまでは [architecture.md](architecture.md) の2章のとおり、各テストで `assertJsonStructure` などを使う。
 - 例の `null` は「`null` だけ」の意味になる（PR #57 の形チェックの決まり）。そのため、例は次の形で書いた。
-  - 文字の項目は、値が無いときも `null` にせず、空文字 `""` で返す（1章）。`null` になるのは、日時と、入れ子のオブジェクトと、仮置きの履歴の最初の行の `from_status`（前の状態が無い）だけ。
+  - 文字の項目は、値が無いときも `null` にせず、空文字 `""` で返す（1章）。`null` になるのは、日時と、指す先が無いときの ID と、入れ子のオブジェクトと、仮置きの履歴の最初の行の `from_status`（前の状態が無い）だけ。
   - 1件を返す API で `null` になる項目があるものは、状態ごとに例のファイルを分けた（`show-draft`・`show-sent` など）。テストでは `assertMatchesApiExample(['questions/show', 'questions/show-sent', 'questions/show-draft'], $response)` のように、ありうる形を全部渡す。
   - 一覧の例には、`null` の要素と、値が入った要素を並べた。
   - 空になりうる配列（`warnings`・`options` など）も、形を確かめる例には1件以上入れた（例が `[]` だと、レスポンスも `[]` のときしか通らないため）。`imports/store.json` の `warnings` だけは `[]` のまま（受け付けた直後は必ず空。形は `imports/show.json` にある）。
@@ -60,9 +60,9 @@
 | 送る・返す形 | JSON。リクエストに `Accept: application/json` を付ける |
 | 項目名 | スネークケース（`created_at`）。DB に同じ意味の列があるものは、列名と同じにする |
 | 日時 | ISO 8601・日本時間（`2026-12-08T10:00:00+09:00`）。Laravel の既定（`2026-12-08T01:00:00.000000Z`）と形が違うので、Resource で `->toIso8601String()` を使い、`config/app.php` の `timezone` を `Asia/Tokyo` にする |
-| 値が無いとき | 文字の項目は空文字 `""`。日時と、入れ子のオブジェクトは `null`。文字の項目で `null` になるのは、仮置きの履歴の最初の行の `from_status`（前の状態が無い）だけ（6-2） |
+| 値が無いとき | 文字の項目は空文字 `""`。日時と、入れ子のオブジェクトは `null`。ID は、指す先が無いときは `null`（例：G5 #121 のグラフで、候補が複数あるときの `center`）。件数は、途中や失敗で数え終わっていないときも `0`（5-7 の `marker_count` など）。文字の項目で `null` になるのは、仮置きの履歴の最初の行の `from_status`（前の状態が無い）だけ（6-2） |
 | 並び順 | 一覧は、決まりが無ければ新しい順（作った日時の降順）。違うものは各 API に書く |
-| ID | 整数 |
+| ID | 整数（指す先が無いときは `null`。上の「値が無いとき」） |
 | 返す形 | 1件でも一覧でも `{ "data": ... }` で包む（Laravel の API Resource の形）。一覧に添える情報は `meta` に入れる（6-1）。一覧はページ分けしない（数十件の想定） |
 | ログイン | GitHub でログインする（4章）。ログインした後は Laravel Sanctum の SPA 認証（クッキー）。お客様の回答フォームだけはログインなし（8章） |
 | 権限 | 開発者は、自分がメンバーのプロジェクトだけ見られる・変えられる。URL にプロジェクトが無い API（`/api/karis/{kari}`・`/api/questions/{question}`・`/api/imports/{import}`）は、親のプロジェクトをたどってメンバーか確かめ、違えば 403。メンバーの中に役割の違いは無い（DB の `project_user` は役割を持たない）。「メンバーを足す」（5-4）も、メンバーなら誰でもできる（2026-12-08 の決定）。メンバーか確かめる仕組み（Policy）は、認証と同じ担当A が作る |
@@ -204,7 +204,7 @@
 - 戻ってきた後は、セッションのクッキーでログインした状態になる。そのあとの API は、同じクッキーを付けて呼ぶ（axios なら `withCredentials: true` と `withXSRFToken: true`）。POST などの前に、1回 `GET /sanctum/csrf-cookie` を呼んでクッキーを受け取る。
 - サーバ側で要る設定（B1）：`bootstrap/app.php` の `$middleware->statefulApi()`、`.env` の `SANCTUM_STATEFUL_DOMAINS=localhost:8080`、GitHub の OAuth App の ID と秘密の値（Laravel Socialite を使う想定。DB 設計 §7）。
 - 公開先（Laravel Cloud）では、`SANCTUM_STATEFUL_DOMAINS` を公開先のアドレスにする。
-- GitHub の OAuth App は戻り先（callback）の URL を 1 つしか持てないので、手元用と公開用の 2 つを作る（作り方と値を入れる所は `docs/deploy.md`）。
+- GitHub の OAuth App は、手元用と公開用の 2 つを作る（作り方と値を入れる所は `docs/deploy.md`）。
 - OAuth の権限（scope）は `repo` と `user:email`（2026-12-09 の決定。B1 #20）。`repo` は非公開のリポジトリを読むため（5-5）、`user:email` は確かめ済みのメールを読むため。`repo` は書き込みもできる権限だが、このトークンで GitHub に書き込む処理は作らない。
 
 ### 4-1. GitHub でログインする（入口）　`GET /auth/github`
@@ -329,7 +329,7 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 
 返る（200）：例＝[`imports/show.json`](../src/resources/api-examples/imports/show.json)。途中・失敗も同じ形（[`imports/store.json`](../src/resources/api-examples/imports/store.json)）。
 
-- `source_type`：`git`（GitHub の URL から。GitHub API で読んだときも `git`＝DB 設計の `imports.source_type` の値）か `zip`。`source`：URL かファイル名。`commit_sha`：`git` で取り込めたときのコミット。無ければ `""`。
+- `source_type`：`git`（GitHub の URL から。GitHub API で読んだときも `git`＝DB 設計の `imports.source_type` の値）か `zip`。`source`：URL かファイル名。`commit_sha`：GitHub から読んだコミット。読んだ後に取込みが失敗しても残る（どのコミットで失敗したかが分かるように。K2 #113）。`zip` のときと、コミットを読む前に失敗したとき、時間切れで失敗にしたときは `""`。
 - `marker_count`：その回に見つかった目印の数。`new_kari_count`：その回に初めて見つかった番号（新しく作った仮置き）の数。途中・失敗は 0。
 - `warnings`：読み取りの警告（DB の `imports.warnings`）。形は `docs/marker.md`（PR #54）の「警告」と同じ（`type`・`file`・`line`。`code` は、番号が読めた警告にだけ付く）。並びもそのまま（`file` の順・同じファイルの中は `line` の順）。K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file` と、K2 が足す `removal_unclear`（`code`・`file`・`line` 付き）が入る（DB 設計 §4 の 6）。画面は、プロジェクトの画面に「書式に合わない目印があります」のように出す。
 - `error_message`：失敗した理由（画面にそのまま出す文。DB の `imports.error_message`）。失敗でなければ `""`。
@@ -358,6 +358,7 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 
 - `description`：目印のコメントに書かれた説明（`// KARI(Q-001): 予約できる時間の単位が…` の `:` の後ろ）。取込みのたびに最新に書き換わる。無ければ `""`。
 - `locations`：場所の記録（`file_path`・`line`・すぐ下の1行の `snippet`）。`line` は、目印の行ではなく、すぐ下のコードの行。`import_id` が最新の取込みより古ければ、今は見つかっていない（前に見つかった場所）。`marker_present` が `false` なら、目印は消えたがコードは同じ場所にある。抜粋のハッシュは、サーバの中で判定に使うだけなので返さない。
+- 長すぎる値は、保存するときに切り詰める（DB 設計 §4 の 3。K2 #113）：`description`・`snippet` は 65,535 バイト（UTF-8 の文字の途中では切らない）、`file_path` は 1,024 字。
 - `latest_question`：一番新しい質問の `id` と状態。まだ質問を作っていなければ `null`。
 - `meta.next_code`：次に使える番号。画面に「次は Q-011」と出す（番号はアプリが発行しない。開発者か AI が、この番号でコードに目印を書く。2026-12-08 の決定）。
 
@@ -584,3 +585,4 @@ AI を使わずに下書きを作る。
 | 2026-12-13 | PR #77・#93・#103 のレビューで続きに回した直しを入れた。2章の `unreadable_file` に、読めないフォルダ（`/` で終わる `file`）の下のファイルがすべて当たることを足した（`docs/marker.md`）。7-2 に上限を、7-3 に「下書きの間は `body` を空にできる」を足した（B4）。8-2 に、両方空の 422 の付き方・上限・確かめる順・仮置きが `asked` でないときの扱いを足した（B5） |
 | 2026-12-14 | PR #106 の担当D（ryo-tanaka-phys）の指摘に合わせて、7-2 の 422 の条件を「上限を超えたとき、または必須の質問文・各選択肢の文が空のとき」に直し、`dev_note` の空と選択肢 0 個は送れると書いた（B4 #93 の入力の決まり） |
 | 2026-12-15 | 5-5 に、zip を送ったときの 422、GitHub の URL の形、長く `processing` のままの取込みの扱いを足した（K2 #30） |
+| 2026-12-15 | #108・#113 のレビューで頼まれた直しと、#121 のレビューで書いた直しを入れた。4章から OAuth App を 2 つ作る理由（戻り先を 1 つしか持てない）を外した（2026-08-14 から複数持てる。`docs/deploy.md` も同じ）。5-7 の `commit_sha` を、読んだ後に失敗しても残る形に直した。6-1 に、長すぎる値の切り詰めを足した。1章の「値が無いとき」に、指す先が無い ID は `null`・数え終わっていない件数は `0` と足した |
