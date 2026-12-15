@@ -3,7 +3,7 @@
 - タスク：C1（Issue #5）。マイグレーション・モデルは D1（Issue #12）でこの文書どおりに作る。
 - 2026-12-07 のチーム MTG で決めた形（案 v2）に、12/08 に決まったこと（PR #54・#55・#56 でのやりとり、取込みは GitHub の OAuth）を重ねた版。
 - **15 の表**：アプリの本体 10 表＋AI の呼び出し記録 1 表＋コード構造グラフ 4 表。
-- グラフの 4 表は、**表の名前とつながりだけを確定**する。列の細部は G1（#29）、AI の候補の表は G3（#38）を作るときに決める。
+- グラフの 4 表の列は G1（#29）で決めた（§3）。AI の候補の表は G3（#38）を作るときに決める。
 - 変えたいところがあれば、黙って外さずに、先にこの文書を直す PR を出す（`docs/architecture.md` と同じ）。
 
 ## 1. ER 図
@@ -144,17 +144,30 @@ erDiagram
     graph_runs {
         bigint id PK
         bigint import_id FK
-        string status "作成中／完了／失敗"
+        string status "processing／succeeded／failed"
+        string extractor_version
+        string coverage_status "解析が終わるまで空"
+        json coverage_detail "解析結果・診断（空でもよい）"
     }
     graph_nodes {
         bigint id PK
         bigint graph_run_id FK
         string node_key "run と組で一意"
+        string type
+        string name
+        string path
+        int start_line
+        int end_line
     }
     graph_edges {
         bigint id PK
         bigint graph_run_id FK
         string edge_key "run と組で一意"
+        string type
+        string status
+        string origin
+        string site_path "空でもよい"
+        int site_line "空でもよい"
         bigint source_node_id FK "(graph_run_id, id) で参照"
         bigint target_node_id FK "(graph_run_id, id) で参照"
     }
@@ -163,11 +176,15 @@ erDiagram
         bigint graph_run_id FK
         bigint kari_location_id FK
         bigint node_id FK "(graph_run_id, id) で参照・空でもよい"
+        string match_level "空でもよい"
+        string precision "空でもよい"
+        string basis
+        string reason "空でもよい"
         string status "linked／ambiguous／out_of_scope／unmatched（stale は G2 が返すだけで保存しない）"
     }
 ```
 - `created_at`・`updated_at` はどの表にも Laravel が付ける（図には意味のあるものだけ書いた）。
-- グラフの 4 表は、つながりに要る列だけを書いた。ほかの列は `docs/graph.md`（PR #55 §4.1）の案をもとに G1 で決める。
+- グラフの 4 表の文字数と、どの run を読むかは、§3 の「グラフの 4 表の列と、読む側の決まり」に書いた。
 
 ## 2. 表の役割
 | 表 | 何を持つか | 主に使う Issue |
@@ -199,7 +216,26 @@ erDiagram
 | `answers` | `unique(question_id)` | 質問は 1 往復なので、二重登録は DB で止める。選択肢がその質問のものかは、B5 の入力チェックで確かめる |
 | `graph_nodes` | `unique(graph_run_id, node_key)`、`unique(graph_run_id, id)` | 後者は、辺とリンクから組で参照するため |
 | `graph_edges` | `unique(graph_run_id, edge_key)`、外部キー `(graph_run_id, source_node_id)` → `graph_nodes(graph_run_id, id)`（target も同じ） | 別の地図の点と結べない |
-| `graph_kari_links` | 外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)` | 「同じ取込みの目印とだけ結ぶ」は外部キーで守れないので、G6 で確かめる。`ambiguous` は候補の点ごとに 1 行 |
+| `graph_kari_links` | `unique(graph_run_id, kari_location_id, node_id)`、外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)` | 「同じ取込みの目印とだけ結ぶ」は外部キーで守れないので、G6 で確かめる。`ambiguous` は候補の点ごとに 1 行 |
+
+### グラフの 4 表の列と、読む側の決まり（G1 #29）
+「空可」と書いたもの以外は必須。
+
+| 表 | 列（文字数） |
+|---|---|
+| `graph_runs` | `extractor_version`(50)、`coverage_status`(40・空可)、`coverage_detail`(JSON・空可) |
+| `graph_nodes` | `type`(20)、`name`・`path`(1024)、`start_line`・`end_line`（1 始まり。両端を含む） |
+| `graph_edges` | `type`・`status`・`origin`(20)、`site_path`(1024・空可)、`site_line`（空可） |
+| `graph_kari_links` | `match_level`・`precision`(20・空可)、`basis`(64)、`reason`(64・空可) |
+
+- `type`・`origin`・`match_level`・`basis` などに入る値の意味は `docs/graph.md` に従う。
+- `node_key`・`edge_key` には、元の文字列の SHA-256（16 進小文字 64 桁）を入れる。同じ行で同じメソッドを 2 回呼んでも別の辺になるよう、出現順も元の文字列に入れる。MySQL の照合順序は大文字と小文字を区別しないので、パスをそのまま入れると `app/Foo.php` と `app/foo.php` が重複になるため。
+- **保存の順**：`processing` の行を先に確定する → 解析と検証は DB に書かずに済ませる → 1 つのトランザクションで点・辺・被覆を保存し、最後に `succeeded` にする。失敗したら取り消して `failed` にし、理由を `coverage_detail` の `diagnostics` に残す。MySQL は JSON のキーを並べ替えて持つので、`coverage_detail` を比べるときはキーの順に頼らない。保存の処理は、抽出器（#102）の後の PR で入れる。
+- `coverage_status` は、解析が終わるまで空。終わったら `complete_for_declared_scope`／`partial`／`failed`。`status`（保存まで終わったか）とは分ける。解析は終わったが保存に失敗したときは、`status` だけが `failed` になる。
+- グラフが失敗しても、取込み（`imports`）は成功のままにする。グラフがなくても一覧や質問は使えるため。
+- **読む側が使う run**：その取込みの `succeeded` のうち、被覆が `complete_for_declared_scope` か `partial` で、`coverage_detail` があり、id が一番大きいもの（`GraphRun::latestPublished()`）。`partial` は不完全だと分かるように返す。リンクの行がない間は `unmatched` ではなく「まだ照合していない」。
+- **リンクの重複**：`node_id` が空の行どうしの重複と、`linked`・`ambiguous` の混在は、一意制約では止まらない。G6（#63）の保存で、`graph_runs` の行をロックし、その run のリンクがまだないことを確かめてから、まとめて入れて守る。
+- **列を足す前からある行**：値が分からないので、`extractor_version`・`type`・`basis` などは `legacy`、名前とパスは空文字、行は 0 にし、読む側は使わない。この既定値は前からある行のためのもので、新しく保存するときは必ず値を入れる。同じ候補のリンクが既に重複しているときは、マイグレーションを始める前に止まる（自動では消さない）。
 
 ## 4. 取込みのルール（K2・K3）
 `docs/marker.md`（PR #54）の決まりと同じ。
@@ -207,6 +243,7 @@ erDiagram
 1. 取り込むたびに `imports` に 1 行足す。失敗しても行は残す（`status = failed`、`error_message` に理由）。
 2. GitHub から、取り込む人（`imported_by`）のトークンでリポジトリを読む（§7）。読んだコミットを `commit_sha` に入れる。
 3. K1 の `markers` にある場所は、判定に関係なく `kari_locations` に `marker_present = true` で 1 行ずつ足す（同じ番号が 2 か所なら 2 行）。DB にない番号は `karis` を作る（`first_import_id` は今回、`status = unasked`、履歴に `cause = import`）。`karis.description` は最新で上書きする。
+   - 列に入らない長さは、保存する前に切り詰める：`snippet`・`description` は 65,535 バイト（MySQL の TEXT。UTF-8 の文字の途中では切らない）、`file_path` は 1,024 字。`snippet_hash` は K1 が全文から作った物をそのまま入れるので、前回との突き合わせは全文で比べたのと同じになる（#113 のレビュー）。
    - 警告（`no_snippet`・`code` のある `invalid_format`）にしか出てこない新しい番号も、`karis` を作る（要確認を画面に出すため。`docs/marker.md` 6 章）。場所の行（`kari_locations`）は作らないので、API の `locations` は `[]` になる。
 4. 仮置きごとに、前回（その仮置きの `kari_locations` が最後に記録された取込み）と突き合わせる。**上から順に見て、最初に当てはまった判定にする。要確認は正常な突き合わせより先に見る**（`docs/marker.md` §6 の表と同じ順）。
    1. 前回の場所のファイルが `unreadable_file` → **要確認**（`markers` にこの番号がなくても「消えた」にしない）。
@@ -218,7 +255,8 @@ erDiagram
       - 0 か所 → 行を作らない（**目印ごと消えた**）。
 5. 前回 2 か所以上に記録されていた番号（`duplicate_code`）で、今回どこにもないときは、前回の**すべての場所**の前後 10 行で探し、見つかった行を合わせて 4 の数え方にする（同じ行は 1 回だけ数える。K2 #30 で決めた）。`removal_unclear` の `file`・`line` は、前回の最初の場所。
 6. `warnings` は `imports.warnings` にそのまま入れる（K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file` と、K2 が足す `removal_unclear`）。
-7. 分かっている限界：ファイルを移動すると「目印ごと消えた」になる。値を定数に切り出すと、目印と値が離れる（サンプルの `refactored/` の Q-006）。X2・グラフで精度を上げる。
+7. `manifest_sha256`（取り込んだファイル一覧の指紋）は `App\Support\ImportManifest` で作る。G1 も同じクラスで計算し直して比べる（Issue #29 の 12/12 の案・5 節）。対象は全ファイル（読まないフォルダとシンボリックリンクは K1 と同じく入れない）。相対パスのバイト順に、1 ファイルごとに `パス + "\0" + 中身の SHA-256（16 進小文字） + "\n"` をつなぎ、全体の SHA-256 を取る。中身は元のバイト列のまま。読めないファイルは、中身のハッシュの代わりに空文字を入れる。
+8. 分かっている限界：ファイルを移動すると「目印ごと消えた」になる。値を定数に切り出すと、目印と値が離れる（サンプルの `refactored/` の Q-006）。X2・グラフで精度を上げる。
 
 ## 5. この形で答えられること
 | 知りたいこと | 取り方 |
@@ -234,7 +272,7 @@ erDiagram
 | 質問をいつ送り、誰が承認したか | `questions.sent_at`・`sent_by` |
 | AI の案が古くなったか | `questions.ai_request_id` がさす `ai_requests.input_hash` と、今の仮置きの情報の指紋が違う（下書きだけ） |
 | AI の費用・回数（上限） | `ai_requests` のトークン数・件数を数える |
-| 仮置きがコードのどの関数にあるか | 同じ取込みの `graph_runs`（完了）の `graph_kari_links` |
+| 仮置きがコードのどの関数にあるか | 同じ取込みの、読む側が使う `graph_runs`（§3）の `graph_kari_links` |
 | 次に使える番号 | そのプロジェクトの `karis.code` の最大＋1 |
 
 ## 6. 仮置きの状態の流れ
@@ -317,4 +355,7 @@ stateDiagram-v2
 | 2026-12-09 | §4 の 3 に、警告にしか出てこない新しい番号も仮置きを作る（場所の行はない）と書いた。PR #62 の担当B のレビューを受けて（`docs/marker.md` 6 章と同じ） |
 | 2026-12-09 | `graph_kari_links.status` から `stale` を外した。`stale` は G2 が返すだけで、G6 は保存を断る（PR #55 a6f7a44 で担当D が決めた）。列は文字列なのでマイグレーションは変えない |
 | 2026-12-13 | `ai_requests.question_id` の説明を直した。下書きがあるときに AI が失敗しても、その下書きの ID を入れる（どの質問のために呼んだかを残す）。PR #93 のレビューで、実装と「失敗なら空」が食い違っていたため。列は空を許したままなのでマイグレーションは変えない |
+| 2026-12-15 | グラフの 4 表に列を足し、候補の重複を止める一意制約、読む側が使う run の決まり、前からある行の扱いを書いた（Issue #29 の 12/12 の案。担当D の実装から DB の分を切り出したもの） |
 | 2026-12-15 | §4 の 5（前回 2 か所以上に記録されていた番号の比べ方）を K2 #30 で決めた。列は変えない |
+| 2026-12-15 | §4 の 3 に、列に入らない長さの切り詰め方を書いた（K2 #113 のレビュー。列は変えない） |
+| 2026-12-15 | §4 の 7 に `manifest_sha256` の作り方を書いた（Issue #29 の案に合わせた。K2 #113）。列は変えない |

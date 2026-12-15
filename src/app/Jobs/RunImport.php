@@ -60,19 +60,33 @@ class RunImport implements ShouldQueue
     public function failed(?Throwable $e): void
     {
         $import = Import::find($this->importId);
-        if ($import !== null && $import->status === ImportStatus::Processing) {
+        if ($import !== null) {
             self::markFailed($import, '取り込みが時間内に終わりませんでした。もう一度取り込んでください。');
         }
     }
 
-    public static function markFailed(Import $import, string $message): void
+    /**
+     * まだ processing のときだけ failed にする（反映を終えて succeeded になった取込みを、上書きしない）。
+     * 反映している間は ImportApplier が行をロックしているので、終わるまで待ってから確かめる
+     *
+     * @return bool failed にしたか
+     */
+    public static function markFailed(Import $import, string $message): bool
     {
-        $import->fill([
-            'status' => ImportStatus::Failed,
-            'error_message' => $message,
-            // 途中・失敗のときは空（docs/db.md §1）
-            'warnings' => null,
-            'manifest_sha256' => null,
-        ])->save();
+        $updated = Import::query()
+            ->whereKey($import->id)
+            ->where('status', ImportStatus::Processing->value)
+            ->update([
+                'status' => ImportStatus::Failed->value,
+                'error_message' => $message,
+                // 読んだコミットは、失敗しても残す（どのコミットで失敗したかが分かるように。docs/db.md §4 の 2）
+                'commit_sha' => $import->commit_sha,
+                // 途中・失敗のときは空（docs/db.md §1）
+                'warnings' => null,
+                'manifest_sha256' => null,
+            ]);
+        $import->refresh();
+
+        return $updated === 1;
     }
 }

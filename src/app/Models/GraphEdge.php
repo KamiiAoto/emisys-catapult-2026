@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * グラフの辺。両端は同じ graph_run の点だけ（複合外部キー）
  */
-#[Fillable(['graph_run_id', 'edge_key', 'source_node_id', 'target_node_id'])]
+#[Fillable(['graph_run_id', 'edge_key', 'source_node_id', 'target_node_id', 'type', 'status', 'origin', 'site_path', 'site_line'])]
 class GraphEdge extends Model
 {
     /** @use HasFactory<GraphEdgeFactory> */

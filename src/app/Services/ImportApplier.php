@@ -8,12 +8,9 @@ use App\Enums\KariStatusCause;
 use App\Models\Import;
 use App\Models\Kari;
 use App\Models\KariLocation;
-use FilesystemIterator;
+use App\Support\ImportManifest;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
-use SplFileInfo;
 
 /**
  * 読み取り（K1）の結果を DB に反映する（K2 #30。docs/db.md §4・docs/marker.md 6 章）。
@@ -39,6 +36,15 @@ class ImportApplier
     /** 前回の場所を読み直すときの、ファイルの大きさの上限（K1 と同じ） */
     private const MAX_FILE_BYTES = 1024 * 1024;
 
+    /**
+     * DB の TEXT の列（kari_locations.snippet・description、karis.description）に入る大きさ（バイト）。
+     * MySQL の TEXT は 65,535 バイトまでで、超えると取込み全体が失敗する（SQLite は止めないので、テストでは出ない）
+     */
+    public const MAX_TEXT_BYTES = 65_535;
+
+    /** kari_locations.file_path（VARCHAR(1024)）に入る文字数 */
+    public const MAX_PATH_CHARS = 1024;
+
     public function __construct(private readonly MarkerScanner $scanner) {}
 
     /**
@@ -48,9 +54,16 @@ class ImportApplier
     public function apply(Import $import, string $root): void
     {
         $result = $this->scanner->scan($root);
-        $manifest = $this->manifest($root);
+        $manifest = ImportManifest::of($root);
 
         DB::transaction(function () use ($import, $root, $result, $manifest) {
+            // 時間切れで failed にされた取込みは、反映しない（キューで長く待ったジョブが、あとから動いたとき）。
+            // 行をロックしておくので、反映している間に failed にされることもない（RunImport::markFailed）
+            $locked = Import::query()->lockForUpdate()->find($import->id);
+            if ($locked === null || $locked->status !== ImportStatus::Processing) {
+                return;
+            }
+
             $warnings = $result['warnings'];
             $markersByCode = collect($result['markers'])->groupBy('code');
             $warningsByCode = collect($warnings)->filter(fn (array $w) => isset($w['code']))->groupBy('code');
@@ -75,15 +88,15 @@ class ImportApplier
                 foreach ($markers as $m) {
                     $kari->locations()->create([
                         'import_id' => $import->id,
-                        'file_path' => $m['file'],
+                        'file_path' => self::fitPath($m['file']),
                         'line' => $m['line'],
-                        'snippet' => $m['snippet'],
+                        'snippet' => self::fitText($m['snippet']),
                         'snippet_hash' => $m['snippet_hash'],
-                        'description' => $m['description'],
+                        'description' => self::fitText($m['description']),
                         'marker_present' => true,
                     ]);
                 }
-                $kari->update(['description' => $markers->first()['description']]);
+                $kari->update(['description' => self::fitText($markers->first()['description'])]);
             }
 
             // 3. 目印が見つからなかった仮置き：前回の場所の近くで、前と同じコードを探す
@@ -111,7 +124,7 @@ class ImportApplier
                         'import_id' => $import->id,
                         'file_path' => $hit['file'],
                         'line' => $hit['line'],
-                        'snippet' => $hit['snippet'],
+                        'snippet' => self::fitText($hit['snippet']),
                         'snippet_hash' => $hit['snippet_hash'],
                         'description' => $hit['description'],
                         'marker_present' => false,
@@ -135,12 +148,29 @@ class ImportApplier
         });
     }
 
+    /**
+     * TEXT の列に入るように、UTF-8 の文字の途中で切らずに切り詰める。
+     * snippet_hash は K1 が全文から作った物をそのまま使うので、前回との突き合わせには影響しない
+     */
+    public static function fitText(string $text): string
+    {
+        return strlen($text) <= self::MAX_TEXT_BYTES ? $text : mb_strcut($text, 0, self::MAX_TEXT_BYTES, 'UTF-8');
+    }
+
+    /**
+     * file_path の列に入るように切り詰める。切り詰めたパスのファイルは無いので、次の取込みで「目印だけ消えた」を探せない（まれなので限界とする）
+     */
+    public static function fitPath(string $path): string
+    {
+        return mb_strlen($path, 'UTF-8') <= self::MAX_PATH_CHARS ? $path : mb_substr($path, 0, self::MAX_PATH_CHARS, 'UTF-8');
+    }
+
     private function createKari(Import $import, string $code, ?string $description): Kari
     {
         $kari = Kari::create([
             'project_id' => $import->project_id,
             'code' => $code,
-            'description' => $description,
+            'description' => $description === null ? null : self::fitText($description),
             'status' => KariStatus::Unasked,
             'first_import_id' => $import->id,
         ]);
@@ -243,36 +273,5 @@ class ImportApplier
         }
 
         return explode("\n", $content);
-    }
-
-    /**
-     * 取り込んだファイル一覧の指紋（imports.manifest_sha256）。相対パスと中身のハッシュを、パスの順に並べたもののハッシュ。
-     * 同じ中身を取り込んだかどうかを、あとから比べられるようにする。シンボリックリンクはたどらない
-     */
-    private function manifest(string $root): string
-    {
-        $root = rtrim($root, '/');
-        $entries = [];
-        $files = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
-            RecursiveIteratorIterator::LEAVES_ONLY,
-            RecursiveIteratorIterator::CATCH_GET_CHILD,
-        );
-        /** @var SplFileInfo $file */
-        foreach ($files as $file) {
-            if ($file->isLink() || ! $file->isFile() || ! $file->isReadable()) {
-                continue;
-            }
-            $relative = substr($file->getPathname(), strlen($root) + 1);
-            $entries[$relative] = (string) hash_file('sha256', $file->getPathname());
-        }
-        ksort($entries, SORT_STRING);
-
-        $lines = [];
-        foreach ($entries as $path => $hash) {
-            $lines[] = "{$hash}  {$path}";
-        }
-
-        return hash('sha256', implode("\n", $lines));
     }
 }
