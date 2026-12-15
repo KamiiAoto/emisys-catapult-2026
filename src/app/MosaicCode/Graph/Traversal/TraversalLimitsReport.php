@@ -104,19 +104,21 @@ final readonly class TraversalLimitsReport
             throw new InvalidArgumentException('matchedResultCountLowerBound must equal totalMatchedResultCount when totalCountExact is true.');
         }
 
+        $explorationTruncated = $truncDepth || $truncNodes || $truncEdges;
         $resTrunc = $resultsTruncatedOverride === null
-            ? (! $exact || $lowerBound > $returned)
+            ? ($lowerBound > $returned || (! $exact && ! $explorationTruncated))
             : GraphInput::strictBool($resultsTruncatedOverride, 'resultsTruncatedOverride');
 
         if ($exact && $resTrunc !== ($totalMatched > $returned)) {
             throw new InvalidArgumentException('resultsTruncated must match (totalMatchedResultCount > returnedResultCount) when totalCountExact is true.');
         }
 
-        if (! $exact && ! $resTrunc) {
-            throw new InvalidArgumentException('resultsTruncated must be true when totalCountExact is false.');
+        // Interrupted exploration need not have omitted any known results.
+        if (! $exact && ! $resTrunc && (! $explorationTruncated || $lowerBound !== $returned)) {
+            throw new InvalidArgumentException('An unknown total without omitted results requires interrupted exploration and all known matches returned.');
         }
 
-        if (! $exact && $lowerBound <= $returned && $returned < PHP_INT_MAX) {
+        if (! $exact && $resTrunc && $lowerBound <= $returned && $returned < PHP_INT_MAX) {
             throw new InvalidArgumentException('matchedResultCountLowerBound must exceed returnedResultCount when totalCountExact is false.');
         }
 
@@ -132,7 +134,7 @@ final readonly class TraversalLimitsReport
         $this->truncatedByVisitedNodes = $truncNodes;
         $this->truncatedByProcessedEdges = $truncEdges;
         $this->sourceAnalysisTruncated = $srcTrunc;
-        $this->explorationTruncated = $truncDepth || $truncNodes || $truncEdges;
+        $this->explorationTruncated = $explorationTruncated;
         $this->resultsTruncated = $resTrunc;
     }
 

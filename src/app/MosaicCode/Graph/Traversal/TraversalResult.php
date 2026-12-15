@@ -551,9 +551,15 @@ final readonly class TraversalResult
             totalCountExact: true,
         );
 
+        // Reachability includes the start for context. Only a radius-zero subgraph
+        // explicitly requests the start alone. Evaluate before maxResults projection.
+        $hasMatch = $isDirectNeighbors
+            ? $totalMatchedCount > 0
+            : $totalMatchedCount > 1 || ($isDepthBoundedSubgraph && $limits->maxDepth === 0);
+
         if ($limitsReport->explorationTruncated) {
             $outcome = TraversalOutcome::TruncatedByLimits;
-        } elseif ($isDirectNeighbors && $totalMatchedCount === 0) {
+        } elseif (! $hasMatch) {
             $outcome = $coverageEval['queryKnownIncomplete']
                 ? TraversalOutcome::UndeterminedDueToPartialSource
                 : TraversalOutcome::NotFoundInObservedGraph;
@@ -790,6 +796,13 @@ final readonly class TraversalResult
             traversedEdgeIds: array_keys($traversedEdgeIdSet),
             inducedEdgeSetComplete: $inducedEdgeSetComplete,
         );
+
+        // Edge closure can also exhaust the budget. The paths already witnessed
+        // remain a lower bound, even when no path has been observed yet.
+        if ($truncatedByDepth || $truncatedByVisitedNodes || $truncatedByProcessedEdges) {
+            $totalMatchedCount = null;
+            $totalCountExact = false;
+        }
 
         $orderedReachableIds = array_keys($visitedDepths);
         usort($orderedReachableIds, static function (string $a, string $b) use ($visitedDepths): int {

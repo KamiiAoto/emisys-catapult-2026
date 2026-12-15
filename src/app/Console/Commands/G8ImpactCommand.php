@@ -31,12 +31,27 @@ use Symfony\Component\Console\Output\OutputInterface;
  *   php artisan g8:impact 'method:Sample\ReservationApp\Reservation::minutes' --pretty
  *   php artisan g8:impact 'file:app/Reservation.php' --mode=forward_reachability --relation=CONTAINS --pretty
  *
+ * Meaning of found before --max-results projection:
+ * - direct_neighbors: an allowed adjacent node, including the start via a self-loop.
+ * - backward_reachability / forward_reachability: a node other than the start.
+ * - depth_bounded_subgraph: a different node within the radius, except that an
+ *   explicit radius of zero requests the start itself.
+ * - shortest_path: an observed path, including zero hops for identical endpoints.
+ *   Discovery does not imply complete enumeration or real-code completeness.
+ *
+ * For shortest_path, exploration_truncated=true makes total_matched_result_count
+ * null and total_count_exact false. matched_result_count_lower_bound counts only
+ * witnessed paths, even when results_truncated=false. Omitting paths solely due
+ * to --max-results sets results_truncated=true without interrupting exploration.
+ *
  * Exit codes:
- * - 0: Exploration completed (`found`, `not_found_in_observed_graph`, or `undetermined_due_to_partial_source`).
+ * - 0: Exploration completed, including when only --max-results limits the output.
  * - 1: Invalid CLI arguments, path traversal / missing directory, invalid query/limits, or non-node-missing InvalidInput.
  * - 2: Specified start or target node does not exist in the extracted graph (`missing_start_node` / `missing_target_node`).
- * - 3: Exploration truncated by configured limits (`truncated_by_limits`) or extraction time limit exceeded.
- * - 4: Extraction produced zero in-scope PHP files or failed graph verification.
+ * - 3: Extraction cut (--max-files, --max-bytes, --max-nodes, --max-edges or other
+ *   extraction_truncated), timeout (--max-ms, extraction_timeout), or exploration
+ *   cut by depth, visited nodes or processed edges, even after a path was found.
+ * - 4: Without extraction truncation, no PHP file parsed successfully or graph verification failed.
  */
 final class G8ImpactCommand extends Command
 {
@@ -156,6 +171,21 @@ final class G8ImpactCommand extends Command
             'manifest_authenticity_verified' => $extraction->verificationReport->manifestAuthenticityVerified,
         ];
 
+        // A limit can even prevent loading the first file. Do not infer node absence
+        // or report a completed traversal from an unfinished extraction.
+        if ($extraction->truncated) {
+            $this->emitJson([
+                'snapshot' => $snapshotPayload,
+                'extraction' => $extractionSummary,
+                'error' => [
+                    'code' => 'extraction_truncated',
+                    'message' => 'Source extraction was truncated before traversal.',
+                ],
+            ], $pretty);
+
+            return self::EXIT_TRUNCATED;
+        }
+
         if ($extraction->verificationReport->allViolations !== []) {
             $this->emitJson([
                 'snapshot' => $snapshotPayload,
@@ -190,7 +220,7 @@ final class G8ImpactCommand extends Command
             'traversal' => $result->toArray(),
         ], $pretty);
 
-        if ($result->outcome === TraversalOutcome::TruncatedByLimits) {
+        if ($result->limitsReport->explorationTruncated) {
             return self::EXIT_TRUNCATED;
         }
 
