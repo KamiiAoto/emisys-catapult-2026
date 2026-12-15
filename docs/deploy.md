@@ -47,6 +47,7 @@ feature/… ──PR──▶ develop ──PR（節目ごと）──▶ main �
 | `SANCTUM_STATEFUL_DOMAINS` | 公開先のアドレス（`https://` を付けない。例：`xxxx.laravel.cloud`）。画面からの API にログインのクッキーを使うため（`docs/api.md` 4章） |
 | AI の API キー | 使う AI が決まったら追記（`docs/ai.md` と同じ名前） |
 
+- 取込み（K2 #30）はキューのジョブで動く。公開先でも、キューのワーカー（`php artisan queue:work --tries=1 --timeout=300`）を動かす設定が要る（手元では compose の `queue` コンテナ）。無いと、取込みが `processing` のまま進まない（15 分たつと失敗にして、取り込み直せる）。Laravel Cloud の画面のどこで足すかは、まだ確かめていない。
 - `APP_KEY` は、Custom の欄にすでに入っていればそのままでよい。なければ手元で `docker compose exec app php artisan key:generate --show` を実行し、出てきた `base64:…` を貼る。開発用の `.env` の値は使い回さない。
 - Custom に Injected と同じ名前を書くと上書きになる（画面に「You are overwriting … injected variable」と出る）。わざと変えるとき以外は書かない。
 - 値を変えたら、もう一度デプロイしないと反映されない。

@@ -52,8 +52,8 @@ class MarkerScanner
     /** これより大きいファイルは読まずに unreadable_file にする（取込みが止まらないように） */
     private const MAX_FILE_BYTES = 1024 * 1024;
 
-    /** 読まないフォルダ（どの深さでも） */
-    private const SKIP_DIRECTORIES = ['vendor', 'node_modules', '.git', 'storage'];
+    /** 読まないフォルダ（どの深さでも）。取込みの指紋（ImportManifest）も同じフォルダを入れない */
+    public const SKIP_DIRECTORIES = ['vendor', 'node_modules', '.git', 'storage'];
 
     /** lstat() の mode のうち、種類を表すビットと、その値（フォルダ・ふつうのファイル） */
     private const TYPE_MASK = 0170000;

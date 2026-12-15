@@ -100,3 +100,4 @@ feature/…  ○───○   ○───○   ○───○                
   ```bash
   docker compose exec app php artisan tinker --execute='App\Models\User::where("github_id", 自分の GitHub の ID)->firstOrFail()->projects()->syncWithoutDetaching(App\Models\Project::whereIn("name", ["会議室の予約アプリ", "備品の貸し出し管理"])->pluck("id"));'
   ```
+- **取込みが「取り込み中」のまま終わらない**：取込みは `queue` コンテナが動かす。`docker compose ps` で `queue` が動いているか、`docker compose logs queue` で止まった理由を見る。取込みの PHP のコードを直したときは `docker compose restart queue`（動いているワーカーは古いコードのまま）。
