@@ -41,6 +41,14 @@ make setup
 → http://localhost:8080 を開いて「Laravel + Vue が動いています。」が出れば OK。
 （Vue の変更は保存するとすぐ反映される。`node` コンテナが初回に `npm install` するので、最初は 1 分ほどかかる）
 
+### GitHub でログインできるようにする（1 回だけ）
+画面は本物の API を呼ぶので、使うには GitHub でログインする。
+1. 自分の GitHub で **手元用の OAuth App** を作る（作り方と入れる値は [docs/deploy.md](docs/deploy.md) の「GitHub の OAuth App」）。
+2. `src/.env` の `GITHUB_CLIENT_ID`・`GITHUB_CLIENT_SECRET` に、その値を入れる（前から使っている `.env` にこの 2 行が無ければ、足す）。
+3. `docker compose exec app php artisan config:clear`
+
+→ http://localhost:8080/login の「GitHub でログイン」から入って、プロジェクトの一覧が出れば OK。
+
 ## よく使うコマンド
 | やりたいこと | コマンド |
 |---|---|
@@ -85,3 +93,8 @@ feature/…  ○───○   ○───○   ○───○                
 - **`storage` に書けないエラー**（Linux・WSL で出やすい）：`docker compose exec app chown -R www-data:www-data storage bootstrap/cache`
 - **画面が真っ白**：`docker compose logs node` で Vite が起動しているか見る。
 - **`.env` を変えたのに反映されない**：`docker compose exec app php artisan config:clear`
+- **画面の右上に「モック」と出る**：`src/.env` の `VITE_API_MOCK` が `true`（PR #109 より前に作った `.env` はこのまま）。本物の API にするには `false` にして `docker compose restart node`。
+- **ログインしたのに、ダミーデータのプロジェクトが出ない**：ダミーデータ（`docker compose exec app php artisan db:seed`）のメンバーは、ダミーの人（`taro-dev`・`hanako-dev`。GitHub のログインでは入れない）だけ。1 回ログインしてから、次で自分をダミーの 2 つのプロジェクト（会議室の予約アプリ・備品の貸し出し管理）のメンバーに足す。**ダミーデータだけを入れた手元の DB で使う**（ほかの人と使う DB・公開用では使わない）。人は名前でなく GitHub の数字の ID（`github_id`）で探す（名前は変えられるため。#90）。`自分の GitHub の ID` を、`https://api.github.com/users/自分の GitHub 名` の `id` の数に書き換える：
+  ```bash
+  docker compose exec app php artisan tinker --execute='App\Models\User::where("github_id", 自分の GitHub の ID)->firstOrFail()->projects()->syncWithoutDetaching(App\Models\Project::whereIn("name", ["会議室の予約アプリ", "備品の貸し出し管理"])->pluck("id"));'
+  ```
