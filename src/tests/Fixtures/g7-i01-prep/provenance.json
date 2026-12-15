@@ -1,0 +1,14 @@
+{
+    "commit": "0d7ade35514850cf0bd598be8df33e47dff321d3",
+    "git_blobs": {
+        "app/CancellationPolicy.php": "23cbddd4044dec093a0e906762c6754b14b4266d",
+        "app/PriceCalculator.php": "99653f03521edb3287ef347ff26515b09bcba851",
+        "app/Reservation.php": "f850f6de880c70769c235afd2596d16e9f64fa02",
+        "app/ReservationRules.php": "5f62467ee466e89c9bd2933959528bd4f4d5e7ab",
+        "database/schema.sql": "3977e8ae7d4dd9964ad42a7a24df1d4cd4ddec08",
+        "public/reserve.js": "b27bc665647caef9e135b2a317b49919e7a39133",
+        "resources/views/complete.blade.php": "5210d73ce4b10429bf065e1133f1207aa049b910"
+    },
+    "expected_blob": "f4a2d4e45c89883e2f69a04d818f4c2f62b5ef56",
+    "graph_origin": "manual reference, not actual G1 output"
+}

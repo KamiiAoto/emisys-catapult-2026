@@ -1,0 +1,126 @@
+{
+    "snapshot": {
+        "project_id": "c4-fixture",
+        "import_id": "marked-fixture",
+        "revision": "0d7ade35514850cf0bd598be8df33e47dff321d3:marked",
+        "manifest_sha256": "7c6799164e0858f582f4edc3f420487a1488a3e5ec9ca7ea5de30a8479e06520"
+    },
+    "nodes": [
+        {
+            "id": "app/CancellationPolicy.php",
+            "type": "FILE",
+            "path": "app/CancellationPolicy.php",
+            "start_line": 1,
+            "end_line": 29
+        },
+        {
+            "id": "CancellationPolicy",
+            "type": "CLASS",
+            "path": "app/CancellationPolicy.php",
+            "start_line": 10,
+            "end_line": 29
+        },
+        {
+            "id": "CancellationPolicy::canCancel",
+            "type": "METHOD",
+            "path": "app/CancellationPolicy.php",
+            "start_line": 12,
+            "end_line": 18
+        },
+        {
+            "id": "CancellationPolicy::fee",
+            "type": "METHOD",
+            "path": "app/CancellationPolicy.php",
+            "start_line": 20,
+            "end_line": 28
+        },
+        {
+            "id": "app/PriceCalculator.php",
+            "type": "FILE",
+            "path": "app/PriceCalculator.php",
+            "start_line": 1,
+            "end_line": 17
+        },
+        {
+            "id": "PriceCalculator",
+            "type": "CLASS",
+            "path": "app/PriceCalculator.php",
+            "start_line": 8,
+            "end_line": 17
+        },
+        {
+            "id": "PriceCalculator::price",
+            "type": "METHOD",
+            "path": "app/PriceCalculator.php",
+            "start_line": 10,
+            "end_line": 16
+        },
+        {
+            "id": "app/Reservation.php",
+            "type": "FILE",
+            "path": "app/Reservation.php",
+            "start_line": 1,
+            "end_line": 27
+        },
+        {
+            "id": "Reservation",
+            "type": "CLASS",
+            "path": "app/Reservation.php",
+            "start_line": 11,
+            "end_line": 27
+        },
+        {
+            "id": "Reservation::__construct",
+            "type": "METHOD",
+            "path": "app/Reservation.php",
+            "start_line": 13,
+            "end_line": 20
+        },
+        {
+            "id": "Reservation::minutes",
+            "type": "METHOD",
+            "path": "app/Reservation.php",
+            "start_line": 23,
+            "end_line": 26
+        },
+        {
+            "id": "app/ReservationRules.php",
+            "type": "FILE",
+            "path": "app/ReservationRules.php",
+            "start_line": 1,
+            "end_line": 56
+        },
+        {
+            "id": "ReservationRules",
+            "type": "CLASS",
+            "path": "app/ReservationRules.php",
+            "start_line": 10,
+            "end_line": 56
+        },
+        {
+            "id": "ReservationRules::errors",
+            "type": "METHOD",
+            "path": "app/ReservationRules.php",
+            "start_line": 31,
+            "end_line": 55
+        }
+    ],
+    "scope": {
+        "app/CancellationPolicy.php": "parsed",
+        "app/PriceCalculator.php": "parsed",
+        "app/Reservation.php": "parsed",
+        "app/ReservationRules.php": "parsed",
+        "database/schema.sql": "unsupported_language",
+        "public/reserve.js": "unsupported_language",
+        "resources/views/complete.blade.php": "unsupported_language"
+    },
+    "file_sha256": {
+        "app/CancellationPolicy.php": "ab287e3dc4d00a054e2322fd5e2d1c8a4350f3b71dd347a2c40719628cb2eeee",
+        "app/PriceCalculator.php": "8401c099de9e2b5ed1f79a3dd0b95244c8023d36038a183e755da4b804079484",
+        "app/Reservation.php": "e63bbe1b013c2dc372581b1a2d35c0140c6928893f85aaf4471f39a01e24a86f",
+        "app/ReservationRules.php": "c9293a847af7bcaf391432ec823cc9b714b3b0ae3e2805306d5e81041c35a1fd",
+        "database/schema.sql": "8eb2d731f55c83089c34f841634126fa6652521b9de81b08ef16e6104c4cdb19",
+        "public/reserve.js": "f23a99bbdad8ee65ce52a3047e1c66223308dc96d2583500f37beb7c9b44c151",
+        "resources/views/complete.blade.php": "31fe4e27147cd73815179879f52fea4e4f9037fc10448831a00e685a2519f89d"
+    }
+}
