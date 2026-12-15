@@ -53,7 +53,7 @@ feature/… ──PR──▶ develop ──PR（節目ごと）──▶ main �
 - 値を変えたら、もう一度デプロイしないと反映されない。
 
 ### GitHub の OAuth App（GitHub でログインするため）
-GitHub の **Settings → Developer settings → OAuth Apps → New OAuth App** で作る。OAuth App は戻り先（Authorization callback URL）を 1 つしか持てないので、**手元用と公開用を別々に作る**（1 つの App の URL を書き換えると、もう片方でログインできなくなる）。
+GitHub の **Settings → Developer settings → OAuth Apps → New OAuth App** で作る。**手元用と公開用を別々に作る**。
 
 | | 手元用 | 公開用 |
 |---|---|---|
