@@ -17,8 +17,9 @@ class GraphRunFactory extends Factory
     public function definition(): array
     {
         return [
+            'extractor_version' => 'fixture', 'coverage_status' => null, 'coverage_detail' => null,
             'import_id' => Import::factory(),
-            'status' => 'completed',
+            'status' => 'processing',
         ];
     }
 }

@@ -18,8 +18,10 @@ class GraphKariLinkFactory extends Factory
     public function definition(): array
     {
         return [
+            'match_level' => null, 'precision' => null, 'basis' => 'in_scope_lookup_failed', 'reason' => 'no_containing_node',
             'graph_run_id' => GraphRun::factory(),
-            'kari_location_id' => KariLocation::factory(),
+            // 同じ取込みの場所にする。場所のほうを指定するときは、graph_run_id も同じ取込みの run を渡す
+            'kari_location_id' => fn (array $a) => KariLocation::factory()->create(['import_id' => GraphRun::findOrFail($a['graph_run_id'])->import_id]),
             'node_id' => null,
             'status' => 'unmatched',
         ];
