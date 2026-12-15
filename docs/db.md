@@ -241,7 +241,7 @@ erDiagram
 `docs/marker.md`（PR #54）の決まりと同じ。
 
 1. 取り込むたびに `imports` に 1 行足す。失敗しても行は残す（`status = failed`、`error_message` に理由）。
-2. GitHub から、取り込む人（`imported_by`）のトークンでリポジトリを読む（§7）。読んだコミットを `commit_sha` に入れる。
+2. GitHub から、取り込む人（`imported_by`）のトークンでリポジトリを読む（§7）。読んだコミットを `commit_sha` に入れる。コードを読み終えた後に取込みが失敗しても残す（どのコミットで失敗したかが分かるように。`docs/api.md` 5-7）。
 3. K1 の `markers` にある場所は、判定に関係なく `kari_locations` に `marker_present = true` で 1 行ずつ足す（同じ番号が 2 か所なら 2 行）。DB にない番号は `karis` を作る（`first_import_id` は今回、`status = unasked`、履歴に `cause = import`）。`karis.description` は最新で上書きする。
    - 列に入らない長さは、保存する前に切り詰める：`snippet`・`description` は 65,535 バイト（MySQL の TEXT。UTF-8 の文字の途中では切らない）、`file_path` は 1,024 字。`snippet_hash` は K1 が全文から作った物をそのまま入れるので、前回との突き合わせは全文で比べたのと同じになる（#113 のレビュー）。
    - 警告（`no_snippet`・`code` のある `invalid_format`）にしか出てこない新しい番号も、`karis` を作る（要確認を画面に出すため。`docs/marker.md` 6 章）。場所の行（`kari_locations`）は作らないので、API の `locations` は `[]` になる。
@@ -311,7 +311,7 @@ stateDiagram-v2
 - 取り込むブランチは、MVP ではリポジトリの既定のブランチにする（`projects` に列を足さない）。
 - OAuth の権限（scope）は `repo` と `user:email`（2026-12-09 の決定。`docs/api.md` 4 章）。`repo` は非公開のリポジトリを読むためで、書き込みもできる権限だが、このトークンで GitHub に書き込む処理は作らない。
 - OAuth には Laravel Socialite を使う想定。ライブラリを足すので、B1 の PR で理由を書く（AGENTS.md）。
-- GitHub の OAuth App は、戻り先（callback）の URL を 1 つしか持てない。**手元用（`http://localhost:8080/auth/github/callback`）と公開用（`https://….laravel.cloud/auth/github/callback`）の 2 つを作る**（`docs/deploy.md`）。手元用は各自が自分の GitHub で作ってよい。
+- GitHub の OAuth App は、**手元用（`http://localhost:8080/auth/github/callback`）と公開用（`https://….laravel.cloud/auth/github/callback`）の 2 つを作る**（`docs/deploy.md`）。手元用は各自が自分の GitHub で作ってよい。
 
 ## 8. まだ決まっていないこと
 | 決まっていないこと | 影響する所 | どこで決まる |
@@ -338,7 +338,7 @@ stateDiagram-v2
 | `ai_stale`（7-5） | `ai_requests.input_hash` と比べる | `questions.ai_request_id` がさす `ai_requests` と比べる（§5） |
 | メンバーを足す（5-4） | 登録済みの開発者をメールで探す | 足したい人が一度 GitHub でログインしていれば、メールか GitHub のユーザー名（`github_login`）で探せる（PR #62 cc34b49 で C2 が決めた。`github_login` に索引、§3） |
 | GitHub から戻ってきたとき（4-2）の `name`・`email` | GitHub の値で上書き | GitHub の名前が空なら `github_login` を入れる。確かめ済みのメールがなければ `email` は空（API では `""`）。メンバーをメールで探すとき（5-4）、空のメールでは見つからない（§7） |
-| 公開先のログイン（4 章） | OAuth App の戻り先 URL を公開先にする | OAuth App は戻り先を 1 つしか持てないので、手元用と公開用の 2 つを作る（§7・`docs/deploy.md`） |
+| 公開先のログイン（4 章） | OAuth App の戻り先 URL を公開先にする | 手元用と公開用の 2 つの OAuth App を作る（§7・`docs/deploy.md`） |
 
 ## 10. 変更の履歴
 | 日付 | 何を変えたか |
@@ -359,3 +359,4 @@ stateDiagram-v2
 | 2026-12-15 | §4 の 5（前回 2 か所以上に記録されていた番号の比べ方）を K2 #30 で決めた。列は変えない |
 | 2026-12-15 | §4 の 3 に、列に入らない長さの切り詰め方を書いた（K2 #113 のレビュー。列は変えない） |
 | 2026-12-15 | §4 の 7 に `manifest_sha256` の作り方を書いた（Issue #29 の案に合わせた。K2 #113）。列は変えない |
+| 2026-12-15 | §7 と §9 の表から、OAuth App を 2 つ作る理由（戻り先を 1 つしか持てない）を外した（2026-08-14 から複数持てる。#125 のレビュー）。2 つ作るのは同じ。§4 の 2 に、コードを読み終えた後に失敗しても `commit_sha` を残すことを書いた（`RunImport::markFailed()` のコメントとそろえた）。列は変えない |
