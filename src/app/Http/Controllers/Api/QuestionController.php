@@ -16,8 +16,10 @@ use App\Models\AiRequest;
 use App\Models\Kari;
 use App\Models\Question;
 use App\Models\User;
+use App\Queries\DraftState;
 use App\Queries\KariInputHash;
 use App\Support\AnswerLink;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -35,21 +37,28 @@ class QuestionController extends Controller
 {
     /**
      * 7-1 AI で質問を作る・作り直す。下書きが無ければ作り（201）、あれば ai_body・body・選択肢を置き換える（200。dev_note は残す）。
-     * AI で作れなかったら 503 と ai_status。下書きは作らない・変えない
+     * AI で作れなかったら 503 と ai_status。下書きは作らない・変えない。
+     * 確かめる順は docs/api.md 7-1 の 1〜7（AI の返事を待つ間に変わったら、案を入れずに 409）
      */
     public function generate(Request $request, Kari $kari, QuestionGenerator $generator): JsonResponse
     {
         $this->authorizeMember($kari, 'update');
+        // 1. 画面が見ていた下書きの draft_version（下書きが出ていないときは送らない）
+        $seen = $request->validate(['draft_version' => ['sometimes', 'required', 'string']])['draft_version'] ?? null;
         /** @var User $user */
         $user = $request->user();
 
-        // AI を呼ぶ前に確かめる（呼んでも使えないときに、呼ばないように）
+        // 2・3. AI を呼ぶ前に確かめる（呼んでも使えないときに、呼ばないように）
         $this->ensureCanDraft($kari);
         $draft = $this->openQuestion($kari);
+        $before = $this->generationSnapshot($kari, $draft);
+        if ($seen !== $before['draft_version']) {
+            $this->conflict('ほかの人が下書きを作ったか直したので、AI では作りませんでした。今の下書きを確かめてください。', 'draft_changed');
+        }
 
-        $hash = KariInputHash::of($kari);
+        // 4. AI を呼ぶ（通信している間は、ロックを持たない）
         $result = $generator->generate($kari);
-        $aiRequest = $this->record($kari, $user, $draft, $hash, $result);
+        $aiRequest = $this->record($kari, $user, $draft, $before['kari_hash'], $result);
 
         if ($aiRequest->status !== AiRequestStatus::Candidate) {
             return response()->json([
@@ -58,12 +67,14 @@ class QuestionController extends Controller
             ], 503);
         }
 
-        // AI の返事を待つ間に、ほかの人が送った・作ったかもしれないので、ロックしてから確かめ直す。
-        // 生成中に下書きが手で直された場合に上書きしない条件は、A1・A2 で決める（docs/api.md 9 章）。今は置き換える
-        [$question, $created] = DB::transaction(function () use ($kari, $user, $result, $aiRequest) {
+        // 5〜7. ロックしてから確かめ直す。409 でも ai_requests の行は残す（AI は呼んだので上限に数える）
+        return DB::transaction(function () use ($kari, $user, $result, $aiRequest, $before) {
             $current = $this->lockKari($kari);
             $this->ensureCanDraft($current);
             $draft = $this->openQuestion($current, lock: true);
+            if ($this->generationSnapshot($current, $draft) !== $before) {
+                $this->conflict('作っている間に、下書きか仮置きの情報が変わったので、AI の案は使いませんでした。', 'changed_during_generation');
+            }
 
             $question = $draft ?? new Question([
                 'kari_id' => $current->id,
@@ -78,10 +89,8 @@ class QuestionController extends Controller
             $this->replaceOptions($question, $result->options);
             $aiRequest->update(['question_id' => $question->id]);
 
-            return [$question, $draft === null];
+            return $this->respond($question, $draft === null ? 201 : 200);
         });
-
-        return $this->respond($question, $created ? 201 : 200);
     }
 
     /**
@@ -92,7 +101,7 @@ class QuestionController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        $question = DB::transaction(function () use ($request, $kari, $user) {
+        return DB::transaction(function () use ($request, $kari, $user) {
             $current = $this->lockKari($kari);
             $this->ensureCanDraft($current);
             if ($this->openQuestion($current, lock: true) !== null) {
@@ -108,22 +117,25 @@ class QuestionController extends Controller
             ]);
             $this->replaceOptions($question, $request->optionBodies() ?? []);
 
-            return $question;
+            return $this->respond($question, 201);
         });
-
-        return $this->respond($question, 201);
     }
 
     /**
-     * 7-3 下書きを直す。送った項目だけ変える。下書きでなければ 409
+     * 7-3 下書きを直す。送った項目だけ変える。下書きでなければ 409。
+     * draft_version を送ったときは、今の値と違えば直さずに 409（reason が draft_changed）
      */
     public function update(UpdateQuestionRequest $request, Question $question): JsonResponse
     {
-        DB::transaction(function () use ($request, $question) {
-            $this->lockKari($question->kari);
+        return DB::transaction(function () use ($request, $question) {
+            $kari = $this->lockKari($question->kari);
             $current = $this->lockQuestion($question);
             if ($current->status !== QuestionStatus::Draft) {
                 abort(409, '送った後の質問は直せません。');
+            }
+            $seen = $request->validated('draft_version');
+            if ($seen !== null && DraftState::of($current->setRelation('kari', $kari))->version !== $seen) {
+                $this->conflict('ほかの人が下書きを直しました。', 'draft_changed');
             }
 
             $current->fill($request->safe()->only(['body', 'dev_note']))->save();
@@ -131,33 +143,46 @@ class QuestionController extends Controller
             if ($options !== null) {
                 $this->replaceOptions($current, $options);
             }
-        });
 
-        return $this->respond($question, 200);
+            return $this->respond($current, 200);
+        });
     }
 
     /**
      * 7-4 送る。送った人と日時を記録し、質問を sent・仮置きを asked にして、回答用のリンクを返す。
-     * リンクが見られるのはこの返事の中だけ（DB にはハッシュだけ）。body が空なら 422、下書きでなければ 409
+     * リンクが見られるのはこの返事の中だけ（DB にはハッシュだけ）。確かめる順は docs/api.md 7-4 の 1〜6
      */
     public function send(Request $request, Question $question): JsonResponse
     {
         $this->authorizeMember($question->kari, 'update');
+        // 1. 開発者が画面で見て送ると決めた下書きの値と、古い案のまま送るか
+        $input = $request->validate([
+            'draft_version' => ['required', 'string'],
+            'accept_stale' => ['sometimes', 'boolean:strict'],
+        ]);
         /** @var User $user */
         $user = $request->user();
 
-        $link = DB::transaction(function () use ($question, $user) {
+        // 2〜6 は、仮置き→質問の順にロックした後で確かめる（確かめてから送るまでの間に、ほかの人が変えられないように）
+        $link = DB::transaction(function () use ($question, $user, $input) {
             $kari = $this->lockKari($question->kari);
             $current = $this->lockQuestion($question);
             if ($current->status !== QuestionStatus::Draft) {
                 abort(409, 'この質問は、もう送ってあります。');
             }
-            if (trim((string) $current->body) === '') {
-                throw ValidationException::withMessages(['body' => '質問の文を入力してから送ってください。']);
-            }
             // 下書きがある間、仮置きは unasked のまま（7-1・7-2 で確かめている）。念のため確かめる
             if ($kari->status !== KariStatus::Unasked) {
                 abort(409, '「未質問」の仮置きの質問だけ送れます。');
+            }
+            $state = DraftState::of($current->setRelation('kari', $kari));
+            if ($state->version !== $input['draft_version']) {
+                $this->conflict('送る前に、下書きか仮置きの情報が変わりました。今の中身を確かめてから、もう一度送ってください。', 'draft_changed');
+            }
+            if (trim((string) $current->body) === '') {
+                throw ValidationException::withMessages(['body' => '質問の文を入力してから送ってください。']);
+            }
+            if ($state->aiStale && ($input['accept_stale'] ?? false) !== true) {
+                $this->conflict('仮置きの情報が変わったので、AI の案が古くなっています。古い案のまま送るか、作り直してください。', 'ai_stale');
             }
 
             $link = AnswerLink::issue();
@@ -234,6 +259,29 @@ class QuestionController extends Controller
     }
 
     /**
+     * 7-1 で AI を呼ぶ前に覚えておき、返事の後にロックしてから作り直して比べる 3 つ（docs/api.md 7-1）。
+     * 比べるのは中身なので、途中で変わっても同じ中身に戻っていれば同じになる
+     *
+     * @return array{draft_id: int|null, draft_version: string|null, kari_hash: string}
+     */
+    private function generationSnapshot(Kari $kari, ?Question $draft): array
+    {
+        return [
+            'draft_id' => $draft?->id,
+            'draft_version' => $draft === null ? null : DraftState::of($draft->setRelation('kari', $kari))->version,
+            'kari_hash' => KariInputHash::of($kari),
+        ];
+    }
+
+    /**
+     * 409 を reason つきで返す（画面は message でなく reason で場合を分ける。docs/api.md 1 章）
+     */
+    private function conflict(string $message, string $reason): never
+    {
+        throw new HttpResponseException(response()->json(['message' => $message, 'reason' => $reason], 409));
+    }
+
+    /**
      * その仮置きの、終わっていない質問（draft・sent）
      */
     private function openQuestion(Kari $kari, bool $lock = false): ?Question
@@ -306,6 +354,10 @@ class QuestionController extends Controller
         ]);
     }
 
+    /**
+     * 7-5 の形で返す。7-1〜7-3 は、保存したのと同じトランザクションの中（ロックを持ったまま）で呼ぶ。
+     * 保存の後にほかの人が直した中身と draft_version を返すと、画面が見ていない中身の値で 7-4 を送れてしまうため（docs/api.md 7-5）
+     */
     private function respond(Question $question, int $status): JsonResponse
     {
         $question = $question->fresh(QuestionResource::RELATIONS) ?? $question;

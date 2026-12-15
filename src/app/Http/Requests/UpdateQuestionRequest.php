@@ -29,6 +29,8 @@ class UpdateQuestionRequest extends StoreQuestionRequest
         return [
             'body' => ['sometimes', 'nullable', 'string', 'max:10000'],
             ...self::otherRules(),
+            // 画面が見ていた下書きの値（7-5）。省くと確かめずに直す。送るときは空でない文字（docs/api.md 7-3）
+            'draft_version' => ['sometimes', 'required', 'string'],
         ];
     }
 }

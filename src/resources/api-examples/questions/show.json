@@ -18,6 +18,7 @@
     ],
     "ai_warnings": ["刻みを変えると、すでに入っている予約の扱いも決める必要があります。"],
     "ai_stale": false,
+    "draft_version": "",
     "created_by": { "id": 1, "name": "開発 太郎" },
     "created_at": "2026-12-08T10:20:00+09:00",
     "sent_by": { "id": 1, "name": "開発 太郎" },

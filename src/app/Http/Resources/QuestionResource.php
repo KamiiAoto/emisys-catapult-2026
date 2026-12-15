@@ -2,10 +2,9 @@
 
 namespace App\Http\Resources;
 
-use App\Enums\QuestionStatus;
 use App\Models\Question;
 use App\Models\QuestionOption;
-use App\Queries\KariInputHash;
+use App\Queries\DraftState;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -26,6 +25,7 @@ class QuestionResource extends JsonResource
         $question = $this->resource;
         $kari = $question->kari;
         $answer = $question->answer;
+        $draft = DraftState::of($question);
 
         return [
             'id' => $question->id,
@@ -45,7 +45,8 @@ class QuestionResource extends JsonResource
                 'body' => $option->body,
             ])->all(),
             'ai_warnings' => self::aiWarnings($question),
-            'ai_stale' => self::aiStale($question),
+            'ai_stale' => $draft->aiStale,
+            'draft_version' => $draft->version,
             'created_by' => [
                 'id' => $question->creator->id,
                 'name' => $question->creator->name,
@@ -72,17 +73,5 @@ class QuestionResource extends JsonResource
         $warnings = $question->aiRequest?->response['warnings'] ?? [];
 
         return is_array($warnings) ? array_values(array_filter($warnings, is_string(...))) : [];
-    }
-
-    /**
-     * AI の案を作った後で、仮置きの情報が変わったか。下書きで、AI の案を使っているときだけ見る（7-5）
-     */
-    private static function aiStale(Question $question): bool
-    {
-        if ($question->status !== QuestionStatus::Draft || $question->aiRequest === null) {
-            return false;
-        }
-
-        return $question->aiRequest->input_hash !== KariInputHash::of($question->kari);
     }
 }
