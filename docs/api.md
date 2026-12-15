@@ -329,7 +329,7 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 
 返る（200）：例＝[`imports/show.json`](../src/resources/api-examples/imports/show.json)。途中・失敗も同じ形（[`imports/store.json`](../src/resources/api-examples/imports/store.json)）。
 
-- `source_type`：`git`（GitHub の URL から。GitHub API で読んだときも `git`＝DB 設計の `imports.source_type` の値）か `zip`。`source`：URL かファイル名。`commit_sha`：GitHub から読んだコミット。読んだ後に取込みが失敗しても残る（どのコミットで失敗したかが分かるように。K2 #113）。`zip` のときと、コミットを読む前に失敗したとき、時間切れで失敗にしたときは `""`。
+- `source_type`：`git`（GitHub の URL から。GitHub API で読んだときも `git`＝DB 設計の `imports.source_type` の値）か `zip`。`source`：URL かファイル名。`commit_sha`：GitHub から読んだコミット。GitHub からコードを読み終えた（zip を受け取って展開した）後に取込みが失敗しても残る（どのコミットで失敗したかが分かるように。K2 #113）。`zip` のときと、GitHub からコードを読み終える（zip を受け取って展開する）前に失敗したとき、時間切れで失敗にしたときは `""`。
 - `marker_count`：その回に見つかった目印の数。`new_kari_count`：その回に初めて見つかった番号（新しく作った仮置き）の数。途中・失敗は 0。
 - `warnings`：読み取りの警告（DB の `imports.warnings`）。形は `docs/marker.md`（PR #54）の「警告」と同じ（`type`・`file`・`line`。`code` は、番号が読めた警告にだけ付く）。並びもそのまま（`file` の順・同じファイルの中は `line` の順）。K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file` と、K2 が足す `removal_unclear`（`code`・`file`・`line` 付き）が入る（DB 設計 §4 の 6）。画面は、プロジェクトの画面に「書式に合わない目印があります」のように出す。
 - `error_message`：失敗した理由（画面にそのまま出す文。DB の `imports.error_message`）。失敗でなければ `""`。
@@ -585,4 +585,4 @@ AI を使わずに下書きを作る。
 | 2026-12-13 | PR #77・#93・#103 のレビューで続きに回した直しを入れた。2章の `unreadable_file` に、読めないフォルダ（`/` で終わる `file`）の下のファイルがすべて当たることを足した（`docs/marker.md`）。7-2 に上限を、7-3 に「下書きの間は `body` を空にできる」を足した（B4）。8-2 に、両方空の 422 の付き方・上限・確かめる順・仮置きが `asked` でないときの扱いを足した（B5） |
 | 2026-12-14 | PR #106 の担当D（ryo-tanaka-phys）の指摘に合わせて、7-2 の 422 の条件を「上限を超えたとき、または必須の質問文・各選択肢の文が空のとき」に直し、`dev_note` の空と選択肢 0 個は送れると書いた（B4 #93 の入力の決まり） |
 | 2026-12-15 | 5-5 に、zip を送ったときの 422、GitHub の URL の形、長く `processing` のままの取込みの扱いを足した（K2 #30） |
-| 2026-12-15 | #108・#113 のレビューで頼まれた直しと、#121 のレビューで書いた直しを入れた。4章から OAuth App を 2 つ作る理由（戻り先を 1 つしか持てない）を外した（2026-08-14 から複数持てる。`docs/deploy.md` も同じ）。5-7 の `commit_sha` を、読んだ後に失敗しても残る形に直した。6-1 に、長すぎる値の切り詰めを足した。1章の「値が無いとき」に、指す先が無い ID は `null`・数え終わっていない件数は `0` と足した |
+| 2026-12-15 | #108・#113 のレビューで頼まれた直しと、#121 のレビューで書いた直しを入れた。4章から OAuth App を 2 つ作る理由（戻り先を 1 つしか持てない）を外した（2026-08-14 から複数持てる。`docs/deploy.md`・`docs/db.md` も同じ）。5-7 の `commit_sha` を、コードを読み終えた後に失敗しても残る形に直した。6-1 に、長すぎる値の切り詰めを足した。1章の「値が無いとき」に、指す先が無い ID は `null`・数え終わっていない件数は `0` と足した |
