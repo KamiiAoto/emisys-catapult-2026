@@ -17,8 +17,9 @@ class GraphNodeFactory extends Factory
     public function definition(): array
     {
         return [
+            'type' => 'FILE', 'path' => 'app/Example.php', 'name' => 'app/Example.php', 'start_line' => 1, 'end_line' => 1,
             'graph_run_id' => GraphRun::factory(),
-            'node_key' => fake()->unique()->uuid(),
+            'node_key' => hash('sha256', fake()->unique()->uuid()),
         ];
     }
 }

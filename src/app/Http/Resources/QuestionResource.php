@@ -58,13 +58,7 @@ class QuestionResource extends JsonResource
             'sent_at' => $question->sent_at?->toIso8601String(),
             // 取り下げた後も消さずに返す（#74 のレビュー）
             'answer_url_expires_at' => $question->answer_token_expires_at?->toIso8601String(),
-            'answer' => $answer === null ? null : [
-                'option_label' => $answer->option->label ?? '',
-                'option_body' => $answer->option->body ?? '',
-                'body' => $answer->body ?? '',
-                'respondent_name' => $answer->respondent_name ?? '',
-                'created_at' => $answer->created_at?->toIso8601String(),
-            ],
+            'answer' => $answer === null ? null : AnswerResource::fields($answer),
         ];
     }
 
