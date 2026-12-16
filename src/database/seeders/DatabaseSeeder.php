@@ -15,6 +15,7 @@ use App\Models\Project;
 use App\Models\Question;
 use App\Models\User;
 use App\Queries\KariInputHash;
+use App\Support\AnswerLink;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -69,7 +70,10 @@ class DatabaseSeeder extends Seeder
 
     public function run(): void
     {
-        $now = Carbon::parse('2026-12-09 10:00:00');
+        // シードした前日の 10 時を基準にする（P1 #41）。日付を決め打ちにすると、回答リンクの期限（14 日）が
+        // 過ぎた後の make demo で、Q-001 の回答フォームが 410（期限切れ）になり、デモで回答できない。
+        // 前日にするのは、送信・回答・修正済みの時刻（基準から 4 時間後まで）を、いつ打っても過去にするため。
+        $now = Carbon::yesterday()->setTime(10, 0);
 
         $taro = User::create([
             'name' => '開発 太郎',
@@ -198,7 +202,7 @@ class DatabaseSeeder extends Seeder
             'sent_by' => $by->id,
             'sent_at' => $at,
             'answer_token_hash' => hash('sha256', $token),
-            'answer_token_expires_at' => $at->copy()->addDays(14),
+            'answer_token_expires_at' => $at->copy()->addDays(AnswerLink::EXPIRES_IN_DAYS),
         ]);
         foreach ($sent['options'] as $i => $body) {
             $question->options()->create(['label' => chr(ord('A') + $i), 'body' => $body, 'sort_order' => $i]);
