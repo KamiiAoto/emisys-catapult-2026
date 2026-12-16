@@ -207,7 +207,7 @@ erDiagram
 
 | 表 | 一意・主キー・索引 | ひとこと |
 |---|---|---|
-| `users` | `unique(github_id)`、`unique(email)`、索引 `github_login` | 1 つの GitHub のアカウントに 1 人。パスワードの列は持たない（§7）。`email` は空（NULL）でもよい（GitHub に確かめたメールが 1 つもない人がいるため。NULL は一意の比べる対象にならないので、何行あってもよい）。`github_login` はメンバーを足すときに探す（API 5-4）。GitHub のユーザー名は変えられ、ほかの人が後から使うこともあるので一意にしない |
+| `users` | `unique(github_id)`、`unique(email)`、索引 `github_login` | 1 つの GitHub のアカウントに 1 人。パスワードの列は持たない（§7）。`email` は空（NULL）でもよい（GitHub に確かめたメールが 1 つもない人がいるため。NULL は一意の比べる対象にならないので、何行あってもよい）。`github_login` は表示用で、次にログインするまで古い名前のままになる。GitHub のユーザー名は変えられ、ほかの人が後から使うこともあるので一意にしない。メンバーを名前で足すとき（API 5-4）は `github_login` では探さず、GitHub にその名前の今の持ち主の id を聞き、`github_id` で探す（Issue #90・PR #92。索引 `github_login` は残っているが、探すのには使っていない） |
 | `project_user` | 主キー `(project_id, user_id)` | プロジェクトを作ったときに、作った人の行も作る |
 | `karis` | `unique(project_id, code)`、索引 `(project_id, status)` | 番号はプロジェクトの中で一意。`first_import_id` は空にできない（仮置きは必ず取込みから生まれる） |
 | `kari_status_histories` | 索引 `(kari_id, created_at)` | 状態を変える処理は 1 か所（例：`Kari::changeStatus()`）にまとめ、そこで必ず 1 行足す |
@@ -233,7 +233,7 @@ erDiagram
 - **保存の順**：`processing` の行を先に確定する → 解析と検証は DB に書かずに済ませる → 1 つのトランザクションで点・辺・被覆を保存し、最後に `succeeded` にする。失敗したら取り消して `failed` にし、理由を `coverage_detail` の `diagnostics` に残す。MySQL は JSON のキーを並べ替えて持つので、`coverage_detail` を比べるときはキーの順に頼らない。保存の処理は、抽出器（#102）の後の PR で入れる。
 - `coverage_status` は、解析が終わるまで空。終わったら `complete_for_declared_scope`／`partial`／`failed`。`status`（保存まで終わったか）とは分ける。解析は終わったが保存に失敗したときは、`status` だけが `failed` になる。
 - グラフが失敗しても、取込み（`imports`）は成功のままにする。グラフがなくても一覧や質問は使えるため。
-- **読む側が使う run**：その取込みの `succeeded` のうち、被覆が `complete_for_declared_scope` か `partial` で、`coverage_detail` があり、id が一番大きいもの（`GraphRun::latestPublished()`）。`partial` は不完全だと分かるように返す。リンクの行がない間は `unmatched` ではなく「まだ照合していない」。
+- **読む側が使う run**：その取込みの `succeeded` のうち、`extractor_version` が `legacy` でなく、被覆が `complete_for_declared_scope` か `partial` で、`coverage_detail` があり、id が一番大きいもの（`GraphRun::latestPublished()`）。`partial` は不完全だと分かるように返す。リンクの行がない間は `unmatched` ではなく「まだ照合していない」。
 - **リンクの重複**：`node_id` が空の行どうしの重複と、`linked`・`ambiguous` の混在は、一意制約では止まらない。G6（#63）の保存で、`graph_runs` の行をロックし、その run のリンクがまだないことを確かめてから、まとめて入れて守る。
 - **列を足す前からある行**：値が分からないので、`extractor_version`・`type`・`basis` などは `legacy`、名前とパスは空文字、行は 0 にし、読む側は使わない。この既定値は前からある行のためのもので、新しく保存するときは必ず値を入れる。同じ候補のリンクが既に重複しているときは、マイグレーションを始める前に止まる（自動では消さない）。
 
@@ -241,7 +241,7 @@ erDiagram
 `docs/marker.md`（PR #54）の決まりと同じ。
 
 1. 取り込むたびに `imports` に 1 行足す。失敗しても行は残す（`status = failed`、`error_message` に理由）。
-2. GitHub から、取り込む人（`imported_by`）のトークンでリポジトリを読む（§7）。読んだコミットを `commit_sha` に入れる。
+2. GitHub から、取り込む人（`imported_by`）のトークンでリポジトリを読む（§7）。読んだコミットを `commit_sha` に入れる。コードを読み終えた後に取込みが失敗しても残す（どのコミットで失敗したかが分かるように。`docs/api.md` 5-7）。
 3. K1 の `markers` にある場所は、判定に関係なく `kari_locations` に `marker_present = true` で 1 行ずつ足す（同じ番号が 2 か所なら 2 行）。DB にない番号は `karis` を作る（`first_import_id` は今回、`status = unasked`、履歴に `cause = import`）。`karis.description` は最新で上書きする。
    - 列に入らない長さは、保存する前に切り詰める：`snippet`・`description` は 65,535 バイト（MySQL の TEXT。UTF-8 の文字の途中では切らない）、`file_path` は 1,024 字。`snippet_hash` は K1 が全文から作った物をそのまま入れるので、前回との突き合わせは全文で比べたのと同じになる（#113 のレビュー）。
    - 警告（`no_snippet`・`code` のある `invalid_format`）にしか出てこない新しい番号も、`karis` を作る（要確認を画面に出すため。`docs/marker.md` 6 章）。場所の行（`kari_locations`）は作らないので、API の `locations` は `[]` になる。
@@ -311,7 +311,7 @@ stateDiagram-v2
 - 取り込むブランチは、MVP ではリポジトリの既定のブランチにする（`projects` に列を足さない）。
 - OAuth の権限（scope）は `repo` と `user:email`（2026-12-09 の決定。`docs/api.md` 4 章）。`repo` は非公開のリポジトリを読むためで、書き込みもできる権限だが、このトークンで GitHub に書き込む処理は作らない。
 - OAuth には Laravel Socialite を使う想定。ライブラリを足すので、B1 の PR で理由を書く（AGENTS.md）。
-- GitHub の OAuth App は、戻り先（callback）の URL を 1 つしか持てない。**手元用（`http://localhost:8080/auth/github/callback`）と公開用（`https://….laravel.cloud/auth/github/callback`）の 2 つを作る**（`docs/deploy.md`）。手元用は各自が自分の GitHub で作ってよい。
+- GitHub の OAuth App は、**手元用（`http://localhost:8080/auth/github/callback`）と公開用（`https://….laravel.cloud/auth/github/callback`）の 2 つを作る**（`docs/deploy.md`）。手元用は各自が自分の GitHub で作ってよい。
 
 ## 8. まだ決まっていないこと
 | 決まっていないこと | 影響する所 | どこで決まる |
@@ -336,9 +336,9 @@ stateDiagram-v2
 | 取り下げ（7-6）の履歴の `cause` | `manual` | `question_withdrawn`（2026-12-08 の決定、§6。開発者の操作と見分けるため） |
 | 送る前の選択肢 | 7-2・7-3 で直せる | そのまま。DB も下書きの間から `question_options` に持つ（§3） |
 | `ai_stale`（7-5） | `ai_requests.input_hash` と比べる | `questions.ai_request_id` がさす `ai_requests` と比べる（§5） |
-| メンバーを足す（5-4） | 登録済みの開発者をメールで探す | 足したい人が一度 GitHub でログインしていれば、メールか GitHub のユーザー名（`github_login`）で探せる（PR #62 cc34b49 で C2 が決めた。`github_login` に索引、§3） |
+| メンバーを足す（5-4） | 登録済みの開発者をメールで探す | 足したい人が一度 GitHub でログインしていれば、メールか GitHub のユーザー名で探せる（PR #62 cc34b49 で C2 が決めた）。ユーザー名のときは `github_login` では探さず、GitHub にその名前の今の持ち主の id を聞いて `github_id` で探す（Issue #90・PR #92、§3） |
 | GitHub から戻ってきたとき（4-2）の `name`・`email` | GitHub の値で上書き | GitHub の名前が空なら `github_login` を入れる。確かめ済みのメールがなければ `email` は空（API では `""`）。メンバーをメールで探すとき（5-4）、空のメールでは見つからない（§7） |
-| 公開先のログイン（4 章） | OAuth App の戻り先 URL を公開先にする | OAuth App は戻り先を 1 つしか持てないので、手元用と公開用の 2 つを作る（§7・`docs/deploy.md`） |
+| 公開先のログイン（4 章） | OAuth App の戻り先 URL を公開先にする | 手元用と公開用の 2 つの OAuth App を作る（§7・`docs/deploy.md`） |
 
 ## 10. 変更の履歴
 | 日付 | 何を変えたか |
@@ -359,3 +359,5 @@ stateDiagram-v2
 | 2026-12-15 | §4 の 5（前回 2 か所以上に記録されていた番号の比べ方）を K2 #30 で決めた。列は変えない |
 | 2026-12-15 | §4 の 3 に、列に入らない長さの切り詰め方を書いた（K2 #113 のレビュー。列は変えない） |
 | 2026-12-15 | §4 の 7 に `manifest_sha256` の作り方を書いた（Issue #29 の案に合わせた。K2 #113）。列は変えない |
+| 2026-12-15 | §7 と §9 の表から、OAuth App を 2 つ作る理由（戻り先を 1 つしか持てない）を外した（2026-08-14 から複数持てる。#125 のレビュー）。2 つ作るのは同じ。§4 の 2 に、コードを読み終えた後に失敗しても `commit_sha` を残すことを書いた（`RunImport::markFailed()` のコメントとそろえた）。列は変えない |
+| 2026-12-15 | レビューでもらった任意の直しを入れた（Issue #94）。メンバーを名前で足すときは `github_login` ではなく `github_id` で探すことを §3・§9 に書いた（PR #92）。§3 の読む側が使う run に `extractor_version` が `legacy` でない条件を足した（PR #112、`GraphRun::latestPublished()` と同じ）。列は変えない |

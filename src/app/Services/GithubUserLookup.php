@@ -23,6 +23,11 @@ class GithubUserLookup
     private const LOGIN_PATTERN = '/\A[A-Za-z0-9-]{1,39}\z/';
 
     /**
+     * /users/{名前} が答える、人でないアカウントの type。メンバーにできないので「いない」（null）と同じに扱う
+     */
+    private const NOT_A_PERSON = ['Organization', 'Bot'];
+
+    /**
      * @param  User  $actor  問い合わせる人（メンバーを足す人）。その人のトークンで聞く
      * @return int|null 今の持ち主の id。GitHub にその名前の人（組織ではなく個人）がいなければ null
      *
@@ -48,13 +53,14 @@ class GithubUserLookup
         }
 
         $id = $response->successful() ? $response->json('id') : null;
-        if (! is_int($id)) {
-            // 403・429（回数の上限）・5xx、または 200 でも id が無い
+        $type = $response->json('type');
+        if (! is_int($id) || $id < 1 || ! in_array($type, ['User', ...self::NOT_A_PERSON], true)) {
+            // 403・429（回数の上限）・5xx、または 200 でも id が正の整数でない・type が無いか知らない値。
+            // 知らない type を「いない」とすると、GitHub の返事が変わったときに、いる人を 422 で断ってしまう
             throw new GithubUnavailableException("GitHub のユーザーを調べられませんでした（HTTP {$response->status()}）");
         }
 
-        // /users/{名前} は組織（type が Organization）にも答える。組織はメンバーにできる人ではない
-        return $response->json('type') === 'User' ? $id : null;
+        return $type === 'User' ? $id : null;
     }
 
     private function request(string $login, ?string $token): Response
