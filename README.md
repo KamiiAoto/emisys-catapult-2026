@@ -64,7 +64,7 @@ make setup
 | JS / Vue の Lint | `docker compose exec node npm run lint`（自動修正は `npm run lint:fix`） |
 | ログを見る | `docker compose logs -f web app node` |
 | 担当ごとの進み具合（毎週火曜の MTG の報告） | `make progress`（Docker ではなく手元の `gh` で動く。`project` の権限が要る：`gh auth refresh -h github.com -s project`） |
-| デモの最初の状態に戻す | `make demo`（手元の DB を消してダミーデータを入れ直す。**データが消える**ので確かめてから進む。自分をメンバーに入れるには、先に `src/.env` の `DEMO_GITHUB_IDS` に自分の GitHub の ID を書いておく） |
+| デモの最初の状態に戻す | `make demo`（手元の DB を消してダミーデータを入れ直す。**データが消える**ので確かめてから進む。自分をメンバーに入れるには、先に `src/.env` の `DEMO_GITHUB_IDS` に自分の GitHub の数字の ID（名前ではない）を書いておく） |
 | DB を空にしてやり直す | `docker compose down -v`（**データが消える**） |
 
 Codex など Claude Code 以外の AI を使う人は、自分の AI の設定で `make check`・`make fix` と、上の表の「テスト」〜「JS / Vue の Lint」の 4 つのコマンドだけを許可しておく（許可しないと、チェックのたびに確認で止まる）。`docker compose exec` を丸ごと許可しない（`docker compose exec app php artisan migrate:fresh` のように、DB を消すコマンドも確認なしで通ってしまうため）。
