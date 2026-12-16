@@ -117,12 +117,43 @@ class GithubUserLookupTest extends TestCase
         $this->lookup('octocat');
     }
 
-    public function test_throws_when_response_has_no_integer_id(): void
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function malformedBodies(): array
     {
-        Http::fake([self::URL.'*' => Http::response(['id' => '583231', 'type' => 'User'])]);
+        return [
+            'id が文字列' => [['id' => '583231', 'type' => 'User']],
+            'id が 0' => [['id' => 0, 'type' => 'User']],
+            'id が負' => [['id' => -1, 'type' => 'User']],
+            'id が小数' => [['id' => 1.5, 'type' => 'User']],
+            'id が無い' => [['type' => 'User']],
+            'type が無い' => [['id' => 583231]],
+            'type が null' => [['id' => 583231, 'type' => null]],
+            'type が知らない値' => [['id' => 583231, 'type' => 'Robot']],
+            'type が小文字' => [['id' => 583231, 'type' => 'user']],
+            '組織でも id が 0' => [['id' => 0, 'type' => 'Organization']],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $body
+     */
+    #[DataProvider('malformedBodies')]
+    public function test_throws_when_response_is_malformed(array $body): void
+    {
+        // 「いない」（null → 422）と分け、GitHub の返事を読めなかった（503）として扱う
+        Http::fake([self::URL.'*' => Http::response($body)]);
 
         $this->expectException(GithubUnavailableException::class);
         $this->lookup('octocat');
+    }
+
+    public function test_accepts_id_of_one(): void
+    {
+        Http::fake([self::URL.'*' => Http::response(['id' => 1, 'type' => 'User'])]);
+
+        $this->assertSame(1, $this->lookup('octocat'));
     }
 
     public function test_throws_when_response_is_cut_off_after_error_status(): void
@@ -140,6 +171,14 @@ class GithubUserLookupTest extends TestCase
         Http::fake([self::URL.'github' => Http::response(['id' => 9919, 'login' => 'github', 'type' => 'Organization'])]);
 
         $this->assertNull($this->lookup('github'));
+    }
+
+    public function test_returns_null_for_bot(): void
+    {
+        // Bot も人ではないので、組織と同じく「いない」
+        Http::fake([self::URL.'some-bot' => Http::response(['id' => 41898282, 'type' => 'Bot'])]);
+
+        $this->assertNull($this->lookup('some-bot'));
     }
 
     /**
