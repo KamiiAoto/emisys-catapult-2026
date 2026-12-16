@@ -6,10 +6,11 @@ APP  := docker compose exec -T app
 NODE := docker compose exec -T node
 
 # コンテナが止まっていたら、ここで理由を出して止める（4 つとも「落ちた」と出て、原因が分からなくなるのを防ぐ）
-RUNNING = @$(APP) true >/dev/null 2>&1 && $(NODE) true >/dev/null 2>&1 || { \
+# </dev/null：exec が打った人の入力を先に読んでしまわないように（make demo の [y/N] をパイプでも渡せるように）
+RUNNING = @$(APP) true </dev/null >/dev/null 2>&1 && $(NODE) true </dev/null >/dev/null 2>&1 || { \
 	echo "✗ コンテナが動いていません。make setup（または docker compose up -d）を先に打ってください"; exit 1; }
 
-.PHONY: help setup check fix progress
+.PHONY: help setup check fix demo progress
 
 help: ## 使えるコマンドの一覧
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -44,6 +45,16 @@ fix: ## 書き方を自動で直す（Pint と ESLint の --fix）
 	echo "== Pint"; $(APP) ./vendor/bin/pint || failed="$${failed} Pint"; \
 	echo "== ESLint --fix"; $(NODE) npm run lint:fix || failed="$${failed} ESLint"; \
 	if [ -n "$${failed}" ]; then echo "✗ 自動で直しきれなかったもの：$${failed}（上のメッセージを見て手で直す）"; exit 1; fi
+
+demo: ## 手元の DB を消して、デモの最初の状態（ダミーデータ）に戻す
+	$(RUNNING)
+	@# DB の中身をすべて消すので、打った人に確かめる（AGENTS.md「やらないこと」）。確かめずに進めるときは make demo YES=1
+	@if [ "$(YES)" != "1" ]; then \
+		printf "手元の DB の中身をすべて消して、ダミーデータを入れ直します。よいですか？ [y/N] "; read ans; \
+		case "$$ans" in y|Y) ;; *) echo "やめました"; exit 1;; esac; \
+	fi
+	$(APP) php artisan migrate:fresh --seed
+	@echo "→ もう一度 GitHub でログインしてください（ログインの記録も消えたため）"
 
 progress: ## 担当ごとの進み具合（毎週火曜の MTG の報告用）
 	@bash scripts/progress.sh
