@@ -247,8 +247,42 @@ function rememberKari(kari, remember) {
     remember(`/api/karis/${kari.id}`, { data: kari });
 }
 
+// 下書きの draft_version（7-5）のモック。サーバと同じく、文・選択肢・AI の案に使った仮置きの情報が変わると変わる（メモは入れない）。
+// 本物は SHA-256。画面は中身を読まず、そのまま送り返すだけなので、モックは短い文字にする
+function mockDraftVersion(question, kari) {
+    if (question.status !== 'draft') {
+        return '';
+    }
+    const text = JSON.stringify([
+        question.id,
+        question.body,
+        question.options.map((option) => option.body),
+        question.ai_body ? [kari.description, kari.reason, kari.alternatives] : '',
+    ]);
+    let hash = 0x811c9dc5;
+    for (const ch of text) {
+        hash = Math.imul(hash ^ ch.codePointAt(0), 16777619) >>> 0;
+    }
+    return `mock-${hash.toString(16).padStart(8, '0')}`;
+}
+
+// 7-1・7-3・7-4 の draft_version の形（送るときは、空でない文字）
+function checkVersionShape(value, required) {
+    if (value === undefined && !required) {
+        return;
+    }
+    if (typeof value !== 'string' || value === '') {
+        throw new ApiError(422, { message: 'draft_version を送ってください。', errors: { draft_version: ['draft_version を送ってください。'] } });
+    }
+}
+
+function draftChanged(message) {
+    throw new ApiError(409, { message, reason: 'draft_changed' });
+}
+
 // 仮置きの questions に、質問の要約を入れる（無ければ先頭に足す）
 function rememberQuestion(kari, question, remember) {
+    question.draft_version = mockDraftVersion(question, kari);
     remember(`/api/questions/${question.id}`, { data: question });
     const summary = { id: question.id, status: question.status, answered: false, body: question.body, created_at: question.created_at };
     const index = kari.questions.findIndex((q) => q.id === question.id);
@@ -305,6 +339,7 @@ async function updateKari(json, url, context) {
     if (draft) {
         const question = await currentQuestion(draft.id, context);
         question.ai_stale = question.ai_body !== '';
+        question.draft_version = mockDraftVersion(question, kari);
         context.remember(`/api/questions/${question.id}`, { data: question });
     }
     rememberKari(kari, context.remember);
@@ -335,11 +370,19 @@ async function changeKariStatus(json, url, context) {
 // 7-1 AI で質問を作る・作り直す。作り直しは、文と選択肢を新しい案に置き換え、開発者のメモは残す
 async function generateQuestion(json, url, context) {
     const kari = await currentKari(idInUrl(url), context);
-    if (kari.id === AI_FAILS_FOR_KARI) {
-        throw new ApiError(503, await context.example('questions/generate-failed'));
-    }
+    // 確かめる順は 7-1 のとおり（形 → 未質問か → 画面が見ていた下書きと同じか → AI）
+    const seen = context.body?.draft_version;
+    checkVersionShape(seen, false);
     if (kari.status !== 'unasked') {
         throw new ApiError(409, { message: 'この仮置きには、もう質問を送ってあります。' });
+    }
+    const current = kari.questions.find((q) => q.status === 'draft');
+    const currentVersion = current ? (await currentQuestion(current.id, context)).draft_version : undefined;
+    if (seen !== currentVersion) {
+        draftChanged('ほかの人が下書きを作ったか直したので、AI では作りませんでした。今の下書きを確かめてください。');
+    }
+    if (kari.id === AI_FAILS_FOR_KARI) {
+        throw new ApiError(503, await context.example('questions/generate-failed'));
     }
     // 固定の案。例の下書き（仮置き 5）のときは例の文、ほかの仮置きは、その説明から作った仮の文
     const template = json.data;
@@ -379,8 +422,12 @@ async function createQuestion(json, url, context) {
 // 7-3 下書きを直す。options を送ると丸ごと入れ替わる
 async function updateQuestion(json, url, context) {
     const question = await currentQuestion(idInUrl(url), context);
+    checkVersionShape(context.body?.draft_version, false);
     if (question.status !== 'draft') {
         throw new ApiError(409, { message: 'この質問は、もう送ってあります。' });
+    }
+    if (context.body?.draft_version !== undefined && context.body.draft_version !== question.draft_version) {
+        draftChanged('ほかの人が下書きを直しました。');
     }
     for (const key of ['body', 'dev_note']) {
         if (typeof context.body?.[key] === 'string') {
@@ -397,11 +444,25 @@ async function updateQuestion(json, url, context) {
 // 7-4 送る。質問を回答待ち、仮置きを回答待ちにする。返すのは例の回答用のリンク
 async function sendQuestion(json, url, context) {
     const question = await currentQuestion(idInUrl(url), context);
+    // 確かめる順は 7-4 のとおり（形 → 下書きか → 未質問か → 見ていた下書きと同じか → 文が空でないか → AI の案が古くないか）
+    checkVersionShape(context.body?.draft_version, true);
+    if (context.body.accept_stale !== undefined && typeof context.body.accept_stale !== 'boolean') {
+        throw new ApiError(422, { message: 'accept_stale は true か false です。', errors: { accept_stale: ['accept_stale は true か false です。'] } });
+    }
     if (question.status !== 'draft') {
         throw new ApiError(409, { message: 'この質問は、もう送ってあります。' });
     }
-    bodyRequired(question.body);
     const kari = await currentKari(question.kari.id, context);
+    if (kari.status !== 'unasked') {
+        throw new ApiError(409, { message: '「未質問」の仮置きの質問だけ送れます。' });
+    }
+    if (context.body.draft_version !== question.draft_version) {
+        draftChanged('送る前に、下書きか仮置きの情報が変わりました。今の中身を確かめてから、もう一度送ってください。');
+    }
+    bodyRequired(question.body);
+    if (question.ai_stale && context.body.accept_stale !== true) {
+        throw new ApiError(409, { message: '仮置きの情報が変わったので、AI の案が古くなっています。', reason: 'ai_stale' });
+    }
     kari.history.unshift(historyRow(kari, kari.status, 'asked', 'question_sent', ''));
     kari.status = 'asked';
     kari.updated_at = nowIso();
