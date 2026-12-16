@@ -111,9 +111,9 @@ class KariApiTest extends TestCase
     }
 
     #[Test]
-    public function 警告ありで絞ると_今は警告が無いので空(): void
+    public function 警告ありで絞ると_警告の無い仮置きは出ない(): void
     {
-        // 警告の付け方は K3（#31）で決まる。それまでは何も付かない
+        // 警告の付け方は K3（KariWarningsTest）。ここでは、警告の無い仮置きが絞り込みで消えることだけを見る
         [$me, $project] = $this->projectWithKaris(['Q-001' => KariStatus::Unasked]);
 
         $response = $this->actingAs($me)->getJson("/api/projects/{$project->id}/karis?warning=1");

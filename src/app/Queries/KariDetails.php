@@ -27,6 +27,8 @@ final class KariDetails
             'firstImport:id,created_at',
             'latestQuestion:id,kari_id,status',
             'locations' => self::succeededLocations(...),
+            // 警告（KariWarnings）の計算に使う。同じプロジェクトの仮置きは、同じ取込みを 1 回だけ読む
+            'project.latestSucceededImport',
         ]);
     }
 
@@ -38,6 +40,7 @@ final class KariDetails
         return $kari->load([
             'firstImport:id,created_at',
             'locations' => self::succeededLocations(...),
+            'project.latestSucceededImport',
             // 新しい順。answered は回答が来たか（answer の行があるか）
             'questions' => fn ($q) => $q->withExists('answer')->latest()->latest('id'),
             'statusHistories' => fn ($q) => $q->with('changer:id,name')->latest()->latest('id'),

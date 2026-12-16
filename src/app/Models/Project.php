@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ImportStatus;
 use Database\Factories\ProjectFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -9,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * お客様の案件。取り込む GitHub のリポジトリ（docs/db.md §2）
@@ -50,6 +52,19 @@ class Project extends Model
     public function imports(): HasMany
     {
         return $this->hasMany(Import::class);
+    }
+
+    /**
+     * 最後に成功した取込み（警告の計算で使う。docs/api.md 2 章「仮置きの警告」）
+     *
+     * @return HasOne<Import, $this>
+     */
+    public function latestSucceededImport(): HasOne
+    {
+        return $this->hasOne(Import::class)->ofMany(
+            ['id' => 'max'],
+            fn ($q) => $q->where('status', ImportStatus::Succeeded->value),
+        );
     }
 
     /**
