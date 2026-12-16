@@ -12,6 +12,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * 取込み 1 回ごとの記録。失敗しても行を残す（docs/db.md §4）
+ *
+ * @property ImportStatus $status casts() で enum にする（PHPStan がマイグレーションの string と読まないように書く）
  */
 #[Fillable(['project_id', 'imported_by', 'source_type', 'source', 'commit_sha', 'manifest_sha256', 'status', 'warnings', 'error_message'])]
 class Import extends Model

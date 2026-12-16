@@ -212,6 +212,12 @@ const AI_FAILURE = {
     budget_exceeded: 'AI を使える量の上限を超えました',
 };
 
+// 7-1 の 409 で、reason があるとき（AI の案は入っていない）
+const GENERATE_CONFLICT = {
+    draft_changed: 'ほかの人が下書きを作ったか直したので、AI では作りませんでした。今の下書きを確かめてください。',
+    changed_during_generation: '作っている間に、下書きか仮置きの情報が変わったので、AI の案は使いませんでした。',
+};
+
 const createError = ref('');
 const aiFailure = ref('');
 const writingByHand = ref(false);
@@ -227,7 +233,11 @@ async function generate() {
     aiFailure.value = '';
     await withKariPending(pending, 'generating', owner, async () => {
         try {
-            const res = await api.post(`/api/karis/${kari.value.id}/questions/generate`);
+            // 下書きが出ているときだけ、その draft_version を送る（7-1。見ていない下書きを AI の案で上書きしないため）
+            const res = await api.post(
+                `/api/karis/${kari.value.id}/questions/generate`,
+                draft.value ? { draft_version: draft.value.draft_version } : {},
+            );
             draftLoad++;
             draft.value = res.data;
             aiRevision.value++;
@@ -238,6 +248,13 @@ async function generate() {
                 // 下書きは作られない・変わらない。手で書く欄を開く（下書きがあれば、その欄で直せる）
                 aiFailure.value = AI_FAILURE[e.body?.ai_status] ?? e.message;
                 writingByHand.value = !draft.value;
+            } else if (e.status === 409 && GENERATE_CONFLICT[e.body?.reason]) {
+                // 案は入っていない。仮置きと今の下書きを読み直して見せる（7-1）。もう一度作るかは、開発者が選ぶ
+                createError.value = GENERATE_CONFLICT[e.body.reason];
+                await reload();
+                if (!error.value) {
+                    await loadDraft();
+                }
             } else if (e.status === 409) {
                 createError.value = '今は質問を作れません。もう質問を送ったか、回答が来ています。画面を読み直してください。';
             } else {

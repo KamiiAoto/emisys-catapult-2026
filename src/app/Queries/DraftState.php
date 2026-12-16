@@ -1,0 +1,45 @@
+<?php
+
+namespace App\Queries;
+
+use App\Enums\QuestionStatus;
+use App\Models\Question;
+use App\Models\QuestionOption;
+
+/**
+ * 下書きの draft_version と ai_stale（docs/api.md 7-5）。どちらも仮置きの情報の指紋（KariInputHash）を使うので、ここで 1 回だけ作る。
+ *
+ * - draft_version：次の 5 つを決まった順の JSON にして SHA-256 にした 16 進の文字（docs/ai.md 4.4 の input_hash と同じやり方）。
+ *   ①質問の ID ②body ③選択肢の文（並べた順。ID と label は入れない）④ai_request_id ⑤仮置きの情報の指紋（AI の案が入った下書きだけ。無ければ ""）。
+ *   dev_note は入れない。下書きでなければ ""
+ * - ai_stale：AI の案が入った下書きで、案を作ったときの指紋（ai_requests.input_hash）と今の指紋が違う
+ *
+ * 呼ぶ側は、仮置き→質問の順にロックした後で呼ぶ（比べてから保存・送るまでの間に変わらないように。docs/api.md 7-4）
+ */
+final class DraftState
+{
+    private function __construct(
+        public readonly string $version,
+        public readonly bool $aiStale,
+    ) {}
+
+    public static function of(Question $question): self
+    {
+        if ($question->status !== QuestionStatus::Draft) {
+            return new self('', false);
+        }
+
+        $kariHash = $question->ai_request_id === null ? '' : KariInputHash::of($question->kari);
+        $options = $question->options
+            ->sortBy([['sort_order', 'asc'], ['id', 'asc']])
+            ->map(fn (QuestionOption $option) => (string) $option->body)
+            ->values()
+            ->all();
+
+        $input = [$question->id, $question->body ?? '', $options, $question->ai_request_id, $kariHash];
+        $version = hash('sha256', (string) json_encode($input, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        $aiStale = $question->aiRequest !== null && $question->aiRequest->input_hash !== $kariHash;
+
+        return new self($version, $aiStale);
+    }
+}

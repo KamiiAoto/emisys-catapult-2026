@@ -12,6 +12,7 @@ use App\Support\AnswerLink;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\AssertsApiExample;
+use Tests\Concerns\SendsQuestion;
 use Tests\TestCase;
 
 /**
@@ -21,6 +22,7 @@ class AnswerLinkApiTest extends TestCase
 {
     use AssertsApiExample;
     use RefreshDatabase;
+    use SendsQuestion;
 
     #[Test]
     public function ログインしなくても_リンクの質問だけが見られる(): void
@@ -114,7 +116,7 @@ class AnswerLinkApiTest extends TestCase
         $kari = Kari::factory()->create(['project_id' => $project->id, 'status' => KariStatus::Unasked]);
         $question = Question::factory()->create(['kari_id' => $kari->id, 'created_by' => $project->created_by]);
 
-        $url = $this->actingAs($project->creator)->postJson("/api/questions/{$question->id}/send")
+        $url = $this->sendQuestion($project->creator, $question)
             ->assertOk()->json('data.answer_url');
         $this->app['auth']->forgetGuards();
 

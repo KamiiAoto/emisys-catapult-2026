@@ -28,6 +28,9 @@ use Illuminate\Support\Carbon;
  * もう 1 つ、まだ取り込んでいないプロジェクトも作る（API 5-3 の「まだ取り込んでいない」形）。
  *
  * 回答フォームを手で試すときの URL のトークンは、Q-001 の質問が `demo-token-q001`（DB にはハッシュだけ入る）。
+ *
+ * デモ（P1 #41）では `make demo` で何度でもこの状態に戻す。お客様の回答は samples/reservation-app の README と
+ * fixed/ の直した値に合わせる（DemoSeederTest で確かめる）。`.env` の DEMO_GITHUB_IDS の人もメンバーに入る。
  */
 class DatabaseSeeder extends Seeder
 {
@@ -46,21 +49,21 @@ class DatabaseSeeder extends Seeder
             'alternatives' => '15 分刻み、60 分刻み',
             'body' => '会議室の予約は、何分刻みで受け付けますか？',
             'options' => ['30 分刻み', '15 分刻み', '60 分刻み'],
-            'answer' => ['B', '午前中だけ 15 分刻みにしたいです。'],
+            'answer' => ['B', '細かく区切って、空き時間を使いやすくしたいです。'],
         ],
         'Q-002' => [
             'reason' => '営業時間を聞いていないため',
-            'alternatives' => '8 時〜20 時、24 時間',
+            'alternatives' => '10 時〜20 時、24 時間',
             'body' => '会議室を予約できる時間帯は、何時から何時までですか？',
-            'options' => ['9 時〜18 時', '8 時〜20 時', '24 時間'],
-            'answer' => ['B', '早朝の会議があるので 8 時からにしてください。'],
+            'options' => ['9 時〜18 時', '10 時〜20 時', '24 時間'],
+            'answer' => ['B', '夕方の会議が多いので、20 時まで使えるようにしてください。'],
         ],
         'Q-003' => [
             'reason' => '何日先まで予約できるかを聞いていないため',
-            'alternatives' => '14 日先、90 日先',
+            'alternatives' => '14 日先、60 日先',
             'body' => '会議室は、何日先まで予約できるようにしますか？',
-            'options' => ['30 日先まで', '14 日先まで', '90 日先まで'],
-            'answer' => ['C', '四半期の定例を先に押さえたいです。'],
+            'options' => ['30 日先まで', '14 日先まで', '60 日先まで'],
+            'answer' => ['C', '2 か月先の定例を先に押さえたいです。'],
         ],
     ];
 
@@ -97,6 +100,8 @@ class DatabaseSeeder extends Seeder
         ]);
         $notImported->members()->attach([$hanako->id]);
 
+        $this->addDemoMembers([$project, $notImported]);
+
         $import = $this->importSample($project, $taro, $now);
 
         $karis = $project->karis()->get()->keyBy('code');
@@ -107,6 +112,29 @@ class DatabaseSeeder extends Seeder
         $this->draftByAi($karis['Q-004'], $hanako);
 
         $this->command?->info("ダミーデータ：プロジェクト 2 件、取込み #{$import->id}、仮置き {$karis->count()} 件");
+    }
+
+    /**
+     * `.env` の DEMO_GITHUB_IDS に書いた人を、ダミーの 2 つのプロジェクトのメンバーにする（P1 #41）。
+     * DB を作り直すたびに、手で自分をメンバーに足さなくてよいようにする。
+     * GitHub でログインすると github_id でこの行が見つかり、名前などは本物に上書きされる。
+     *
+     * @param  list<Project>  $projects
+     */
+    private function addDemoMembers(array $projects): void
+    {
+        /** @var list<int> $ids */
+        $ids = config('demo.member_github_ids');
+
+        foreach ($ids as $githubId) {
+            $user = User::firstOrCreate(
+                ['github_id' => $githubId],
+                ['name' => "デモの開発者（{$githubId}）", 'github_login' => "demo-{$githubId}"],
+            );
+            foreach ($projects as $project) {
+                $project->members()->syncWithoutDetaching([$user->id]);
+            }
+        }
     }
 
     /**

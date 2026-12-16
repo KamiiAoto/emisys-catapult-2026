@@ -7,6 +7,7 @@
 // - 保存・送る・AI で作っている間は、入力欄も触れないようにする（返事で書きかけが消えないように）
 // - 送っている途中に、ほかの画面（別の仮置きも）へ移ろうとしたら・タブを閉じようとしたら確かめる（回答用のリンクは、送った時の返事にしか無い）
 // - 保存中・送っている間の印は、仮置きごとに部品の外に持つ（composables/useKariPending.js・PR #73 のレビュー 1）
+// - 7-3・7-4 には、画面が見ていた下書きの draft_version を送る。ほかの人が直していたら 409（draft_changed）になる（A2 #32・PR #115）
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import { api } from '../../api/client';
@@ -128,6 +129,15 @@ function showError(e, action) {
         }
         return;
     }
+    if (e.status === 409 && e.body?.reason === 'ai_stale') {
+        // 送る前の確かめ（下の send）が抜けたときの守り（7-4）。親が下書きを読み直すので、もう一度押すと確かめが出る
+        errorText.value = '送っていません。仮置きの情報が変わり、AI の案が古くなっていました。もう一度「お客様に送る」を押すと、古い案のまま送るかを確かめます。';
+        return;
+    }
+    if (e.status === 409 && e.body?.reason === 'draft_changed') {
+        errorText.value = '送っていません。送る前に、下書きか仮置きの情報が変わりました。今の中身を出したので、確かめてからもう一度送ってください。';
+        return;
+    }
     if (e.status === 409) {
         errorText.value = `${action}できませんでした。もう送ってあるか、ほかの人が下書きを作りました。画面を読み直してください。`;
         return;
@@ -135,16 +145,70 @@ function showError(e, action) {
     errorText.value = `${action}できませんでした：${e.message}`;
 }
 
-// 保存する。新しければ作り（7-2）、あれば直した所だけ送る（7-3）。保存した下書きを返す
-async function save() {
+// 保存する。新しければ作り（7-2）、あれば直した所だけ送る（7-3）。保存した下書きを返す。
+// 7-3 には、画面が見ていた下書きの draft_version を送る（ほかの人の直しを、黙って上書きしないため）。
+// version を渡すのは、ほかの人が直した下書きを見たうえで、書きかけの入力で上書きするときだけ
+async function save(version = props.question?.draft_version) {
     const body = payload();
     if (props.question) {
-        const res = await api.patch(`/api/questions/${props.question.id}`, body);
+        const res = await api.patch(`/api/questions/${props.question.id}`, { ...body, draft_version: version });
         return res.data;
     }
     const res = await api.post(`/api/karis/${props.kariId}/questions`, body);
     return res.data;
 }
+
+// 7-3 が 409（draft_changed）のとき＝ほかの人が下書きを直していた。書きかけの入力は消さずに残し、今の下書き（7-5）も見せる。
+// どちらを残すかは開発者が選ぶ（今の下書きに切り替える／書きかけの入力で上書きする）
+const latest = ref(null);
+function isDraftChanged(e) {
+    return e.status === 409 && e.body?.reason === 'draft_changed';
+}
+async function showLatest() {
+    errorText.value = 'ほかの人が下書きを直しました。書きかけの入力は残しています。下の「今の下書き」と比べて、どちらを残すか選んでください。';
+    try {
+        const res = await api.get(`/api/questions/${props.question.id}`);
+        latest.value = res.data.status === 'draft' ? res.data : null;
+        if (!latest.value) {
+            errorText.value = 'この質問は、もう送られていました。画面を読み直してください。';
+        }
+    } catch (e) {
+        latest.value = null;
+        errorText.value = `ほかの人が下書きを直しましたが、今の下書きを読めませんでした：${e.message}`;
+    }
+}
+// 今の下書きに切り替える（書きかけの入力は消える）。親が下書きを置き換え、入力欄もその中身になる
+function useLatest() {
+    const question = latest.value;
+    latest.value = null;
+    errorText.value = '';
+    emit('saved', question);
+}
+// 書きかけの入力で上書きする。見せた「今の下書き」の draft_version で 7-3 を送る（その後にまた直されていれば、また 409）
+async function overwriteLatest() {
+    if (locked.value || !checkBody()) {
+        return;
+    }
+    const version = latest.value?.draft_version;
+    await withKariPending(pending, 'draftSaving', props.owner, async () => {
+        try {
+            const saved = await save(version);
+            latest.value = null;
+            message.value = '✓ 書きかけの入力で上書きしました（まだ送っていません）。';
+            emit('saved', saved);
+        } catch (e) {
+            if (isDraftChanged(e)) {
+                await showLatest();
+            } else {
+                showError(e, '保存');
+            }
+        }
+    });
+}
+// 別の下書きになったら、前の下書きの「今の下書き」は消す
+watch(() => props.question?.id, () => {
+    latest.value = null;
+});
 
 function checkBody() {
     fieldErrors.value = {};
@@ -164,10 +228,15 @@ async function saveDraft() {
     await withKariPending(pending, 'draftSaving', props.owner, async () => {
         try {
             const saved = await save();
+            latest.value = null;
             message.value = '✓ 下書きを保存しました（まだ送っていません）。';
             emit('saved', saved);
         } catch (e) {
-            showError(e, '保存');
+            if (isDraftChanged(e)) {
+                await showLatest();
+            } else {
+                showError(e, '保存');
+            }
         }
     });
 }
@@ -185,22 +254,52 @@ async function send() {
     await withKariPending(pending, 'sending', props.owner, async () => {
         // 送る前に保存した下書き（保存しなかったときは null）
         let saved = null;
+        let question = props.question;
         try {
-            let question = props.question;
             if (changed.value) {
-                question = await save();
+                try {
+                    question = await save();
+                } catch (e) {
+                    // 保存の 409（draft_changed）は、下書きの保存と同じく、書きかけの入力を残して今の下書きを見せる（7-3）
+                    if (isDraftChanged(e)) {
+                        await showLatest();
+                        return;
+                    }
+                    throw e;
+                }
                 saved = question;
+                latest.value = null;
                 emit('saved', question);
             }
-            const res = await api.post(`/api/questions/${question.id}/send`);
+            // AI の案が古いときは、送る前に確かめる（7-4）。送るなら accept_stale を true にする
+            let acceptStale = false;
+            if (question.ai_stale) {
+                acceptStale = window.confirm(
+                    '仮置きの情報が変わりました。古い案のまま送りますか？\n作り直すときは「キャンセル」を押して、「AI で作り直す」を押してください。',
+                );
+                if (!acceptStale) {
+                    message.value = '送っていません。';
+                    if (saved) {
+                        emit('send-failed', saved);
+                    }
+                    return;
+                }
+            }
+            // 送るのは、保存の返事（保存しなかったときは見ていた下書き）の draft_version（7-4）
+            const res = await api.post(`/api/questions/${question.id}/send`, {
+                draft_version: question.draft_version,
+                ...(acceptStale ? { accept_stale: true } : {}),
+            });
             emit('sent', res.data);
         } catch (e) {
             showError(e, '送ることが');
             // 送る前に保存してから送れなかったときは、保存した下書きを渡して、親に読み直してもらう。
             // 親は送る途中の保存の後に読み直さない（送った後に読み直すため）ので、このままだと保存の返事のまま残る。
-            // 保存を待つ間に理由を保存していると、保存の返事は「AI の案が古い」（ai_stale）を知らない（PR #73 の任意の指摘）
-            if (saved) {
-                emit('send-failed', saved);
+            // 保存を待つ間に理由を保存していると、保存の返事は「AI の案が古い」（ai_stale）を知らない（PR #73 の任意の指摘）。
+            // 下書きか仮置きの情報が変わっていた（409 の draft_changed・ai_stale）ときも、保存していなくても今の中身を読み直す（7-4）
+            const conflict = e.status === 409 && ['draft_changed', 'ai_stale'].includes(e.body?.reason);
+            if (saved || conflict) {
+                emit('send-failed', saved ?? question);
             }
         }
     });
@@ -259,6 +358,48 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
             >
                 AI で作り直す
             </BaseButton>
+        </div>
+
+        <!-- ほかの人が直した、今の下書き（7-3 の 409）。書きかけの入力は下の欄に残っている -->
+        <div
+            v-if="latest"
+            class="rounded bg-blue-50 p-3 text-sm text-blue-950 ring-1 ring-blue-300"
+            role="status"
+            data-testid="latest-draft"
+        >
+            <p class="font-semibold">
+                今の下書き（ほかの人が直した中身）
+            </p>
+            <p class="mt-1 whitespace-pre-wrap">
+                {{ latest.body || '（文は空です）' }}
+            </p>
+            <ul
+                v-if="latest.options.length"
+                class="mt-1 list-inside list-disc"
+            >
+                <li
+                    v-for="option in latest.options"
+                    :key="option.id"
+                >
+                    {{ option.label }}. {{ option.body }}
+                </li>
+            </ul>
+            <div class="mt-2 flex flex-wrap gap-2">
+                <BaseButton
+                    variant="secondary"
+                    :disabled="locked"
+                    @click="useLatest"
+                >
+                    今の下書きに切り替える（書きかけの入力は消える）
+                </BaseButton>
+                <BaseButton
+                    variant="secondary"
+                    :disabled="locked"
+                    @click="overwriteLatest"
+                >
+                    書きかけの入力で上書きする
+                </BaseButton>
+            </div>
         </div>
 
         <div>

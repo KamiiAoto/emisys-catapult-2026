@@ -15,6 +15,7 @@ use App\Support\AnswerLink;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\AssertsApiExample;
+use Tests\Concerns\SendsQuestion;
 use Tests\TestCase;
 
 /**
@@ -24,6 +25,7 @@ class AnswerStoreApiTest extends TestCase
 {
     use AssertsApiExample;
     use RefreshDatabase;
+    use SendsQuestion;
 
     #[Test]
     public function 選択肢と自由記述で答えると_質問は閉じ_仮置きは回答済みになる(): void
@@ -191,7 +193,7 @@ class AnswerStoreApiTest extends TestCase
             'options' => [['body' => '15 分'], ['body' => '30 分']],
         ])->assertCreated();
         $question = $kari->questions()->sole();
-        $url = $this->actingAs($me)->postJson("/api/questions/{$question->id}/send")->assertOk()->json('data.answer_url');
+        $url = $this->sendQuestion($me, $question)->assertOk()->json('data.answer_url');
         $token = substr($url, strrpos($url, '/') + 1);
 
         $this->app['auth']->forgetGuards();
