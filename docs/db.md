@@ -237,7 +237,8 @@ erDiagram
 - **公開する run の `coverage_detail` の形**：抽出器の `coverage` をそのまま入れる（`SampleGraphWriter`）。読む側（G5 の 6-5、PR #121）は、次を満たさない run を壊れたものとして扱い、500 を返す（古い run には戻らない）。保存する側は必ずこの形で書く。
   - `unsupported` と `unresolved_references` を、一覧で持つ（空の一覧でもよい）。
   - `status` を持つなら、列の `coverage_status` と同じ値。
-  - `complete_for_declared_scope` なら、`unresolved_references` と `diagnostics` は空。解決できない呼び出しがあれば、抽出器は `partial` にする。
+  - `complete_for_declared_scope` なら、`unresolved_references` は空。解決できない呼び出しがあれば、抽出器は `partial` にする。
+  - `diagnostics` は `complete_for_declared_scope` でも空とは限らない。同じ名前の関数・クラスが 2 つあると、抽出器はその呼び出しを解決せず、注意を `diagnostics` に書いたまま `complete_for_declared_scope` にする（`PhpProjectGraphExtractor`）。読む側は、これを壊れた run として扱わない。
 - **リンクの重複**：`node_id` が空の行どうしの重複と、`linked`・`ambiguous` の混在は、一意制約では止まらない。G6（#63）の保存で、`graph_runs` の行をロックし、その run のリンクがまだないことを確かめてから、まとめて入れて守る。
 - **列を足す前からある行**：値が分からないので、`extractor_version`・`type`・`basis` などは `legacy`、名前とパスは空文字、行は 0 にし、読む側は使わない。この既定値は前からある行のためのもので、新しく保存するときは必ず値を入れる。同じ候補のリンクが既に重複しているときは、マイグレーションを始める前に止まる（自動では消さない）。
 
@@ -365,4 +366,4 @@ stateDiagram-v2
 | 2026-12-15 | §4 の 7 に `manifest_sha256` の作り方を書いた（Issue #29 の案に合わせた。K2 #113）。列は変えない |
 | 2026-12-15 | §7 と §9 の表から、OAuth App を 2 つ作る理由（戻り先を 1 つしか持てない）を外した（2026-08-14 から複数持てる。#125 のレビュー）。2 つ作るのは同じ。§4 の 2 に、コードを読み終えた後に失敗しても `commit_sha` を残すことを書いた（`RunImport::markFailed()` のコメントとそろえた）。列は変えない |
 | 2026-12-15 | レビューでもらった任意の直しを入れた（Issue #94）。メンバーを名前で足すときは `github_login` ではなく `github_id` で探すことを §3・§9 に書いた（PR #92）。§3 の読む側が使う run に `extractor_version` が `legacy` でない条件を足した（PR #112、`GraphRun::latestPublished()` と同じ）。列は変えない |
-| 2026-12-16 | §3 に、公開する run の `coverage_detail` が持つ形（`unsupported`・`unresolved_references` の一覧など）を書いた。G5 の読む側（PR #121）がこの形を求め、満たさない run は 500 になるため（#121 のレビュー）。列は変えない |
+| 2026-12-16 | §3 に、公開する run の `coverage_detail` が持つ形（`unsupported`・`unresolved_references` の一覧など）を書いた。G5 の読む側（PR #121）がこの形を求め、満たさない run は 500 になるため（#121 のレビュー）。`complete_for_declared_scope` でも `diagnostics` が空とは限らないこと（同じ名前の宣言があるとき）も書いた。列は変えない |
