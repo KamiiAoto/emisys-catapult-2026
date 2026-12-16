@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Enums\KariStatus;
 use App\Models\Project;
+use App\Queries\KariWarnings;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Carbon;
@@ -41,8 +42,7 @@ class ProjectResource extends JsonResource
             ],
             'member_count' => (int) $project->getAttribute('members_count'),
             'kari_counts' => $kariCounts,
-            // 警告の付け方は K3（#31）で決まる（docs/api.md 2 章・未決）。決まったら、その計算を呼ぶ形に替える
-            'warning_count' => 0,
+            'warning_count' => KariWarnings::countFor($project),
             'last_imported_at' => $lastImportedAt === null ? null : Carbon::parse($lastImportedAt)->toIso8601String(),
             'created_at' => $project->created_at?->toIso8601String(),
             'members' => MemberResource::collection($this->whenLoaded('members')),
