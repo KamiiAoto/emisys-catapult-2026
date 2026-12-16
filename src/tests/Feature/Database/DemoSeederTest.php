@@ -61,6 +61,15 @@ class DemoSeederTest extends TestCase
 
         $this->seed(DatabaseSeeder::class);
 
+        // 期限は、本物の 7-4 と同じく、送った時からちょうど 14 日（下の「12 日後」だけでは、短くなっても気づけない）
+        foreach (Question::whereNotNull('sent_at')->get() as $question) {
+            $this->assertEquals(
+                $question->sent_at?->copy()->addDays(AnswerLink::EXPIRES_IN_DAYS),
+                $question->answer_token_expires_at,
+                "質問 {$question->id} の回答リンクの期限",
+            );
+        }
+
         $this->getJson('/api/answer/demo-token-q001')->assertOk();
 
         // シードしてから 12 日たっても、まだ開ける（期限は、シードした前日に送った時から 14 日）
