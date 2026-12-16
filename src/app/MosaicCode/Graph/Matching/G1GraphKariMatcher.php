@@ -102,7 +102,23 @@ final class G1GraphKariMatcher
             // classifies markers in that file as `unmatched` (`source_or_scope_unverified`).
         }
 
-        // Verify raw byte digests for EVERY supplied file before forwarding UTF-8 readable sources.
+        /** @var array<string, string> $matcherScope */
+        $matcherScope = [];
+        foreach ($scope as $path => $fileScope) {
+            if (preg_match('//u', $path) === 1) {
+                $matcherScope[$path] = $fileScope;
+            }
+        }
+
+        /** @var array<string, string> $matcherFileSha256 */
+        $matcherFileSha256 = [];
+        foreach ($fileSha256 as $path => $digest) {
+            if (preg_match('//u', $path) === 1) {
+                $matcherFileSha256[$path] = $digest;
+            }
+        }
+
+        // Verify raw byte digests for EVERY supplied file before forwarding matchable sources.
         /** @var array<string, string> $matcherSourceBytes */
         $matcherSourceBytes = [];
         foreach ($sourceBytesByPath as $path => $rawBytes) {
@@ -110,11 +126,27 @@ final class G1GraphKariMatcher
                 throw new InvalidArgumentException('source_digest_mismatch');
             }
 
-            $isParsed = ($scope[$path] ?? null) === 'parsed';
-            $checkUtf8 = str_starts_with($rawBytes, "\xEF\xBB\xBF") ? substr($rawBytes, 3) : $rawBytes;
-            if ($isParsed || preg_match('//u', $checkUtf8) === 1) {
-                $matcherSourceBytes[$path] = $rawBytes;
+            if (preg_match('//u', $path) !== 1) {
+                continue;
             }
+
+            $isParsed = ($matcherScope[$path] ?? null) === 'parsed';
+            $checkUtf8 = str_starts_with($rawBytes, "\xEF\xBB\xBF") ? substr($rawBytes, 3) : $rawBytes;
+            if (preg_match('//u', $checkUtf8) !== 1) {
+                if ($isParsed) {
+                    unset($matcherScope[$path]);
+                }
+
+                continue;
+            }
+
+            if ($isParsed && ($checkUtf8 === '' || preg_match('/\r(?!\n)/', $checkUtf8) === 1)) {
+                unset($matcherScope[$path]);
+
+                continue;
+            }
+
+            $matcherSourceBytes[$path] = $rawBytes;
         }
 
         $nodes = [];
@@ -125,7 +157,7 @@ final class G1GraphKariMatcher
                 continue;
             }
             $nodePath = $node->source->path;
-            if (($scope[$nodePath] ?? null) !== 'parsed') {
+            if (($matcherScope[$nodePath] ?? null) !== 'parsed') {
                 continue;
             }
 
@@ -157,8 +189,8 @@ final class G1GraphKariMatcher
             graph: [
                 'snapshot' => $internalSnapshot,
                 'nodes' => $nodes,
-                'scope' => $scope,
-                'file_sha256' => $fileSha256,
+                'scope' => $matcherScope,
+                'file_sha256' => $matcherFileSha256,
             ],
             sourceSnapshot: $internalSnapshot,
             sourceBytes: $matcherSourceBytes,

@@ -392,6 +392,137 @@ PHP);
         self::assertSame('source_or_scope_unverified', $truncByCode['Q-022']['reason']);
     }
 
+    public function test_f01_invalid_utf8_php_source_does_not_abort_healthy_file_matching(): void
+    {
+        file_put_contents($this->tempRoot.'/app/Good.php', <<<'PHP'
+<?php
+class Good
+{
+    public function run(): int
+    {
+        // KARI(Q-040): healthy marker
+        return 42;
+    }
+}
+PHP);
+        file_put_contents($this->tempRoot.'/app/InvalidEncoding.php', "<?php\n// invalid byte: \xFF\n");
+
+        $k1 = (new MarkerScanner)->scan($this->tempRoot);
+        self::assertCount(1, $k1['markers']);
+
+        $snapshot = new SnapshotId('proj-f01', 'imp-1', 'run-1', 'rev-1', '.');
+        [$extraction, $bytes] = $this->extractDirectory($this->tempRoot, '.', $snapshot, sample: false);
+        $matcher = new G1GraphKariMatcher($extraction, $snapshot, $bytes);
+        $report = $matcher->matchAll($k1, $snapshot, $extraction->manifestSha256);
+
+        self::assertSame('linked', $report->results[0]['status']);
+        self::assertSame('direct', $report->results[0]['match_level']);
+        self::assertSame(['method:Good::run'], $report->results[0]['node_ids']);
+    }
+
+    public function test_f02_invalid_utf8_filename_does_not_abort_healthy_file_matching(): void
+    {
+        file_put_contents($this->tempRoot.'/app/Good.php', <<<'PHP'
+<?php
+class Good
+{
+    public function run(): int
+    {
+        // KARI(Q-041): healthy marker
+        return 42;
+    }
+}
+PHP);
+        file_put_contents($this->tempRoot.'/app/'.chr(0xFF).'.txt', 'unsupported file');
+
+        $k1 = (new MarkerScanner)->scan($this->tempRoot);
+        self::assertCount(1, $k1['markers']);
+
+        $snapshot = new SnapshotId('proj-f02', 'imp-1', 'run-1', 'rev-1', '.');
+        [$extraction, $bytes] = $this->extractDirectory($this->tempRoot, '.', $snapshot, sample: false);
+        $matcher = new G1GraphKariMatcher($extraction, $snapshot, $bytes);
+        $report = $matcher->matchAll($k1, $snapshot, $extraction->manifestSha256);
+
+        self::assertSame('linked', $report->results[0]['status']);
+        self::assertSame('direct', $report->results[0]['match_level']);
+        self::assertSame(['method:Good::run'], $report->results[0]['node_ids']);
+    }
+
+    public function test_f03_bom_only_php_file_does_not_abort_healthy_file_matching(): void
+    {
+        file_put_contents($this->tempRoot.'/app/Good.php', <<<'PHP'
+<?php
+class Good
+{
+    public function run(): int
+    {
+        // KARI(Q-042): healthy marker
+        return 42;
+    }
+}
+PHP);
+        file_put_contents($this->tempRoot.'/app/BomOnly.php', "\xEF\xBB\xBF");
+
+        $k1 = (new MarkerScanner)->scan($this->tempRoot);
+        self::assertCount(1, $k1['markers']);
+
+        $snapshot = new SnapshotId('proj-f03', 'imp-1', 'run-1', 'rev-1', '.');
+        [$extraction, $bytes] = $this->extractDirectory($this->tempRoot, '.', $snapshot, sample: false);
+        $matcher = new G1GraphKariMatcher($extraction, $snapshot, $bytes);
+        $report = $matcher->matchAll($k1, $snapshot, $extraction->manifestSha256);
+
+        self::assertSame('linked', $report->results[0]['status']);
+        self::assertSame('direct', $report->results[0]['match_level']);
+        self::assertSame(['method:Good::run'], $report->results[0]['node_ids']);
+    }
+
+    public function test_f04_cr_only_newlines_never_link_to_an_unrelated_function(): void
+    {
+        $crSource = "<?php\n"
+            .'$text = "before'."\r\r".'after";'."\n\n"
+            ."function first(): int {\n"
+            ."    return 1;\n"
+            ."}\n"
+            ."// KARI(Q-043): top-level constant\n"
+            ."const TAX_RATE = 10;\n";
+        file_put_contents($this->tempRoot.'/app/Shift.php', $crSource);
+
+        $crlfSource = <<<'PHP'
+<?php
+class CrLf
+{
+    public function run(): int
+    {
+        // KARI(Q-044): CRLF control
+        return 42;
+    }
+}
+PHP;
+        file_put_contents($this->tempRoot.'/app/CrLf.php', str_replace("\n", "\r\n", $crlfSource));
+
+        $k1 = (new MarkerScanner)->scan($this->tempRoot);
+        self::assertCount(2, $k1['markers']);
+        $markerLines = array_column($k1['markers'], 'line', 'code');
+        self::assertSame(8, $markerLines['Q-043']);
+        self::assertSame(7, $markerLines['Q-044']);
+
+        $snapshot = new SnapshotId('proj-f04', 'imp-1', 'run-1', 'rev-1', '.');
+        [$extraction, $bytes] = $this->extractDirectory($this->tempRoot, '.', $snapshot, sample: false);
+        $matcher = new G1GraphKariMatcher($extraction, $snapshot, $bytes);
+        $report = $matcher->matchAll($k1, $snapshot, $extraction->manifestSha256);
+        $byCode = [];
+        foreach ($report->results as $row) {
+            $byCode[$row['code']] = $row;
+        }
+
+        self::assertSame('unmatched', $byCode['Q-043']['status']);
+        self::assertSame('source_or_scope_unverified', $byCode['Q-043']['reason']);
+        self::assertSame([], $byCode['Q-043']['node_ids']);
+        self::assertSame('linked', $byCode['Q-044']['status']);
+        self::assertSame('direct', $byCode['Q-044']['match_level']);
+        self::assertSame(['method:CrLf::run'], $byCode['Q-044']['node_ids']);
+    }
+
     public function test_version_authenticity_boundaries_and_tampered_inputs_fail_closed(): void
     {
         file_put_contents($this->tempRoot.'/app/Auth.php', <<<'PHP'
