@@ -64,6 +64,7 @@ make setup
 | JS / Vue の Lint | `docker compose exec node npm run lint`（自動修正は `npm run lint:fix`） |
 | ログを見る | `docker compose logs -f web app node` |
 | 担当ごとの進み具合（毎週火曜の MTG の報告） | `make progress`（Docker ではなく手元の `gh` で動く。`project` の権限が要る：`gh auth refresh -h github.com -s project`） |
+| デモの最初の状態に戻す | `make demo`（手元の DB を消してダミーデータを入れ直す。**データが消える**ので確かめてから進む。自分をメンバーに入れるには、先に `src/.env` の `DEMO_GITHUB_IDS` に自分の GitHub の数字の ID（名前ではない）を書いておく） |
 | DB を空にしてやり直す | `docker compose down -v`（**データが消える**） |
 
 Codex など Claude Code 以外の AI を使う人は、自分の AI の設定で `make check`・`make fix` と、上の表の「テスト」〜「JS / Vue の Lint」の 4 つのコマンドだけを許可しておく（許可しないと、チェックのたびに確認で止まる）。`docker compose exec` を丸ごと許可しない（`docker compose exec app php artisan migrate:fresh` のように、DB を消すコマンドも確認なしで通ってしまうため）。
@@ -96,7 +97,7 @@ feature/…  ○───○   ○───○   ○───○                
 - **画面が真っ白**：`docker compose logs node` で Vite が起動しているか見る。
 - **`.env` を変えたのに反映されない**：`docker compose exec app php artisan config:clear`
 - **画面の右上に「モック」と出る**：`src/.env` の `VITE_API_MOCK` が `true`（PR #109 より前に作った `.env` はこのまま）。本物の API にするには `false` にして `docker compose restart node`。
-- **ログインしたのに、ダミーデータのプロジェクトが出ない**：ダミーデータ（`docker compose exec app php artisan db:seed`）のメンバーは、ダミーの人（`taro-dev`・`hanako-dev`。GitHub のログインでは入れない）だけ。1 回ログインしてから、次で自分をダミーの 2 つのプロジェクト（会議室の予約アプリ・備品の貸し出し管理）のメンバーに足す。**ダミーデータだけを入れた手元の DB で使う**（ほかの人と使う DB・公開用では使わない）。人は名前でなく GitHub の数字の ID（`github_id`）で探す（名前は変えられるため。#90）。`自分の GitHub の ID` を、`https://api.github.com/users/自分の GitHub 名` の `id` の数に書き換える：
+- **ログインしたのに、ダミーデータのプロジェクトが出ない**：ダミーデータ（`docker compose exec app php artisan db:seed`）のメンバーは、ダミーの人（`taro-dev`・`hanako-dev`。GitHub のログインでは入れない）と、`src/.env` の `DEMO_GITHUB_IDS` に書いた人だけ。`DEMO_GITHUB_IDS=自分の GitHub の ID` を書いて `make demo` で入れ直すのがかんたん。DB を消したくないときは、1 回ログインしてから、次で自分をダミーの 2 つのプロジェクト（会議室の予約アプリ・備品の貸し出し管理）のメンバーに足す。**ダミーデータだけを入れた手元の DB で使う**（ほかの人と使う DB・公開用では使わない）。人は名前でなく GitHub の数字の ID（`github_id`）で探す（名前は変えられるため。#90）。`自分の GitHub の ID` を、`https://api.github.com/users/自分の GitHub 名` の `id` の数に書き換える：
   ```bash
   docker compose exec app php artisan tinker --execute='App\Models\User::where("github_id", 自分の GitHub の ID)->firstOrFail()->projects()->syncWithoutDetaching(App\Models\Project::whereIn("name", ["会議室の予約アプリ", "備品の貸し出し管理"])->pluck("id"));'
   ```
