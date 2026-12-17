@@ -266,6 +266,18 @@ function mockDraftVersion(question, kari) {
     return `mock-${hash.toString(16).padStart(8, '0')}`;
 }
 
+// AI の案を作ったときの仮置きの情報（質問の ID → 文字）。ai_stale（7-5）は、サーバ（KariInputHash）と同じく、これと今の情報を比べる。
+// 直しても中身が同じなら古くならず、直して元に戻せば古くなくなる。例の下書きは、最初に直す前の情報で案を作ったとみなす（例の ai_stale は false）。
+// ページを読み直すと空に戻る（remember と同じ）
+const aiInputs = new Map();
+
+// 案に使う仮置きの情報。項目はサーバの KariInputHash とそろえる（番号・説明・理由・ほかの候補・場所のファイルとその行の文）。
+// モックで変わるのは理由とほかの候補だけ。空は null でも '' でも同じに扱う（サーバと同じ）
+function aiInputOf(kari) {
+    const locations = (kari.locations ?? []).map((location) => [location.file_path, location.snippet ?? '']);
+    return JSON.stringify([kari.code, kari.description ?? '', kari.reason ?? '', kari.alternatives ?? '', locations]);
+}
+
 // 7-1・7-3・7-4 の draft_version の形（送るときは、空でない文字）
 function checkVersionShape(value, required) {
     if (value === undefined && !required) {
@@ -327,18 +339,21 @@ async function showKari(json, url, context) {
     json.data = await currentKari(idInUrl(url), context);
 }
 
-// 6-3 理由とほかの候補を直す。AI の案の下書きがあれば、その案は古くなる（ai_stale）
+// 6-3 理由とほかの候補を直す。AI の案の下書きがあれば、案を作ったときと中身が変わったかで、その案が古いか（ai_stale）を決め直す
 async function updateKari(json, url, context) {
     const kari = await currentKari(idInUrl(url), context);
+    const draft = kari.questions.find((q) => q.status === 'draft');
+    const question = draft ? await currentQuestion(draft.id, context) : undefined;
+    if (question && !aiInputs.has(question.id)) {
+        aiInputs.set(question.id, aiInputOf(kari));
+    }
     for (const key of ['reason', 'alternatives']) {
         if (typeof context.body?.[key] === 'string') {
             kari[key] = context.body[key];
         }
     }
-    const draft = kari.questions.find((q) => q.status === 'draft');
-    if (draft) {
-        const question = await currentQuestion(draft.id, context);
-        question.ai_stale = question.ai_body !== '';
+    if (question) {
+        question.ai_stale = Boolean(question.ai_body) && aiInputs.get(question.id) !== aiInputOf(kari);
         question.draft_version = mockDraftVersion(question, kari);
         context.remember(`/api/questions/${question.id}`, { data: question });
     }
@@ -397,6 +412,7 @@ async function generateQuestion(json, url, context) {
     const question = summary
         ? { ...(await currentQuestion(summary.id, context)), ...plan, body: plan.ai_body, ai_stale: false }
         : newDraft(template, kari, { ...plan, body: plan.ai_body, dev_note: '' });
+    aiInputs.set(question.id, aiInputOf(kari));
     rememberQuestion(kari, question, context.remember);
     json.data = question;
 }
