@@ -26,6 +26,8 @@ use Tests\TestCase;
  * QuestionController のロックの決まり（クラスの説明の「ロックは行の ID でかける」。PR #115 のコメントの 5・6）。
  * MySQL では、kari_id・question_id の条件でロックして読む・消す SQL が 1 行も当たらないと、行と行の間がロックされ（ギャップロック）、
  * 違う仮置き・違う下書きの頼みを同時に動かすと、どちらも INSERT で相手を待ってデッドロックになった（片方が 500）。
+ * 選択肢を id in (…) でまとめて消すと、表の行が少ないときに MySQL が表を全部読み、ほかの質問の選択肢の行までロックして、
+ * 送った質問への回答（8-2）とデッドロックになった（PR #138 のレビュー）。
  * テストの SQLite には行のロックが無く、FOR UPDATE も出さないので、ロックして読む SQL に印を付けて、出した SQL の形と順番で確かめる
  */
 class QuestionLockTest extends TestCase
@@ -98,7 +100,7 @@ class QuestionLockTest extends TestCase
     }
 
     #[Test]
-    public function 選択肢は_今あるものだけを_id_で消し_無いときは消す_sql_を出さない(): void
+    public function 選択肢は_今あるものだけを_主キーで_1_行ずつ消し_無いときは消す_sql_を出さない(): void
     {
         [$me, $question] = $this->draftOf();
         $url = "/api/questions/{$question->id}";
@@ -108,13 +110,13 @@ class QuestionLockTest extends TestCase
             ->assertOk());
         $this->assertSame([], $this->deletes($first, 'question_options'));
 
-        // 今ある 2 つを ID で消してから入れる（整数の ID は、SQL の中にそのまま書かれる）
+        // 今ある 2 つを、主キーで 1 行ずつ消してから入れる（id in (…) でまとめて消さない。PR #138 のレビュー）
         $ids = $question->options()->pluck('id')->all();
         $second = $this->queriesOf(fn () => $this->actingAs($me)->patchJson($url, ['options' => [['body' => '新しい 1']]])
             ->assertOk()->assertJsonCount(1, 'data.options'));
         $this->assertSame(
-            ['delete from "question_options" where "question_options"."id" in ('.implode(', ', $ids).')'],
-            $this->deletes($second, 'question_options'),
+            array_map(fn (int $id) => ['delete from "question_options" where "question_options"."id" = ?', [$id]], $ids),
+            $this->deletesWithBindings($second, 'question_options'),
         );
         $this->assertSame(1, $question->options()->count());
     }
@@ -207,6 +209,19 @@ class QuestionLockTest extends TestCase
     private function deletes(array $queries, string $table): array
     {
         return $this->sqlOf($queries, fn (string $sql) => str_starts_with($sql, "delete from \"{$table}\""));
+    }
+
+    /**
+     * その表を消す SQL と、その値（SQL 1 つずつ）
+     *
+     * @param  list<QueryExecuted>  $queries
+     * @return list<array{string, array<mixed>}>
+     */
+    private function deletesWithBindings(array $queries, string $table): array
+    {
+        $deletes = array_filter($queries, fn (QueryExecuted $q) => str_starts_with($q->sql, "delete from \"{$table}\""));
+
+        return array_values(array_map(fn (QueryExecuted $q) => [$q->sql, $q->bindings], $deletes));
     }
 
     /**
