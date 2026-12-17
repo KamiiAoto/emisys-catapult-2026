@@ -15,6 +15,7 @@ use App\Http\Resources\QuestionResource;
 use App\Models\AiRequest;
 use App\Models\Kari;
 use App\Models\Question;
+use App\Models\QuestionOption;
 use App\Models\User;
 use App\Queries\DraftState;
 use App\Queries\KariInputHash;
@@ -31,6 +32,13 @@ use Illuminate\Validation\ValidationException;
  *
  * - 終わっていない質問（draft・sent）は仮置き 1 つにつき 1 つまで。DB では書けないので、
  *   仮置きの行をロックしてから確かめる（docs/db.md §5）。ロックはいつも「仮置き → 質問」の順に取る
+ * - ロックは行の ID でかける。kari_id・question_id の条件でロックして読む・消す SQL が 1 行も当たらないと、行と行の間が
+ *   ロックされ（ギャップロック）、違う仮置き・違う下書きの頼みどうしが INSERT で相手を待ってデッドロックになる（MySQL。PR #115 のコメント）。
+ *   条件で探すときはロックせずに読む。それでも見落とさないのは、質問を変える頼み（7-1〜7-4・7-6・回答）はどれも先に仮置きの行を
+ *   ロックして順番になり、ロックを取った後の読み取りには、前の頼みの書き込みが見えるから
+ * - トランザクションの中では、仮置きの行をロックする前に何も読まない（MySQL の REPEATABLE READ では、最初にロックせずに読んだ
+ *   時点の中身が見え続け、ロックを待つ間に前の頼みが入れた質問・選択肢を見落とす）。$question->kari は、トランザクションの前に
+ *   読んである（7-3 は UpdateQuestionRequest::authorize、7-4・7-6 は authorizeMember）。QuestionLockTest で最初の SQL を確かめる
  * - 仮置きの状態を変えるときは Kari::changeStatus() を通す（履歴が必ず 1 行残る）
  */
 class QuestionController extends Controller
@@ -282,12 +290,15 @@ class QuestionController extends Controller
     }
 
     /**
-     * その仮置きの、終わっていない質問（draft・sent）
+     * その仮置きの、終わっていない質問（draft・sent）。lock のときは、見つかった質問の行だけを ID でロックする
+     * （kari_id の条件ではロックして読まない。クラスの説明の「ロックは行の ID でかける」）
      */
     private function openQuestion(Kari $kari, bool $lock = false): ?Question
     {
-        $query = $kari->questions()->whereIn('status', [QuestionStatus::Draft->value, QuestionStatus::Sent->value]);
-        $question = ($lock ? $query->lockForUpdate() : $query)->first();
+        $question = $kari->questions()->whereIn('status', [QuestionStatus::Draft->value, QuestionStatus::Sent->value])->first();
+        if ($question !== null && $lock) {
+            $question = $this->lockQuestion($question);
+        }
 
         if ($question !== null && $question->status === QuestionStatus::Sent) {
             abort(409, 'この仮置きには、回答を待っている質問があります。');
@@ -307,13 +318,18 @@ class QuestionController extends Controller
     }
 
     /**
-     * 選択肢を丸ごと入れ替える。並べた順に A・B・C… を振る
+     * 選択肢を丸ごと入れ替える。並べた順に A・B・C… を振る。
+     * 今ある選択肢を ID で消す。まだ無いときは消す SQL を出さない（question_id の条件で消すと、1 行も当たらないときに
+     * 行と行の間がロックされる。クラスの説明の「ロックは行の ID でかける」）
      *
      * @param  list<string>  $bodies
      */
     private function replaceOptions(Question $question, array $bodies): void
     {
-        $question->options()->delete();
+        $ids = $question->options()->pluck('id');
+        if ($ids->isNotEmpty()) {
+            QuestionOption::query()->whereKey($ids)->delete();
+        }
         foreach ($bodies as $i => $body) {
             $question->options()->create([
                 'label' => chr(ord('A') + $i),
