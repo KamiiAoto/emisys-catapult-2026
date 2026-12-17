@@ -4,8 +4,11 @@ namespace Tests\Feature\Database;
 
 use App\Models\Answer;
 use App\Models\Kari;
+use App\Models\KariStatusHistory;
 use App\Models\Project;
+use App\Models\Question;
 use App\Models\User;
+use App\Support\AnswerLink;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
@@ -45,6 +48,44 @@ class DemoSeederTest extends TestCase
                 $this->assertStringContainsString($line, $fixed, "{$code} の fixed/ の値");
             }
         }
+    }
+
+    /**
+     * 発表の日など、シーダーを書いた日から 14 日（回答リンクの期限）より後に make demo しても、
+     * Q-001 の回答フォームを開けること。基準の日付を決め打ちにすると 410（expired）になっていた。
+     */
+    #[Test]
+    public function いつシードしてもq001の回答リンクを開ける(): void
+    {
+        $this->travelTo('2027-01-15 09:00:00');
+
+        $this->seed(DatabaseSeeder::class);
+
+        // 期限は、本物の 7-4 と同じく、送った時からちょうど 14 日（下の「12 日後」だけでは、短くなっても気づけない）
+        foreach (Question::whereNotNull('sent_at')->get() as $question) {
+            $this->assertEquals(
+                $question->sent_at?->copy()->addDays(AnswerLink::EXPIRES_IN_DAYS),
+                $question->answer_token_expires_at,
+                "質問 {$question->id} の回答リンクの期限",
+            );
+        }
+
+        $this->getJson('/api/answer/demo-token-q001')->assertOk();
+
+        // シードしてから 12 日たっても、まだ開ける（期限は、シードした前日に送った時から 14 日）
+        $this->travel(AnswerLink::EXPIRES_IN_DAYS - 2)->days();
+        $this->getJson('/api/answer/demo-token-q001')->assertOk();
+    }
+
+    #[Test]
+    public function 送信と回答と修正の時刻はシードした時より前(): void
+    {
+        $this->travelTo('2027-01-15 00:30:00');
+
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertSame(0, Question::where('sent_at', '>', now())->count());
+        $this->assertSame(0, KariStatusHistory::where('created_at', '>', now())->count());
     }
 
     #[Test]
