@@ -30,6 +30,9 @@ use Illuminate\Support\Carbon;
  *
  * 回答フォームを手で試すときの URL のトークンは、Q-001 の質問が `demo-token-q001`（DB にはハッシュだけ入る）。
  *
+ * 時刻は、シードした前日の流れ（9 時にプロジェクトを作る → 10 時に取り込む → 11 時から質問を送る…）にそろえる。
+ * 動いている間だけ「今」をその時刻にするので、created_at・updated_at も sent_at・履歴の時刻と前後が合う（P1 #140）。
+ *
  * デモ（P1 #41）では `make demo` で何度でもこの状態に戻す。お客様の回答は samples/reservation-app の README と
  * fixed/ の直した値に合わせる（DemoSeederTest で確かめる）。`.env` の DEMO_GITHUB_IDS の人もメンバーに入る。
  */
@@ -72,8 +75,24 @@ class DatabaseSeeder extends Seeder
     {
         // シードした前日の 10 時を基準にする（P1 #41）。日付を決め打ちにすると、回答リンクの期限（14 日）が
         // 過ぎた後の make demo で、Q-001 の回答フォームが 410（期限切れ）になり、デモで回答できない。
-        // 前日にするのは、送信・回答・修正済みの時刻（基準から 4 時間後まで）を、いつ打っても過去にするため。
+        // 前日にするのは、送信・回答・修正済み・AI の下書きの時刻（基準から 4 時間半後まで）を、いつ打っても過去にするため。
         $now = Carbon::yesterday()->setTime(10, 0);
+
+        $realNow = Carbon::getTestNow();
+        try {
+            $this->seedAt($now);
+        } finally {
+            // シードの後は、本当の「今」（テストで時刻を動かしているときは、その時刻）に戻す
+            Carbon::setTestNow($realNow);
+        }
+    }
+
+    /**
+     * デモの流れの時刻に合わせて作る。各段の最初に clock() で「今」を進める
+     */
+    private function seedAt(Carbon $now): void
+    {
+        $this->clock($now->copy()->subHour());
 
         $taro = User::create([
             'name' => '開発 太郎',
@@ -106,6 +125,7 @@ class DatabaseSeeder extends Seeder
 
         $this->addDemoMembers([$project, $notImported]);
 
+        $this->clock($now);
         $import = $this->importSample($project, $taro, $now);
 
         $karis = $project->karis()->get()->keyBy('code');
@@ -113,9 +133,17 @@ class DatabaseSeeder extends Seeder
         $this->asked($karis['Q-001'], $taro, $now->copy()->addHour());
         $this->answered($karis['Q-002'], $taro, $now->copy()->addHours(2));
         $this->fixed($karis['Q-003'], $hanako, $now->copy()->addHours(3));
-        $this->draftByAi($karis['Q-004'], $hanako);
+        $this->draftByAi($karis['Q-004'], $hanako, $now->copy()->addHours(4)->addMinutes(30));
 
         $this->command?->info("ダミーデータ：プロジェクト 2 件、取込み #{$import->id}、仮置き {$karis->count()} 件");
+    }
+
+    /**
+     * この後に作る・直す行の created_at・updated_at を、デモの流れのこの時刻にする（シーダーの中だけ）
+     */
+    private function clock(Carbon $at): void
+    {
+        Carbon::setTestNow($at);
     }
 
     /**
@@ -188,6 +216,7 @@ class DatabaseSeeder extends Seeder
      */
     private function asked(Kari $kari, User $by, Carbon $at, string $token = 'demo-token-q001'): Question
     {
+        $this->clock($at);
         $sent = self::SENT[$kari->code];
         $kari->update([
             'reason' => $sent['reason'],
@@ -219,6 +248,7 @@ class DatabaseSeeder extends Seeder
     private function answered(Kari $kari, User $by, Carbon $at): Question
     {
         $question = $this->asked($kari, $by, $at, 'demo-token-'.strtolower($kari->code));
+        $this->clock($at->copy()->addMinutes(30));
         $question->update(['status' => QuestionStatus::Closed]);
 
         [$label, $body] = self::SENT[$kari->code]['answer'];
@@ -240,6 +270,7 @@ class DatabaseSeeder extends Seeder
     private function fixed(Kari $kari, User $by, Carbon $at): void
     {
         $this->answered($kari, $by, $at);
+        $this->clock($at->copy()->addHour());
         $kari->update(['status' => KariStatus::Fixed]);
         $this->history($kari, KariStatus::Answered, KariStatus::Fixed, KariStatusCause::Manual, $by, $at->copy()->addHour(), '回答どおりに直した');
     }
@@ -247,8 +278,9 @@ class DatabaseSeeder extends Seeder
     /**
      * AI の案で質問の下書きを作った（まだ送っていない。状態は unasked のまま）。
      */
-    private function draftByAi(Kari $kari, User $by): void
+    private function draftByAi(Kari $kari, User $by, Carbon $at): void
     {
+        $this->clock($at);
         $kari->update(['reason' => 'キャンセルの期限を聞いていないため', 'alternatives' => '当日の朝 9:00 まで']);
 
         $aiBody = 'キャンセルは、利用日の何日前の何時まで受け付けますか？';

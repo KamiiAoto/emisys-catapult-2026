@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\Database;
 
+use App\Enums\KariStatus;
 use App\Models\Answer;
+use App\Models\Import;
 use App\Models\Kari;
 use App\Models\KariStatusHistory;
 use App\Models\Project;
@@ -11,6 +13,8 @@ use App\Models\User;
 use App\Support\AnswerLink;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -20,6 +24,9 @@ use Tests\TestCase;
 class DemoSeederTest extends TestCase
 {
     use RefreshDatabase;
+
+    /** created_at・updated_at を持つ、シーダーが入れる表 */
+    private const TIMESTAMPED_TABLES = ['users', 'projects', 'imports', 'karis', 'kari_locations', 'kari_status_histories', 'questions', 'question_options', 'answers', 'ai_requests'];
 
     private const FIXED_RULES = 'samples/reservation-app/fixed/app/ReservationRules.php';
 
@@ -85,7 +92,43 @@ class DemoSeederTest extends TestCase
         $this->seed(DatabaseSeeder::class);
 
         $this->assertSame(0, Question::where('sent_at', '>', now())->count());
-        $this->assertSame(0, KariStatusHistory::where('created_at', '>', now())->count());
+        foreach (self::TIMESTAMPED_TABLES as $table) {
+            $this->assertSame(0, DB::table($table)->where('created_at', '>', now())->count(), "{$table}.created_at");
+            $this->assertSame(0, DB::table($table)->where('updated_at', '>', now())->count(), "{$table}.updated_at");
+        }
+
+        // シードした後は、時刻を止めたままにしない（テストで動かした時刻に戻る）
+        $this->assertEquals(Carbon::parse('2027-01-15 00:30:00'), now());
+    }
+
+    /**
+     * 画面に出る「作った日」「送った日」「回答した日」の前後が、デモの流れと合っていること（P1 #140）。
+     * 前は created_at にシードした時刻がそのまま入り、作った日が送った日より後に見えていた。
+     */
+    #[Test]
+    public function 画面に出る時刻の前後がデモの流れと合っている(): void
+    {
+        $this->travelTo('2027-01-15 09:00:00');
+
+        $this->seed(DatabaseSeeder::class);
+
+        $import = Import::firstOrFail();
+        $this->assertTrue($import->created_at?->lt(now()->startOfDay()), '取込みはシードした前日');
+
+        foreach (Question::all() as $question) {
+            $this->assertTrue($question->created_at?->gte($import->created_at), "質問 {$question->id} は取込みの後に作った");
+            if ($question->sent_at !== null) {
+                $this->assertTrue($question->created_at->lte($question->sent_at), "質問 {$question->id} は作ってから送った");
+            }
+        }
+
+        foreach (Answer::all() as $answer) {
+            $question = $answer->question;
+            $answeredAt = KariStatusHistory::where('kari_id', $question->kari_id)
+                ->where('to_status', KariStatus::Answered)->value('created_at');
+            $this->assertTrue($answer->created_at?->gt($question->sent_at), '回答は送った後');
+            $this->assertEquals(Carbon::parse($answeredAt), $answer->created_at, '回答の時刻は、履歴の「回答済み」と同じ');
+        }
     }
 
     #[Test]
