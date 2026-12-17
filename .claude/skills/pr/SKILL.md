@@ -22,7 +22,7 @@ AGENTS.md の「Issue・PR・コミットの書き方」に従う。
 ## 手順
 1. ブランチを確かめる。`main`・`develop` の上にいたら、`develop` から切り直す：
    `feature/`・`fix/`・`docs/`・`chore/` ＋ `タスクID-英小文字の短い説明`（例：`feature/B3-kari-api`）。タスク ID のない作業は `chore/英小文字の短い説明`
-2. 終える前のチェックを通す（AGENTS.md の「変更したら」）。通らなければ直してから進む。
+2. `/review`（`.claude/skills/review/SKILL.md`）でセルフレビューする。必須が 0 になるまで直してから進む。結果は本文の「確かめ方」に貼る（`make check` もこの中で通す）。
 3. コミット：日本語で1行目に「何をしたか」（〜する、50字くらいまで）。必要なら1行空けて理由。
 4. push して PR を作る。宛先は **`develop`**：
    ```sh
