@@ -95,7 +95,7 @@ final class GraphReadAdapter
                 throw new DomainException('missing_coverage_list');
             }
         }
-        if ($status === 'complete_for_declared_scope' && ($detail['unresolved_references'] !== [] || ! empty($detail['diagnostics']))) {
+        if ($status === 'complete_for_declared_scope' && $detail['unresolved_references'] !== []) {
             throw new DomainException('inconsistent_coverage');
         }
 
