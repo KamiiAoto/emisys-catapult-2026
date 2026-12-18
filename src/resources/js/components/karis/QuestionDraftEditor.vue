@@ -147,14 +147,16 @@ function showError(e, action) {
 
 // 保存する。新しければ作り（7-2）、あれば直した所だけ送る（7-3）。保存した下書きを返す。
 // 7-3 には、画面が見ていた下書きの draft_version を送る（ほかの人の直しを、黙って上書きしないため）。
-// version を渡すのは、ほかの人が直した下書きを見たうえで、書きかけの入力で上書きするときだけ
+// version を渡すのは、ほかの人が直した下書きを見たうえで、書きかけの入力で上書きするときだけ。
+// 保存できたら、入力欄を保存した中身（返事）にする（#147）。サーバは前後の見えない文字（ゼロ幅の空白など）も取り除いて入れるので、
+// 押す前の入力のまま残すと「下書きを保存」が押せるままになる（中身が前と同じだと、上の watch は入力欄を書き換えない）。
+// 保存している間は入力欄を触れないので、置き換えても書きかけの入力は消えない
 async function save(version = props.question?.draft_version) {
     const body = payload();
-    if (props.question) {
-        const res = await api.patch(`/api/questions/${props.question.id}`, { ...body, draft_version: version });
-        return res.data;
-    }
-    const res = await api.post(`/api/karis/${props.kariId}/questions`, body);
+    const res = props.question
+        ? await api.patch(`/api/questions/${props.question.id}`, { ...body, draft_version: version })
+        : await api.post(`/api/karis/${props.kariId}/questions`, body);
+    toForm(res.data);
     return res.data;
 }
 
@@ -177,11 +179,13 @@ async function showLatest() {
         errorText.value = `ほかの人が下書きを直しましたが、今の下書きを読めませんでした：${e.message}`;
     }
 }
-// 今の下書きに切り替える（書きかけの入力は消える）。親が下書きを置き換え、入力欄もその中身になる
+// 今の下書きに切り替える（書きかけの入力は消える）。親が下書きを置き換え、入力欄もその中身にする。
+// 中身が前と同じ（AI の案の下書きで、仮置きの情報だけが変わって 409 になったときなど）だと、上の watch は入力欄を書き換えないので、ここで置き換える（#147）
 function useLatest() {
     const question = latest.value;
     latest.value = null;
     errorText.value = '';
+    toForm(question);
     emit('saved', question);
 }
 // 書きかけの入力で上書きする。見せた「今の下書き」の draft_version で 7-3 を送る（その後にまた直されていれば、また 409）
