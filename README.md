@@ -83,7 +83,7 @@ feature/…  ○───○   ○───○   ○───○                
    git switch develop && git pull
    git switch -c feature/F1-login
    ```
-3. 小さめにコミットして push し、**`develop` 宛て**に PR を出す（既定のブランチが `develop` なので、そのまま作れば宛先は `develop`）。PR テンプレートの **「確かめ方」** を必ず書き、説明には、必ず 1 つの Issue を `Closes #番号` で書く（Issue が無ければ先に作る）。1 つの PR で終わらない大きな Issue は、先にサブ Issue に分けて、PR はサブ Issue を `Closes` する（`Closes` はマージした瞬間に Issue を閉じるため。途中の PR もボードのカードに出るように）。
+3. 小さめにコミットして push し、**`develop` 宛て**に PR を出す（既定のブランチが `develop` なので、そのまま作れば宛先は `develop`）。出す前に `/review`（`.claude/skills/review/SKILL.md`）でセルフレビューし、必須を 0 にしてから出す。PR テンプレートの **「確かめ方」** を必ず書き（`/review` の結果もここに貼る）、説明には、必ず 1 つの Issue を `Closes #番号` で書く（Issue が無ければ先に作る）。1 つの PR で終わらない大きな Issue は、先にサブ Issue に分けて、PR はサブ Issue を `Closes` する（`Closes` はマージした瞬間に Issue を閉じるため。途中の PR もボードのカードに出るように）。
 4. CI が緑 ＋ 1 人以上の承認で `develop` にマージ。
    - **ほかの PR のブランチから切った PR は、元の PR がマージされたら、`develop` を取り込んで push してから承認を頼む**（`git fetch && git merge origin/develop`）。取り込まないと、承認しても数秒で自動で外れることがある（理由は `The merge-base changed after approval.`。#76・#85 で起きた）。
    - PR の宛先が元の PR のブランチなら、先に宛先が `develop` に変わったことも確かめる（宛先が変わったときも承認は外れる）。

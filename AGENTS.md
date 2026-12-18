@@ -31,6 +31,7 @@
   - `docker compose exec node npm run build`（Vite のビルド。存在しないファイルの import など、Lint では見つからないもの）
 - `make fix`・`make check` が「コンテナが動いていません」で止まったら、先に `make setup` を打つ（何度打ってもよい）。
 - `make` はリポジトリの一番上で打つ（Windows は WSL の中で）。`make` が使えない環境では、上の 5 つを直接打つ。`make help` で使えるコマンドの一覧が出る。
+- PR を出す前に `/review`（`.claude/skills/review/SKILL.md`。ほかの AI はこのファイルを読んで同じ手順を踏む）でセルフレビューし、**必須を 0 にしてから出す**。結果は PR の「確かめ方」に貼る。
 - PR の説明は `.github/pull_request_template.md` に沿って書き、**「確かめ方」** に実際に確かめた手順を書く。
 
 ## やらないこと
