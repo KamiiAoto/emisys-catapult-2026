@@ -339,7 +339,9 @@ async function showKari(json, url, context) {
     json.data = await currentKari(idInUrl(url), context);
 }
 
-// 6-3 理由とほかの候補を直す。AI の案の下書きがあれば、案を作ったときと中身が変わったかで、その案が古いか（ai_stale）を決め直す
+// 6-3 理由とほかの候補を直す。AI の案の下書きがあれば、案を作ったときと中身が変わったかで、その案が古いか（ai_stale）を決め直す。
+// 送った値は、サーバと同じに扱う：null は空にする。文字は前後の空白を取り除く（Laravel の TrimStrings。空白だけなら空になる）。
+// JS の trim() も、全角の空白・改行・タブを取り除く。ゼロ幅の空白など一部の見えない文字は、サーバ（Str::trim）だけが取り除く
 async function updateKari(json, url, context) {
     const kari = await currentKari(idInUrl(url), context);
     const draft = kari.questions.find((q) => q.status === 'draft');
@@ -348,8 +350,11 @@ async function updateKari(json, url, context) {
         aiInputs.set(question.id, aiInputOf(kari));
     }
     for (const key of ['reason', 'alternatives']) {
-        if (typeof context.body?.[key] === 'string') {
-            kari[key] = context.body[key];
+        const value = context.body?.[key];
+        if (value === null) {
+            kari[key] = '';
+        } else if (typeof value === 'string') {
+            kari[key] = value.trim();
         }
     }
     if (question) {
@@ -484,6 +489,8 @@ async function sendQuestion(json, url, context) {
     kari.updated_at = nowIso();
     Object.assign(question, {
         status: 'sent',
+        // 送った後は下書きではないので、AI の案が古いか（ai_stale）は false（サーバの DraftState::of と同じ。draft_version は rememberQuestion で '' になる）
+        ai_stale: false,
         sent_by: MOCK_USER,
         sent_at: nowIso(),
         answer_url_expires_at: json.data.answer_url_expires_at,
