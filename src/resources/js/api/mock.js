@@ -14,7 +14,7 @@ const QUESTION_EXAMPLES = { 2: 'questions/show-sent', 4: 'questions/show-draft' 
 // 例の名前は、URL から決める関数 (url) => 名前 でもよい。例の名前が null なら本文なし（204）
 // 返す前の書き換えは (json, url, { query, body, example, remember, recall }) => { ... }。例の写しを書き換える（例のファイルは変わらない）
 // - query：URL の「?」の後ろ（?status=asked なら { status: 'asked' }）
-// - body：画面が送った JSON（送るものが無ければ undefined）
+// - body：画面が送った値を、サーバが受け取るのと同じ形にした物（下の receivedByServer。送るものが無ければ undefined）
 // - example：ほかの例を読む関数（const index = await example('karis/index')）
 // - remember(GET の URL, json)：画面で変えた中身を覚え、次からその GET には json を返す。recall(GET の URL)：覚えた中身（無ければ undefined）。
 //   ページを読み直すと忘れる（例の形に戻る）
@@ -123,7 +123,9 @@ export function mockLogin() {
     sessionStorage.removeItem(LOGGED_OUT_KEY);
 }
 
-export async function mockRequest(method, path, body) {
+export async function mockRequest(method, path, sentBody) {
+    // JSON にできない値（BigInt・自分を指す値）は、本物と同じく、ここで TypeError になる
+    const body = receivedByServer(sentBody);
     const [url, search = ''] = path.split('?');
     const route = routes.find((r) => r.method === method && r.regexp.test(url));
     await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
@@ -148,6 +150,37 @@ export async function mockRequest(method, path, body) {
     const query = Object.fromEntries(new URLSearchParams(search));
     await route.edit?.(json, url, { query, body, example: loadExample, remember, recall });
     return json;
+}
+
+// 本物の client.js（send）は、送る値を JSON.stringify して送り、サーバ（Laravel の Request::json）は、それを PHP の json_decode で読む。
+// モックも、サーバが受け取るのと同じ値を受け取る：NaN・Infinity は null、Date は文字になり、値が undefined の項目は無くなる。
+// PHP が読めない JSON（片方だけのサロゲート・深すぎる入れ子）は、サーバでは何も送らなかったのと同じ（どの項目も無い）になる
+function receivedByServer(sent) {
+    const text = sent === undefined ? undefined : JSON.stringify(sent);
+    if (text === undefined) {
+        return undefined;
+    }
+    const value = JSON.parse(text);
+    return phpCanRead(value) ? value : {};
+}
+
+// PHP の json_decode（Laravel は既定の 512 段で読む）が読めるか：
+// - {} と [] の入れ子が、いちばん外も数えて 512 段以上だと読めない（511 段までは読める。PHP 8.4.26 で数えた）
+// - 文字かキーに、片方だけのサロゲート（対になっていない U+D800〜U+DFFF）があると読めない
+// 境目は PHP の版で変わることがある。PHP を上げたら、511 段と 512 段の配列を json_decode に通して数え直し、ここを確かめる
+const PHP_JSON_DEPTH = 512;
+
+function phpCanRead(value, depth = 1) {
+    if (typeof value === 'string') {
+        return value.isWellFormed();
+    }
+    if (value === null || typeof value !== 'object') {
+        return true;
+    }
+    if (depth >= PHP_JSON_DEPTH) {
+        return false;
+    }
+    return Object.entries(value).every(([key, item]) => key.isWellFormed() && phpCanRead(item, depth + 1));
 }
 
 // 例を読む。画面が中身を書き換えても、次に読むときは元の例に戻るように写しを返す
@@ -350,7 +383,8 @@ async function showKari(json, url, context) {
 }
 
 // サーバが、送った文字の前後から取り除く文字（Laravel の TrimStrings が使う Str::trim。空白・改行・見えない文字・NUL の 65 文字）。
-// PHP 8.3.37・8.4.26 と Laravel 13.46.0 で、U+0000〜U+10FFFF（サロゲートを除く）を 1 文字ずつ Str::trim に通して数えた（PHP 8.5 では数えていない）。
+// U+0000〜U+10FFFF（サロゲートを除く）を 1 文字ずつ Str::trim に通して数えた：PHP 8.3.37・8.4.26（Laravel 13.46.0）と、チームの PHP 8.5.13（#149 のレビュー）で、どれも同じ 65 文字。
+// 取り除く文字は、PHP（正規表現の \s）と Laravel（Str::INVISIBLE_CHARACTERS）の版で変わることがある。PHP か Laravel の版を上げたら、同じ数え方で数え直して、ここを確かめる。
 // JS の trim() は、このうち NEL（U+0085）・ゼロ幅の空白（U+200B）・U+2800・U+3164・NUL などを取り除かないので、ここに書き出す
 // 結合文字（U+034F・U+17B4・U+17B5）は、前の文字と組み合わせた 1 文字に読めないように、先頭に置く（ESLint の no-misleading-character-class）
 const SERVER_TRIM_CHAR = /[\u034F\u17B4\u17B5\0\t-\r \u0085\u00A0\u00AD\u061C\u115F\u1160\u1680\u180E\u2000-\u200F\u2028\u2029\u202F\u205F-\u2065\u206A-\u206F\u2800\u3000\u3164\uFEFF\uFFA0\u{1D159}\u{1D173}-\u{1D17A}\u{E0020}]/u;
@@ -386,7 +420,10 @@ function kariTextFields(body) {
             continue;
         }
         if (value !== null && typeof value !== 'string') {
-            errors[key] = [message.notText];
+            // サーバは bail が無いので、max:10000 も続けて確かめる。配列とオブジェクトは個数で数え、10001 個以上ならエラーが 2 つになる
+            // （数と true・false は、文字にした長さで数えるので、10000 を超えない）
+            const count = typeof value === 'object' ? Object.keys(value).length : 0;
+            errors[key] = count > 10000 ? [message.notText, message.tooLong] : [message.notText];
             continue;
         }
         const text = value === null ? '' : serverTrim(value);
