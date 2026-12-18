@@ -150,8 +150,10 @@ async function saveReason() {
         try {
             const res = await api.patch(`/api/karis/${kari.value.id}`, body);
             data.value = res;
-            reasonForm.reason = reason;
-            reasonForm.alternatives = alternatives;
+            // 入力欄は、サーバが入れた値にする。サーバは、JS の trim() が残す見えない文字（ゼロ幅の空白など）も前後から取り除く
+            // （TrimStrings）ので、送った値のままだと、保存した後も「直した」とみなされ、「保存」が押せるまま残る
+            reasonForm.reason = kari.value?.reason ?? '';
+            reasonForm.alternatives = kari.value?.alternatives ?? '';
             reasonMessage.value = '✓ 保存しました。';
             // 下書きがあれば読み直す（AI の案の下書きは、理由を直すと「古い」になる＝6-3）。
             // 書きかけの下書きの入力は、下書きの欄（QuestionDraftEditor）が残す
