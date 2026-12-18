@@ -56,7 +56,8 @@ const routes = [
     ['PATCH', '/api/questions/:question', 'questions/show-draft', updateQuestion],
     ['POST', '/api/questions/:question/send', 'questions/send', sendQuestion],
     // 質問の詳細と取り下げ（7-5・7-6）
-    ['GET', '/api/questions/:question', (url) => QUESTION_EXAMPLES[url.split('/').pop()] ?? 'questions/show'],
+    // 例の下書き（4）の draft_version は、例のファイルの値でなく、モックの作り方で作った値を返す（下の withMockDraftVersion）
+    ['GET', '/api/questions/:question', (url) => QUESTION_EXAMPLES[url.split('/').pop()] ?? 'questions/show', (json, url, context) => withMockDraftVersion(json.data, context)],
     // 取り下げた質問は、送った後と同じ形で status が closed。仮置きは「未質問」に戻る（7-6）。
     // 取り下げた後は、その質問を開き直しても取り下げ済みのまま（ページを読み直すと戻る）
     ['POST', '/api/questions/:question/close', 'questions/show-sent', (json, url, { remember }) => {
@@ -240,7 +241,16 @@ async function currentQuestion(id, { example, recall }) {
     if (saved) {
         return saved.data;
     }
-    return (await example(QUESTION_EXAMPLES[id] ?? 'questions/show')).data;
+    return withMockDraftVersion((await example(QUESTION_EXAMPLES[id] ?? 'questions/show')).data, { example, recall });
+}
+
+// 例の下書き（questions/show-draft）の draft_version は、例のファイルでは本物の形（SHA-256）なので、モックの作り方（mockDraftVersion）で作り直す。
+// そのままだと、中身を変えない 6-3 の後でも値が変わり、前に読んだ値で 7-4 を送ると 409 になる（サーバは、中身が同じなら値も同じ）
+async function withMockDraftVersion(question, context) {
+    if (question.status === 'draft') {
+        question.draft_version = mockDraftVersion(question, await currentKari(question.kari.id, context));
+    }
+    return question;
 }
 
 function rememberKari(kari, remember) {
@@ -339,23 +349,77 @@ async function showKari(json, url, context) {
     json.data = await currentKari(idInUrl(url), context);
 }
 
+// サーバが、送った文字の前後から取り除く文字（Laravel の TrimStrings が使う Str::trim。空白・改行・見えない文字・NUL の 65 文字）。
+// PHP 8.3.37・8.4.26 と Laravel 13.46.0 で、U+0000〜U+10FFFF（サロゲートを除く）を 1 文字ずつ Str::trim に通して数えた（PHP 8.5 では数えていない）。
+// JS の trim() は、このうち NEL（U+0085）・ゼロ幅の空白（U+200B）・U+2800・U+3164・NUL などを取り除かないので、ここに書き出す
+// 結合文字（U+034F・U+17B4・U+17B5）は、前の文字と組み合わせた 1 文字に読めないように、先頭に置く（ESLint の no-misleading-character-class）
+const SERVER_TRIM_CHAR = /[\u034F\u17B4\u17B5\0\t-\r \u0085\u00A0\u00AD\u061C\u115F\u1160\u1680\u180E\u2000-\u200F\u2028\u2029\u202F\u205F-\u2065\u206A-\u206F\u2800\u3000\u3164\uFEFF\uFFA0\u{1D159}\u{1D173}-\u{1D17A}\u{E0020}]/u;
+
+// 前と後ろから、上の文字だけを取り除く（間の文字はそのまま。絵文字などは 1 文字として数える）
+function serverTrim(value) {
+    const chars = [...value];
+    let start = 0;
+    let end = chars.length;
+    while (start < end && SERVER_TRIM_CHAR.test(chars[start])) {
+        start += 1;
+    }
+    while (end > start && SERVER_TRIM_CHAR.test(chars[end - 1])) {
+        end -= 1;
+    }
+    return chars.slice(start, end).join('');
+}
+
+// 6-3 で確かめること（サーバの UpdateKariRequest と同じ文）。送らなかった項目は見ない
+const KARI_TEXT_ERRORS = {
+    reason: { notText: '理由は文字で入力してください。', tooLong: '理由は 10000 文字までにしてください。' },
+    alternatives: { notText: 'ほかの候補は文字で入力してください。', tooLong: 'ほかの候補は 10000 文字までにしてください。' },
+};
+
+// 6-3 で送った値を、サーバと同じ順に扱う：前後の空白を取り除き（TrimStrings）、空白だけと null は空にしてから確かめる。
+// 文字でない値か、10000 文字（絵文字も 1 字と数える）を超える値が 1 つでもあれば、どの項目も変えずに 422（message は Laravel と同じ形）
+function kariTextFields(body) {
+    const values = {};
+    const errors = {};
+    for (const [key, message] of Object.entries(KARI_TEXT_ERRORS)) {
+        const value = body?.[key];
+        if (value === undefined) {
+            continue;
+        }
+        if (value !== null && typeof value !== 'string') {
+            errors[key] = [message.notText];
+            continue;
+        }
+        const text = value === null ? '' : serverTrim(value);
+        if ([...text].length > 10000) {
+            errors[key] = [message.tooLong];
+            continue;
+        }
+        values[key] = text;
+    }
+    const messages = Object.values(errors).flat();
+    if (messages.length > 0) {
+        const more = messages.length - 1;
+        throw new ApiError(422, {
+            message: more === 0 ? messages[0] : `${messages[0]} (and ${more} more error${more === 1 ? '' : 's'})`,
+            errors,
+        });
+    }
+    return values;
+}
+
 // 6-3 理由とほかの候補を直す。AI の案の下書きがあれば、案を作ったときと中身が変わったかで、その案が古いか（ai_stale）を決め直す。
-// 送った値は、サーバと同じに扱う：null は空にする。文字は前後の空白を取り除く（Laravel の TrimStrings。空白だけなら空になる）。
-// JS の trim() も、全角の空白・改行・タブを取り除く。ゼロ幅の空白など一部の見えない文字は、サーバ（Str::trim）だけが取り除く
+// 中身が変わったときだけ、仮置きの updated_at を今にする（サーバと同じ。同じ値・前後の空白だけ違う値・送らない項目では変わらない）
 async function updateKari(json, url, context) {
     const kari = await currentKari(idInUrl(url), context);
+    const values = kariTextFields(context.body);
     const draft = kari.questions.find((q) => q.status === 'draft');
     const question = draft ? await currentQuestion(draft.id, context) : undefined;
     if (question && !aiInputs.has(question.id)) {
         aiInputs.set(question.id, aiInputOf(kari));
     }
-    for (const key of ['reason', 'alternatives']) {
-        const value = context.body?.[key];
-        if (value === null) {
-            kari[key] = '';
-        } else if (typeof value === 'string') {
-            kari[key] = value.trim();
-        }
+    if (Object.entries(values).some(([key, value]) => (kari[key] ?? '') !== value)) {
+        Object.assign(kari, values);
+        kari.updated_at = nowIso();
     }
     if (question) {
         question.ai_stale = Boolean(question.ai_body) && aiInputs.get(question.id) !== aiInputOf(kari);
