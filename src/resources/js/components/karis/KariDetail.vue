@@ -126,6 +126,25 @@ watch(() => kari.value?.id, () => {
     reasonError.value = '';
 }, { immediate: true });
 
+// 読み直し（reload）や、状態を変えた返事（6-4）で、サーバの理由・ほかの候補が変わったとき、この画面で触れていない欄
+// （欄の値の前後の空白を除くと、変わる前のサーバの値のまま＝「保存」と同じ比べ方）は、今のサーバの値に入れ直す。入れ直さないと、ほかのタブ（ほかの人）が直した値の上に、
+// 欄に残った前の値を「直した値」として送り、黙って前の値に戻してしまう（触れていないのに「保存」も押せるようになる）。
+// 書きかけの欄は、今までどおり残す。別の仮置きを読んだときは、上の watch が入れる
+watch(
+    [() => kari.value?.id, () => kari.value?.reason, () => kari.value?.alternatives],
+    ([id, reason, alternatives], [prevId, prevReason, prevAlternatives]) => {
+        if (id === undefined || id !== prevId) {
+            return;
+        }
+        if (reason !== prevReason && reasonForm.reason.trim() === (prevReason ?? '')) {
+            reasonForm.reason = reason ?? '';
+        }
+        if (alternatives !== prevAlternatives && reasonForm.alternatives.trim() === (prevAlternatives ?? '')) {
+            reasonForm.alternatives = alternatives ?? '';
+        }
+    },
+);
+
 const reasonChanged = computed(() => !!kari.value
     && (reasonForm.reason.trim() !== kari.value.reason || reasonForm.alternatives.trim() !== kari.value.alternatives));
 
