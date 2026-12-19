@@ -30,6 +30,13 @@
 | [`imports/show.json`](../src/resources/api-examples/imports/show.json) | 5-7 取込みの結果 |
 | [`karis/index.json`](../src/resources/api-examples/karis/index.json) | 6-1 仮置きの一覧 |
 | [`karis/show.json`](../src/resources/api-examples/karis/show.json) | 6-2 詳細・6-3 理由を直す・6-4 修正済みにする・取り消す |
+| [`karis/graph.json`](../src/resources/api-examples/karis/graph.json) | 6-5 コード構造グラフ（生成済み・照合済み `linked`） |
+| [`karis/graph-ambiguous.json`](../src/resources/api-examples/karis/graph-ambiguous.json) | 6-5 コード構造グラフ（生成済み・複数候補 `ambiguous`） |
+| [`karis/graph-unmatched.json`](../src/resources/api-examples/karis/graph-unmatched.json) | 6-5 コード構造グラフ（生成済み・照合失敗 `unmatched`／対象外 `out_of_scope`） |
+| [`karis/graph-link-pending.json`](../src/resources/api-examples/karis/graph-link-pending.json) | 6-5 コード構造グラフ（生成済み・照合未実施 `link: null`） |
+| [`karis/graph-not-generated.json`](../src/resources/api-examples/karis/graph-not-generated.json) | 6-5 コード構造グラフ（未生成 `not_generated`） |
+| [`karis/graph-processing.json`](../src/resources/api-examples/karis/graph-processing.json) | 6-5 コード構造グラフ（解析中 `processing`） |
+| [`karis/graph-failed.json`](../src/resources/api-examples/karis/graph-failed.json) | 6-5 コード構造グラフ（生成失敗 `failed`） |
 | [`questions/show-draft.json`](../src/resources/api-examples/questions/show-draft.json) | 7-1 AI で作る・7-2 手で書く・7-3 下書きを直す・7-5 詳細（送る前） |
 | [`questions/show-sent.json`](../src/resources/api-examples/questions/show-sent.json) | 7-5 詳細（送った後）・7-6 取り下げる |
 | [`questions/show.json`](../src/resources/api-examples/questions/show.json) | 7-5 詳細（回答の後） |
@@ -65,7 +72,7 @@
 | ID | 整数（指す先が無いときは `null`。上の「値が無いとき」） |
 | 返す形 | 1件でも一覧でも `{ "data": ... }` で包む（Laravel の API Resource の形）。一覧に添える情報は `meta` に入れる（6-1）。一覧はページ分けしない（数十件の想定） |
 | ログイン | GitHub でログインする（4章）。ログインした後は Laravel Sanctum の SPA 認証（クッキー）。お客様の回答フォームだけはログインなし（8章） |
-| 権限 | 開発者は、自分がメンバーのプロジェクトだけ見られる・変えられる。URL にプロジェクトが無い API（`/api/karis/{kari}`・`/api/questions/{question}`・`/api/imports/{import}`）は、親のプロジェクトをたどってメンバーか確かめ、違えば 403。メンバーの中に役割の違いは無い（DB の `project_user` は役割を持たない）。「メンバーを足す」（5-4）も、メンバーなら誰でもできる（2026-12-08 の決定）。メンバーか確かめる仕組み（Policy）は、認証と同じ担当A が作る |
+| 権限 | 開発者は、自分がメンバーのプロジェクトだけ見られる・変えられる。URL にプロジェクトが無い API（`/api/karis/{kari}`・`/api/karis/{kari}/graph`・`/api/questions/{question}`・`/api/imports/{import}`）は、親のプロジェクトをたどってメンバーか確かめ、違えば 403。メンバーの中に役割の違いは無い（DB の `project_user` は役割を持たない）。「メンバーを足す」（5-4）も、メンバーなら誰でもできる（2026-12-08 の決定）。メンバーか確かめる仕組み（Policy）は、認証と同じ担当A が作る |
 
 ### エラーの返し方
 
@@ -80,6 +87,7 @@
 | 422 | 入力が足りない・形が違う | Laravel の既定の形（下） |
 | 503 | AI で質問を作れなかった（7-1） | `{ "message": "...", "ai_status": "timeout" }` |
 | 503 | GitHub に問い合わせられなかった（5-4。`ai_status` は無い） | `{ "message": "GitHub に問い合わせられませんでした。少し待ってから、もう一度足してください。" }` |
+| 503 | グラフの読取り上限を超えた（6-5。暫定ガード **（未決）**） | `{ "message": "グラフが大きすぎるため表示できません。" }` |
 
 画面は `message` の文字ではなく、状態コード（409 と 410 は、その下の `reason`。503 は `ai_status`）で場合を分ける。409 で `reason` が無いときは、下の表の `reason` が「—」の場面。
 
@@ -185,6 +193,17 @@ K3 で決めたこと（#31）：
 | `succeeded` | 終わった |
 | `failed` | 失敗した |
 
+### コード構造グラフの生成状態（`data.status`）
+
+仮置きのコード構造グラフ（6-5）の生成状態。取込みの状態と同じく、どの状態でも HTTP 200 で返す。
+
+| 値 | 画面に出す言葉 | 意味 |
+|---|---|---|
+| `not_generated` | 未生成 | この取込み版の公開可能なグラフがまだ無い（`snapshot` は `null`） |
+| `processing` | 解析中 | この取込み版のグラフを生成している途中 |
+| `failed` | 生成失敗 | グラフの生成に失敗した（理由は `error_message` に返す。通信エラーの 4xx/5xx とは分ける） |
+| `succeeded` | 生成済み | 公開可能なグラフがある。仮置きとの照合が未実施なら `link` は `null`、実施済みなら `link.status`（`linked`・`ambiguous`・`unmatched`・`out_of_scope`）で区別する |
+
 ---
 
 ## 3. 画面と API の対応表
@@ -202,7 +221,7 @@ K3 で決めたこと（#31）：
 | 〃（AI で質問を作る） | A2 #32 | `POST /api/karis/{kari}/questions/generate` | A1 #28 |
 | 質問詳細 | F5 #18 | `GET /api/questions/{question}`・`POST /api/questions/{question}/close` | B4 #23・B6 #25 |
 | お客様の回答フォーム | F6 #19 | `GET /api/answer/{token}`・`POST /api/answer/{token}` | B5 #24・B6 #25 |
-| コード構造グラフ | G5 #39 | この文書にはまだ載せない。グラフの API と、グラフを描く部品は担当D が作り、仮置き詳細の画面（F4）にはその部品を置く（2026-12-08）。グラフの仕様（G0 #11）が決まったら章を足す | — |
+| コード構造グラフ | F4 #17（部品は G5 #39） | `GET /api/karis/{kari}/graph` | G5 #39 |
 
 ---
 
@@ -418,6 +437,42 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 | `answered`（取り消す） | 仮置きが `fixed` | 409 |
 
 `unasked`・`asked` は送れない（422）。
+
+### 6-5. 仮置きのコード構造グラフ　`GET /api/karis/{kari}/graph`
+
+指定した仮置きの場所（`location_id`）と同じ取込み版の、公開可能なコード構造グラフ（部分グラフ）を返す。権限は 1 章のとおり、仮置きの親プロジェクトのメンバーのみ（違えば 403、仮置きが無ければ 404）。
+
+クエリパラメータ：
+
+| パラメータ | 必須か | 既定値 | 範囲・形式 | 意味 |
+|---|---|---|---|---|
+| `location_id` | 必須 | — | 正の整数 | 対象とする仮置きの場所（6-2 の `locations[].id`）。無い・形式が違う・この仮置きに属さないときは 422（`errors.location_id`） |
+| `direction` | 省いてよい | `both` | `incoming`・`outgoing`・`both` | 探索方向 |
+| `edge_types` | 省いてよい | `CONTAINS,CALLS` | カンマ区切り（重複不可） | 含める辺の型 |
+| `depth` | 省いてよい | `2` | `0`〜`3` **（未決）** | 探索する深さ（暫定上限） |
+| `max_nodes` | 省いてよい | `20` | `1`〜`50` **（未決）** | 表示ノード数の上限（暫定上限）。複数候補（`ambiguous`）の候補数より小さい値は 422（`errors.max_nodes`） |
+| `max_edges` | 省いてよい | `40` | `1`〜`100` **（未決）** | 表示辺数の上限（暫定上限） |
+
+返る（200）：生成状態（`data.status`）は 2 章の表のとおり、未生成・解析中・生成失敗・生成済みのいずれも HTTP 200 で返す。
+
+- 生成済み・照合済み（`linked`）：[`karis/graph.json`](../src/resources/api-examples/karis/graph.json)
+- 生成済み・複数候補（`ambiguous`）：[`karis/graph-ambiguous.json`](../src/resources/api-examples/karis/graph-ambiguous.json)
+- 生成済み・照合失敗（`unmatched`）／解析対象外（`out_of_scope`）：[`karis/graph-unmatched.json`](../src/resources/api-examples/karis/graph-unmatched.json)
+- 生成済み・照合未実施（`link` が `null`）：[`karis/graph-link-pending.json`](../src/resources/api-examples/karis/graph-link-pending.json)
+- 未生成（`not_generated`）：[`karis/graph-not-generated.json`](../src/resources/api-examples/karis/graph-not-generated.json)
+- 解析中（`processing`）：[`karis/graph-processing.json`](../src/resources/api-examples/karis/graph-processing.json)
+- 生成失敗（`failed`）：[`karis/graph-failed.json`](../src/resources/api-examples/karis/graph-failed.json)
+
+主な項目の決まり：
+
+- `status`：グラフの生成状態（`not_generated`・`processing`・`failed`・`succeeded`）。`link.status`・`coverage.status` とは分離する。
+- `error_message`：`status` が `failed` のときに画面へ出す文。それ以外は `""`（1 章）。HTTP 401/403/404/422/5xx の通信・API 失敗とは区別し、画面部品では通信失敗を `error`、生成失敗を `data.status` と `data.error_message` で扱う。
+- `snapshot`：対象の取込みとグラフ実行の情報（`import_id`・`graph_run_id`・`revision`）。`not_generated` のときは `null`。非 Git 取込み時の `revision` 表記（`sha256:{manifest_sha256}`）は暫定 **（未決）**。
+- ID（`snapshot.import_id`・`snapshot.graph_run_id`・`center`・`nodes[].id`・`edges[].id`・`edges[].source`・`edges[].target`・`link.node_ids[]`）：すべて DB の整数 ID。DB 内部の決定的な `node_key`・`edge_key` は返さない。
+- `link`：仮置きとの照合結果。照合未実施（G6 未実施）のときは `null` とし、照合失敗（`unmatched`）や解析対象外（`out_of_scope`）と区別する。複数候補（`ambiguous`）のときは `center` を `null` とし、`link.node_ids` に全候補を返す。
+- `coverage` と `truncated`：`coverage`（解析被覆：`partial`・`complete_for_declared_scope`・対象外件数・未解決参照件数）と `truncated`（表示上限による打切り：`true`・`false`）は独立した項目として返す。`status` が `succeeded` 以外のときは `coverage` は `null`。
+- 公開 run の選択：同一 `import_id` の公開可能 run（`status = 'succeeded'`、非 `legacy`、被覆情報あり）のうち最新のものを返す。公開可能 run がある間は、後続の `processing` / `failed` / `legacy` run で置き換えない。
+- 暫定の防御制限 **（未決）**：未知キー・重複キー・2048 バイト超のクエリは 422（`errors.query`）、単一 run の読取り上限（ノード 5000・辺 20000・リンク 500）超過は 503 を返す。
 
 ---
 
@@ -639,7 +694,6 @@ AI を使わずに下書きを作る。
 | zip を予備に残すか（GitHub の URL から GitHub API で読むことは決まった） | 5-5 の zip・5-7 の `source_type` | Q1 |
 | AI の呼び出しを、画面が待つ形にするか（待つ時間の上限）。失敗の理由の値。待たない形にするなら、7-1 の 409（`changed_during_generation`）の伝え方も決め直す | 7-1 | C5 #9（PR #56）・A1 #28 |
 | 仮置きの場所が 2 か所以上ある・読めない・欠けているとき、指紋と外部の AI に送るコードの 1 行を、どの場所から取るか。今の実装（`KariInputHash`）は `succeeded` の取込みの場所だけを使う。1 つに選べないときに、どれか 1 行を送ることはしない（`docs/ai.md` 4.4） | 7-1・7-5 の `ai_stale`・`draft_version` | A1 #28（K2 #30 と） |
-| コード構造グラフの API | 載せていない | G0 #11（PR #55） |
 | エラーの文を日本語にする設定（`lang/ja`・`APP_LOCALE=ja`）を誰が入れるか | 422 の文 | チームで決める |
 
 ---
@@ -662,6 +716,7 @@ AI を使わずに下書きを作る。
 | 2026-12-12 | 回答リンクの期限を 14 日に決めた（8章。B6 #25）。9章から外した。8-1 の `reason` は、回答済み・取り下げを期限切れより先に見ると書いた |
 | 2026-12-13 | PR #77・#93・#103 のレビューで続きに回した直しを入れた。2章の `unreadable_file` に、読めないフォルダ（`/` で終わる `file`）の下のファイルがすべて当たることを足した（`docs/marker.md`）。7-2 に上限を、7-3 に「下書きの間は `body` を空にできる」を足した（B4）。8-2 に、両方空の 422 の付き方・上限・確かめる順・仮置きが `asked` でないときの扱いを足した（B5） |
 | 2026-12-14 | PR #106 の担当D（ryo-tanaka-phys）の指摘に合わせて、7-2 の 422 の条件を「上限を超えたとき、または必須の質問文・各選択肢の文が空のとき」に直し、`dev_note` の空と選択肢 0 個は送れると書いた（B4 #93 の入力の決まり） |
+| 2026-12-15 | Issue #39（G5）の合意に合わせて、6-5（`GET /api/karis/{kari}/graph`）・2章のグラフ生成状態（`data.status`）・状態別例 JSON（`karis/graph*.json`）・1章の権限一覧・3章の対応表を追加し、9章を未決の細部のみに整理した |
 | 2026-12-14 | A2 #32 で、9章に残っていた 7-1 と 7-4 の 2 つを決めた。`docs/ai.md`（PR #56）4.4 節「A1・A2・B4接続契約の具体案」をもとにし、案で「別途合意」となっていた 3 つ（頼みが重なったときの順・同じ中身に戻ったとき・返し方）もここで決めた。7-5 に `draft_version` を足した。7-1・7-3・7-4 で `draft_version` を送り、画面が見ていた下書きと今が違えば 409（`draft_changed`）。7-1 は、AI の返事を待つ間に変わったら案を入れずに 409（`changed_during_generation`）。7-4 に `accept_stale` を足し、古い案を確かめていなければ 409（`ai_stale`）。1章の 409 に `reason` を足した。9章に、取込みのロックを足した |
 | 2026-12-15 | 5-5 に、zip を送ったときの 422、GitHub の URL の形、長く `processing` のままの取込みの扱いを足した（K2 #30） |
 | 2026-12-15 | 2章の警告の判定のしかたを K3 #31 で決めた（「最新」「前回」の意味、`marker_removed`・`snippet_changed` の付け方）。9章から外した |

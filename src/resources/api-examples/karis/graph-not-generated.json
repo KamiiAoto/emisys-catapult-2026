@@ -1,0 +1,13 @@
+{
+  "data": {
+    "status": "not_generated",
+    "error_message": "",
+    "snapshot": null,
+    "center": null,
+    "nodes": [],
+    "edges": [],
+    "link": null,
+    "coverage": null,
+    "truncated": false
+  }
+}
