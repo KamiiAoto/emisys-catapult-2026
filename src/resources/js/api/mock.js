@@ -14,7 +14,7 @@ const QUESTION_EXAMPLES = { 2: 'questions/show-sent', 4: 'questions/show-draft' 
 // 例の名前は、URL から決める関数 (url) => 名前 でもよい。例の名前が null なら本文なし（204）
 // 返す前の書き換えは (json, url, { query, body, example, remember, recall }) => { ... }。例の写しを書き換える（例のファイルは変わらない）
 // - query：URL の「?」の後ろ（?status=asked なら { status: 'asked' }）
-// - body：画面が送った値を、サーバが受け取るのと同じ形にした物（下の receivedByServer。送るものが無ければ undefined）
+// - body：画面が送った値を、サーバが受け取るのと同じ形にした物（下の receivedByServer。送るものが無ければ {}＝undefined や null にはならない）
 // - example：ほかの例を読む関数（const index = await example('karis/index')）
 // - remember(GET の URL, json)：画面で変えた中身を覚え、次からその GET には json を返す。recall(GET の URL)：覚えた中身（無ければ undefined）。
 //   ページを読み直すと忘れる（例の形に戻る）
@@ -154,14 +154,17 @@ export async function mockRequest(method, path, sentBody) {
 
 // 本物の client.js（send）は、送る値を JSON.stringify して送り、サーバ（Laravel の Request::json）は、それを PHP の json_decode で読む。
 // モックも、サーバが受け取るのと同じ値を受け取る：NaN・Infinity は null、Date は文字になり、値が undefined の項目は無くなる。
-// PHP が読めない JSON（片方だけのサロゲート・深すぎる入れ子）は、サーバでは何も送らなかったのと同じ（どの項目も無い）になる
+// サーバが受け取る値は、いつも項目の集まり（PHP の配列）。次の場合は、どの項目も無い（モックは {}。body の項目を読む所が TypeError にならない）：
+// - 何も送らない（undefined）・JSON にすると何も残らない値（関数など。本物の client.js は本文なしで送る）
+// - いちばん外が null になる値（null・NaN・Infinity・new Date(NaN) など。PHP の (array) null は空の配列）
+// - PHP が読めない JSON（片方だけのサロゲート・深すぎる入れ子）
 function receivedByServer(sent) {
     const text = sent === undefined ? undefined : JSON.stringify(sent);
     if (text === undefined) {
-        return undefined;
+        return {};
     }
     const value = JSON.parse(text);
-    return phpCanRead(value) ? value : {};
+    return value !== null && phpCanRead(value) ? value : {};
 }
 
 // PHP の json_decode（Laravel は既定の 512 段で読む）が読めるか：
