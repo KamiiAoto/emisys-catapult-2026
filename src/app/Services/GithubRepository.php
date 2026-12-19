@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\ImportFailedException;
+use App\Support\UnifiedDiff;
 use Illuminate\Http\Client\HttpClientException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
@@ -28,6 +29,9 @@ class GithubRepository
     public const MAX_EXTRACTED_BYTES = 500 * 1024 * 1024;
 
     public const MAX_ENTRIES = 50_000;
+
+    /** compare API が 1 回で返すファイルの数の上限（GitHub の決まり。これ以上は切り詰められる） */
+    public const MAX_COMPARE_FILES = 300;
 
     /**
      * GitHub のリポジトリの URL なら [持ち主, 名前]。違えば null
@@ -76,6 +80,52 @@ class GithubRepository
         $this->saveBody($this->get("{$base}/zipball/{$sha}", $token, timeout: 120), $zipPath);
 
         return ['root' => $this->extract($zipPath, "{$dir}/files"), 'commit_sha' => $sha];
+    }
+
+    /**
+     * 2 つのコミットの差分を GitHub の compare API で読み、前の版のファイルごとに、消された・書き換えられた行の番号を返す（X2 #44）。
+     * 取込みを止めないように、読めなかったときは例外を投げず null を返す（呼ぶ側は「差分が分からない」として扱う）
+     *
+     * - 前の版のパス（名前を変えたファイルは前の名前）=> 行の番号。差分に出てこないファイルは変わっていない
+     * - 消したファイルと、GitHub が中身（patch）を返さなかったファイル（大きい・バイナリなど）は null（分からない）
+     * - 新しく足したファイルは、前の版に行が無いので入れない
+     * - ファイルが MAX_COMPARE_FILES 以上なら、GitHub が一覧を切り詰めているかもしれないので、全体を null にする
+     *
+     * @return array<string, list<int>|null>|null
+     */
+    public function compare(string $url, ?string $token, string $base, string $head): ?array
+    {
+        $repo = self::parse($url);
+        if ($repo === null || preg_match('/\A[0-9a-f]{40}\z/', $base) !== 1 || preg_match('/\A[0-9a-f]{40}\z/', $head) !== 1) {
+            return null;
+        }
+        if ($base === $head) {
+            return [];
+        }
+
+        try {
+            $response = $this->get("https://api.github.com/repos/{$repo[0]}/{$repo[1]}/compare/{$base}...{$head}", filled($token) ? $token : null);
+        } catch (ImportFailedException) {
+            return null;
+        }
+
+        $files = $response->json('files');
+        if (! is_array($files) || count($files) >= self::MAX_COMPARE_FILES) {
+            return null;
+        }
+
+        $changes = [];
+        foreach ($files as $file) {
+            $status = is_array($file) ? ($file['status'] ?? null) : null;
+            $path = is_array($file) ? ($file['previous_filename'] ?? $file['filename'] ?? null) : null;
+            if (! is_string($status) || ! is_string($path) || $status === 'added') {
+                continue;
+            }
+            $patch = $file['patch'] ?? null;
+            $changes[$path] = $status !== 'removed' && is_string($patch) ? UnifiedDiff::changedOldLines($patch) : null;
+        }
+
+        return $changes;
     }
 
     /**

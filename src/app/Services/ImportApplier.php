@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\DB;
  *   「判断できない」（imports.warnings に removal_unclear）かを決める。要確認の仮置きは探さない
  *
  * 警告（消えた・中身が変わった など）の判定そのものは K3（KariWarnings）。ここでは、その元になる記録だけを残す。
+ * 目印ごと消えた回答済みの仮置きは、git の差分で行が書き換えられていれば「修正済み」にする（X2。FixDetector）。
  */
 class ImportApplier
 {
@@ -50,13 +51,16 @@ class ImportApplier
     /**
      * $root のフォルダを読み取り、$import に反映して succeeded にする。
      * $import は processing のまま渡す。commit_sha など、読み方で決まる項目は呼ぶ側が先に入れておく
+     *
+     * @param  array<int, array<string, list<int>|null>>  $changes  基準の取込みからの git の差分（FixDetector::fetch()）。
+     *                                                              空なら、回答済みの仮置きを「修正済み」にする判定（X2）をしない
      */
-    public function apply(Import $import, string $root): void
+    public function apply(Import $import, string $root, array $changes = []): void
     {
         $result = $this->scanner->scan($root);
         $manifest = ImportManifest::of($root);
 
-        DB::transaction(function () use ($import, $root, $result, $manifest) {
+        DB::transaction(function () use ($import, $root, $result, $manifest, $changes) {
             // 時間切れで failed にされた取込みは、反映しない（キューで長く待ったジョブが、あとから動いたとき）。
             // 行をロックしておくので、反映している間に failed にされることもない（RunImport::markFailed）
             $locked = Import::query()->lockForUpdate()->find($import->id);
@@ -101,6 +105,8 @@ class ImportApplier
 
             // 3. 目印が見つからなかった仮置き：前回の場所の近くで、前と同じコードを探す
             $unreadable = collect($warnings)->where('type', 'unreadable_file')->pluck('file')->all();
+            /** @var list<Kari> $markerGone 目印ごと消えた仮置き（要確認でも、目印だけ消えたでもない） */
+            $markerGone = [];
             foreach ($karis as $code => $kari) {
                 if ($markersByCode->has($code) || $newCodes->contains($code)) {
                     continue;
@@ -132,8 +138,21 @@ class ImportApplier
                 } elseif (count($found) >= 2) {
                     $first = $previous->first();
                     $warnings[] = ['type' => 'removal_unclear', 'code' => (string) $code, 'file' => $first->file_path, 'line' => $first->line];
+                } else {
+                    // 0 か所：目印ごと消えた。行は作らない
+                    $markerGone[] = $kari;
                 }
-                // 0 か所：目印ごと消えた。行は作らない
+            }
+
+            // 4. 目印ごと消えた回答済みの仮置きは、基準の取込みからの差分で行が書き換えられていれば「修正済み」にする（X2 #44）
+            foreach ($markerGone as $kari) {
+                if ($kari->status !== KariStatus::Answered) {
+                    continue;
+                }
+                $base = FixDetector::baseline($kari, $import);
+                if ($base !== null && isset($changes[$base->id]) && FixDetector::isFixed($kari, $base, $changes[$base->id])) {
+                    $kari->changeStatus(KariStatus::Fixed, KariStatusCause::Import, note: FixDetector::NOTE);
+                }
             }
 
             // K1 と同じ並び（file の順・同じファイルの中は line の順）。usort は同じ値の順を変えない

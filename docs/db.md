@@ -257,6 +257,12 @@ erDiagram
 6. `warnings` は `imports.warnings` にそのまま入れる（K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file` と、K2 が足す `removal_unclear`）。
 7. `manifest_sha256`（取り込んだファイル一覧の指紋）は `App\Support\ImportManifest` で作る。G1 も同じクラスで計算し直して比べる（Issue #29 の 12/12 の案・5 節）。対象は全ファイル（読まないフォルダとシンボリックリンクは K1 と同じく入れない）。相対パスのバイト順に、1 ファイルごとに `パス + "\0" + 中身の SHA-256（16 進小文字） + "\n"` をつなぎ、全体の SHA-256 を取る。中身は元のバイト列のまま。読めないファイルは、中身のハッシュの代わりに空文字を入れる。
 8. 分かっている限界：ファイルを移動すると「目印ごと消えた」になる。値を定数に切り出すと、目印と値が離れる（サンプルの `refactored/` の Q-006）。X2・グラフで精度を上げる。
+9. **回答の後に直ったか（X2 #44）**：取込みのたびに、`answered` の仮置きで、4 の判定が「目印ごと消えた」になったものだけを見る。
+   - 基準：最後に `answered` になった時（`kari_status_histories` の `to_status = answered` の一番新しい行の `created_at`）より前の、最後に成功した取込み（`commit_sha` があるもの）。「修正済み」を取り消したときも `answered` になるので、取り消した時の取込みが新しい基準になる（同じ差分で、また「修正済み」に戻さない）。
+   - 基準のコミットから今回のコミットまでの差分を、GitHub の compare API で聞く（取込みのジョブが、DB のロックを持つ前に。基準のコミットごとに 1 回、1 回の取込みで 3 回まで。取込みのジョブの時間切れに収まるように）。
+   - 基準の取込みの `marker_present = true` の場所（`file_path`・`line`）のどれかの行が、差分で消された・書き換えられていれば、`fixed` にし、履歴に `cause = import`・`changed_by` は空・`note` に理由を足す。
+   - 自動では変えないとき：基準に目印が無い（回答の前に消えていた）／場所のファイルを消した・中身の差分が返らない（大きい・バイナリ）／差分のファイルが 300 以上（GitHub が切り詰める）／GitHub に聞けなかった。取込みそのものは失敗にしない。
+   - 限界：仮置きの行をほかのファイルへ動かした・回答の後のリファクタリングで行を書き換えたときも、前の場所では書き換えに見えるので「修正済み」になる。違っていたら、開発者が 6-4 で取り消す。
 
 ## 5. この形で答えられること
 | 知りたいこと | 取り方 |
@@ -266,7 +272,7 @@ erDiagram
 | 目印だけ消えた | 最新の成功した取込みに `marker_present = false` の行がある |
 | 要確認 | 最新の取込みの `imports.warnings` に、その番号の警告（`duplicate_code`・`no_snippet`・`invalid_format`・`removal_unclear`）がある／前回の場所のファイルが `unreadable_file` にある |
 | 中身が変わった | 前回と最新の `snippet_hash` が違う（要確認の番号は除く） |
-| 回答のあとにコードが変わったか | 回答日時より前の最後の取込みと、最新の取込みの `snippet_hash` を比べる |
+| 回答のあとにコードが変わったか | 回答日時より前の最後の取込みのコミットと、最新の取込みのコミットの git の差分（§4 の 9。X2）。直ったと分かったものは `fixed` になっている |
 | 回答済みなのに未修正 | `karis.status = answered` |
 | 誰がいつ状態を変えたか | `kari_status_histories` |
 | 質問をいつ送り、誰が承認したか | `questions.sent_at`・`sent_by` |
@@ -282,7 +288,7 @@ stateDiagram-v2
     unasked --> asked: 質問を送信
     asked --> unasked: 質問を取り下げ
     asked --> answered: お客様が回答
-    answered --> fixed: 開発者が「修正済み」に
+    answered --> fixed: 開発者が「修正済み」に／取込みで直ったと分かった（X2）
     fixed --> answered: 開発者が取り消す（押し間違い・直っていなかった）
     fixed --> [*]
 ```
@@ -291,7 +297,7 @@ stateDiagram-v2
 - お客様の回答は、`answers` を足す・質問を `closed`・仮置きを `answered`・履歴を足す、の 4 つを 1 つのトランザクションで行う。
 - AI で作っている間に下書きが変わったときの扱い（後から返った案で上書きしない条件）は A1・A2 で決める。DB は `questions.ai_request_id` と `updated_at` で確かめられる形にしてある。
 - 回答 URL は送ったときの返事でだけ見せる。DB にはハッシュしか持たないので、あとから見せることはできない。コピーしそこねたら、取り下げて作り直す（2026-12-08 の決定）。
-- 履歴の `cause`：`import`（取込みで作った）／`question_sent`（送信）／`question_withdrawn`（取り下げ）／`answered`（お客様の回答）／`manual`（開発者の操作：修正済みにする・取り消す）。`import`・`answered` のときは `changed_by` が空。
+- 履歴の `cause`：`import`（取込みで作った・取込みで直ったと分かった＝§4 の 9）／`question_sent`（送信）／`question_withdrawn`（取り下げ）／`answered`（お客様の回答）／`manual`（開発者の操作：修正済みにする・取り消す）。`import`・`answered` のときは `changed_by` が空。
 - AI の案を採らないときは、作り直す（新しい `ai_requests`）か、手で書く。「却下」は記録せず、「送信＝承認」とする。
 
 ## 7. GitHub でのログインと取込み（OAuth）
@@ -361,3 +367,4 @@ stateDiagram-v2
 | 2026-12-15 | §4 の 7 に `manifest_sha256` の作り方を書いた（Issue #29 の案に合わせた。K2 #113）。列は変えない |
 | 2026-12-15 | §7 と §9 の表から、OAuth App を 2 つ作る理由（戻り先を 1 つしか持てない）を外した（2026-08-14 から複数持てる。#125 のレビュー）。2 つ作るのは同じ。§4 の 2 に、コードを読み終えた後に失敗しても `commit_sha` を残すことを書いた（`RunImport::markFailed()` のコメントとそろえた）。列は変えない |
 | 2026-12-15 | レビューでもらった任意の直しを入れた（Issue #94）。メンバーを名前で足すときは `github_login` ではなく `github_id` で探すことを §3・§9 に書いた（PR #92）。§3 の読む側が使う run に `extractor_version` が `legacy` でない条件を足した（PR #112、`GraphRun::latestPublished()` と同じ）。列は変えない |
+| 2026-12-19 | §4 に 9（X2 #44：回答の後に git の差分で直ったかを判定し、`fixed` にする）を足し、§5・§6 をそろえた。列は変えない |
