@@ -1,0 +1,92 @@
+{
+  "data": {
+    "status": "succeeded",
+    "error_message": "",
+    "snapshot": {
+      "import_id": 3,
+      "graph_run_id": 1,
+      "revision": "9f2c1b7a4d3e5f60718293a4b5c6d7e8f9012345"
+    },
+    "center": 2,
+    "nodes": [
+      {
+        "id": 1,
+        "type": "FILE",
+        "name": "ReservationRules.php",
+        "path": "app/ReservationRules.php",
+        "start_line": 1,
+        "end_line": 56
+      },
+      {
+        "id": 2,
+        "type": "CLASS",
+        "name": "ReservationRules",
+        "path": "app/ReservationRules.php",
+        "start_line": 10,
+        "end_line": 56
+      },
+      {
+        "id": 3,
+        "type": "METHOD",
+        "name": "ReservationRules::errors",
+        "path": "app/ReservationRules.php",
+        "start_line": 31,
+        "end_line": 55
+      },
+      {
+        "id": 4,
+        "type": "METHOD",
+        "name": "Reservation::minutes",
+        "path": "app/Reservation.php",
+        "start_line": 23,
+        "end_line": 26
+      }
+    ],
+    "edges": [
+      {
+        "id": 1,
+        "source": 1,
+        "target": 2,
+        "type": "CONTAINS",
+        "status": "confirmed",
+        "origin": "parser",
+        "site": null
+      },
+      {
+        "id": 2,
+        "source": 2,
+        "target": 3,
+        "type": "CONTAINS",
+        "status": "confirmed",
+        "origin": "parser",
+        "site": null
+      },
+      {
+        "id": 3,
+        "source": 3,
+        "target": 4,
+        "type": "CALLS",
+        "status": "confirmed",
+        "origin": "parser",
+        "site": {
+          "path": "app/ReservationRules.php",
+          "line": 35
+        }
+      }
+    ],
+    "link": {
+      "code": "Q-001",
+      "status": "linked",
+      "match_level": "enclosing_fallback",
+      "precision": "class",
+      "reason": "",
+      "node_ids": [2]
+    },
+    "coverage": {
+      "status": "partial",
+      "unsupported_count": 1,
+      "unresolved_reference_count": 1
+    },
+    "truncated": false
+  }
+}

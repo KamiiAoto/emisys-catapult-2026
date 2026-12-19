@@ -1,0 +1,17 @@
+{
+  "data": {
+    "status": "processing",
+    "error_message": "",
+    "snapshot": {
+      "import_id": 3,
+      "graph_run_id": 1,
+      "revision": "9f2c1b7a4d3e5f60718293a4b5c6d7e8f9012345"
+    },
+    "center": null,
+    "nodes": [],
+    "edges": [],
+    "link": null,
+    "coverage": null,
+    "truncated": false
+  }
+}
