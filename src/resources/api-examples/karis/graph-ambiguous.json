@@ -1,0 +1,67 @@
+{
+  "data": {
+    "status": "succeeded",
+    "error_message": "",
+    "snapshot": {
+      "import_id": 3,
+      "graph_run_id": 1,
+      "revision": "9f2c1b7a4d3e5f60718293a4b5c6d7e8f9012345"
+    },
+    "center": null,
+    "nodes": [
+      {
+        "id": 2,
+        "type": "CLASS",
+        "name": "ReservationRules",
+        "path": "app/ReservationRules.php",
+        "start_line": 10,
+        "end_line": 56
+      },
+      {
+        "id": 3,
+        "type": "METHOD",
+        "name": "ReservationRules::errors",
+        "path": "app/ReservationRules.php",
+        "start_line": 31,
+        "end_line": 55
+      }
+    ],
+    "edges": [
+      {
+        "id": 2,
+        "source": 2,
+        "target": 3,
+        "type": "CONTAINS",
+        "status": "confirmed",
+        "origin": "parser",
+        "site": null
+      },
+      {
+        "id": 3,
+        "source": 3,
+        "target": 2,
+        "type": "CALLS",
+        "status": "candidate",
+        "origin": "heuristic",
+        "site": {
+          "path": "app/ReservationRules.php",
+          "line": 35
+        }
+      }
+    ],
+    "link": {
+      "code": "Q-001",
+      "status": "ambiguous",
+      "match_level": "direct",
+      "precision": "method",
+      "reason": "",
+      "node_ids": [2, 3]
+    },
+    "coverage": {
+      "status": "complete_for_declared_scope",
+      "unsupported_count": 0,
+      "unresolved_reference_count": 0
+    },
+    "truncated": false
+  }
+}
