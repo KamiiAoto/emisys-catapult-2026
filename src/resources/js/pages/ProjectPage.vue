@@ -265,6 +265,12 @@ function addMemberToList(member, projectId) {
     }
     current.members.push(member);
     current.member_count += 1;
+    // 読み直しの途中（取込みの後など）なら、もう一度読み直す。途中の読み直しをサーバが人を足す前に処理していると、
+    // その返事が後から届いたときに、足した人が一覧から消える（#172）。useApiGet は、いちばん後に始めた読み込みの返事だけを
+    // 使うので、途中だった読み直しの返事は捨てられ、足した後のサーバの値が入る。途中でないときは読み直さない（GET を増やさない）
+    if (loading.value) {
+        reload();
+    }
 }
 
 const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600';
