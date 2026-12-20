@@ -27,7 +27,7 @@ const props = defineProps({
     kariId: { type: String, required: true },
 });
 
-const { data, error, loading, reload } = useApiGet(() => `/api/karis/${props.kariId}`);
+const { data, error, loading, reload, startPut } = useApiGet(() => `/api/karis/${props.kariId}`);
 const kari = computed(() => data.value?.data ?? null);
 
 // 処理中の印は、部品の外に仮置きごとに持つ（composables/useKariPending.js）。A → B → A と戻ったとき、
@@ -168,8 +168,10 @@ async function saveReason() {
     reasonError.value = '';
     await withKariPending(pending, 'reasonSaving', owner, async () => {
         try {
+            // 保存の前に始まった読み直しの返事が後から届いても、保存した値を前の値に戻さない（useApiGet の startPut）
+            const put = startPut();
             const res = await api.patch(`/api/karis/${kari.value.id}`, body);
-            data.value = res;
+            put(res);
             // 入力欄は、サーバが入れた値にする。サーバは、JS の trim() が残す見えない文字（ゼロ幅の空白など）も前後から取り除く
             // （TrimStrings）ので、送った値のままだと、保存した後も「直した」とみなされ、「保存」が押せるまま残る
             reasonForm.reason = kari.value?.reason ?? '';
@@ -382,8 +384,9 @@ async function changeStatus() {
     statusError.value = '';
     await withKariPending(pending, 'statusSaving', owner, async () => {
         try {
+            const put = startPut();
             const res = await api.patch(`/api/karis/${kari.value.id}/status`, body);
-            data.value = res;
+            put(res);
             statusNote.value = '';
         } catch (e) {
             statusError.value = e.status === 409
