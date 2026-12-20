@@ -87,7 +87,7 @@ const routes = [
     // お客様の回答フォーム（8章）。ログインしない
     // リンクの文字で、使えないリンクを出し分ける（下の answerExample）
     ['GET', '/api/answer/:token', (url) => answerExample(url, 'answer/show')],
-    // 回答の後は、送った中身を返す。そのリンクは、次から回答済み（410）になる（下の storeAnswer）
+    // 回答の後は、送った中身を返す。そのリンクは、次から回答済み（410）になる。中身がサーバで通らない回答は 422 で、リンクは使えるまま（下の storeAnswer）
     ['POST', '/api/answer/:token', (url) => answerExample(url, 'answer/store'), (json, url, tools) => storeAnswer(json, url, tools)],
 ].map(([method, pattern, example, edit]) => ({
     method,
@@ -118,15 +118,123 @@ function answerExample(url, name) {
     return name;
 }
 
-// 回答の後に返す中身（8-2）を、送った中身にする（例の answer/store は「B を選んだ」で決まっているので）
+// 回答の後に返す中身（8-2）を、送った中身にする（例の answer/store は「B を選んだ」で決まっているので）。
+// 中身はサーバと同じに確かめ、通らなければ 422（リンクは回答済みにしない）
 async function storeAnswer(json, url, { body, example }) {
     const show = await example('answer/show');
-    const option = show.data.question.options.find((o) => o.id === body.question_option_id);
+    const input = answerInput(body, show.data.question.options);
+    const option = show.data.question.options.find((o) => BigInt(o.id) === input.optionId);
     json.data.option_label = option?.label ?? '';
     json.data.option_body = option?.body ?? '';
-    json.data.body = body.body ?? '';
-    json.data.respondent_name = body.respondent_name ?? '';
+    json.data.body = input.body ?? '';
+    json.data.respondent_name = input.respondentName ?? '';
     answeredTokens.add(url.split('/').pop());
+}
+
+// 8-2 で確かめること（サーバの AnswerController::validated と同じ文）
+const ANSWER_ERRORS = {
+    required: '選択肢を選ぶか、自由記述の欄に書いてください。',
+    optionNotInteger: '選択肢の形が違います。',
+    optionNotInQuestion: 'この質問の選択肢から選んでください。',
+    bodyNotText: '自由記述は文字で入力してください。',
+    bodyTooLong: '自由記述は 10000 文字までにしてください。',
+    nameNotText: 'お名前は文字で入力してください。',
+    nameTooLong: 'お名前は 255 文字までにしてください。',
+};
+
+// 8-2 で送った値を、サーバと同じ順に確かめる（サーバの返事を 42 通り記録して、全部同じになるのを確かめた。PHP 8.4.26・Laravel 13.46.0）：
+// 1. 前後の空白を取り除き（TrimStrings）、空になった文字は null にする（ConvertEmptyStringsToNull）。送らない項目と null は同じに扱う
+// 2. 選択肢（整数・自由記述が無ければ必須）→ 自由記述（文字・10000 字まで・選択肢が無ければ必須）→ 名前（文字・255 字まで）の順に、
+//    全部の決まりを確かめる（bail が無いので、1 つの項目にエラーが 2 つ付くことがある）。1 つでもエラーがあれば 422（message は Laravel と同じ形）
+// 3. 通ったら、選択肢がこの質問の物かを確かめる（違えば 422・エラーはこの 1 つだけ）
+// いちばん外がオブジェクトでない値（配列・文字・数・true・false）は、サーバでは 0 からの番号の項目になるので、{} と同じになる
+function answerInput(body, options) {
+    const fields = body !== null && typeof body === 'object' && !Array.isArray(body) ? body : {};
+    const read = (key) => {
+        const value = Object.hasOwn(fields, key) ? fields[key] : null;
+        return typeof value === 'string' ? serverTrim(value) || null : value;
+    };
+    const optionValue = read('question_option_id');
+    const text = read('body');
+    const name = read('respondent_name');
+    const optionId = optionValue === null ? null : phpInteger(optionValue);
+    const errors = {};
+    const add = (key, message) => {
+        errors[key] = [...(errors[key] ?? []), message];
+    };
+    if (optionValue !== null && optionId === null) {
+        add('question_option_id', ANSWER_ERRORS.optionNotInteger);
+    }
+    if (!filled(text) && !filled(optionValue)) {
+        add('question_option_id', ANSWER_ERRORS.required);
+    }
+    if (text !== null && typeof text !== 'string') {
+        add('body', ANSWER_ERRORS.bodyNotText);
+    }
+    if (text !== null && sizeOf(text) > 10000) {
+        add('body', ANSWER_ERRORS.bodyTooLong);
+    }
+    if (!filled(optionValue) && !filled(text)) {
+        add('body', ANSWER_ERRORS.required);
+    }
+    if (name !== null && typeof name !== 'string') {
+        add('respondent_name', ANSWER_ERRORS.nameNotText);
+    }
+    if (name !== null && sizeOf(name) > 255) {
+        add('respondent_name', ANSWER_ERRORS.nameTooLong);
+    }
+    const messages = Object.values(errors).flat();
+    if (messages.length > 0) {
+        const more = messages.length - 1;
+        throw new ApiError(422, {
+            message: more === 0 ? messages[0] : `${messages[0]} (and ${more} more error${more === 1 ? '' : 's'})`,
+            errors,
+        });
+    }
+    if (optionId !== null && !options.some((o) => BigInt(o.id) === optionId)) {
+        throw new ApiError(422, {
+            message: ANSWER_ERRORS.optionNotInQuestion,
+            errors: { question_option_id: [ANSWER_ERRORS.optionNotInQuestion] },
+        });
+    }
+    return { optionId, body: text, respondentName: name };
+}
+
+// サーバの「必須」（Laravel の validateRequired）：null と、空の配列・オブジェクトは、無いとみなす（空の文字は、上の read で null になっている）
+function filled(value) {
+    return value !== null && !(typeof value === 'object' && Object.keys(value).length === 0);
+}
+
+// サーバの max で数える大きさ：文字は文字数（絵文字も 1 字）、配列とオブジェクトは個数。
+// 数と true・false は、文字にした長さで数えるので、255 を超えない（0 にしておく）
+function sizeOf(value) {
+    if (typeof value === 'string') {
+        return [...value].length;
+    }
+    return typeof value === 'object' ? Object.keys(value).length : 0;
+}
+
+// サーバの integer（PHP の filter_var の FILTER_VALIDATE_INT）が整数と読む値なら、その整数（BigInt）。読まない値なら null。
+// - 数：JSON にした文字が、PHP の整数（-2^63〜2^63-1）に収まる整数だけ（4.5・1e21・2^63 以上は PHP では小数になる）
+// - 文字：「+5」「-0」は整数・「05」「5.0」「abc」は整数でない（前後の空白は、もう取り除いてある）
+// - true は 1・false と配列とオブジェクトは整数でない
+const PHP_INT_MIN = -(2n ** 63n);
+const PHP_INT_MAX = 2n ** 63n - 1n;
+
+function phpInteger(value) {
+    let digits = null;
+    if (typeof value === 'number' && Number.isInteger(value) && Math.abs(value) < 1e21) {
+        digits = String(value);
+    } else if (typeof value === 'string' && /^[+-]?(0|[1-9][0-9]*)$/.test(value)) {
+        digits = value;
+    } else if (value === true) {
+        digits = '1';
+    }
+    if (digits === null) {
+        return null;
+    }
+    const n = BigInt(digits);
+    return n >= PHP_INT_MIN && n <= PHP_INT_MAX ? n : null;
 }
 
 // 読み込み中の表示を確かめられるように、少し待ってから返す
