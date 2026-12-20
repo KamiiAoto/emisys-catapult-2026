@@ -23,33 +23,41 @@ class FixDetector
     public const MAX_COMPARES = 3;
 
     /** 自動で「修正済み」にしたときの履歴のメモ（docs/api.md 2 章） */
-    public const NOTE = '取込みで、回答の後に仮置きの行が書き換えられ、目印も消えたので、修正済みにした（X2）';
+    public const NOTE = '取込みで、回答の後に仮置きの行が書き換えられ、目印も消えたので、修正済みにした';
 
     public function __construct(private readonly GithubRepository $github) {}
 
     /**
-     * 回答済みの仮置きの基準の取込みごとに、今回のコミットまでの差分を GitHub に聞く。
-     * 聞けなかった基準は入れない（その基準の仮置きは、判定しない）
+     * 今回の取込みで目印が見つからなかった回答済みの仮置きについて、基準のコミットから今回のコミットまでの差分を GitHub に聞く。
+     * - 目印が残っている仮置き（$markedCodes の番号）は、どのみち「修正済み」にしないので聞かない（上限の回数を使わない）
+     * - 基準のコミットが同じなら 1 回だけ聞く。上限（MAX_COMPARES）を超えた分は、新しい基準から順に聞き、残りは聞かない
+     * - 聞けなかった基準は入れない（その基準の仮置きは、判定しない）
      *
+     * @param  list<string>  $markedCodes  今回の取込みで目印が見つかった番号（ImportApplier::read() の markers）
      * @return array<int, array<string, list<int>|null>> 基準の取込みの id => GithubRepository::compare() の形
      */
-    public function fetch(Import $import, string $headSha): array
+    public function fetch(Import $import, string $headSha, array $markedCodes = []): array
     {
         $bases = Kari::query()
             ->where('project_id', $import->project_id)
             ->where('status', KariStatus::Answered->value)
+            ->whereNotIn('code', $markedCodes)
             ->get()
             ->map(fn (Kari $kari) => self::baseline($kari, $import))
             ->filter()
             ->unique('id')
             ->sortByDesc('id')
+            ->groupBy('commit_sha')
             ->take(self::MAX_COMPARES);
 
         $token = $import->importer?->github_token;
         $changes = [];
-        foreach ($bases as $base) {
-            $diff = $this->github->compare($import->source, $token, (string) $base->commit_sha, $headSha);
-            if ($diff !== null) {
+        foreach ($bases as $sha => $sameCommit) {
+            $diff = $this->github->compare($import->source, $token, (string) $sha, $headSha);
+            if ($diff === null) {
+                continue;
+            }
+            foreach ($sameCommit as $base) {
                 $changes[$base->id] = $diff;
             }
         }

@@ -10,10 +10,13 @@ use App\Models\Kari;
 use App\Models\Project;
 use App\Queries\KariWarnings;
 use App\Services\FixDetector;
+use App\Services\GithubRepository;
 use App\Services\ImportApplier;
 use App\Support\UnifiedDiff;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\MakesComparePatches;
@@ -29,6 +32,9 @@ class FixDetectorTest extends TestCase
     use RefreshDatabase;
 
     private const SAMPLE = 'samples/reservation-app';
+
+    /** fetch()・compare() に渡す、今回のコミット */
+    private const HEAD = 'ffffffffffffffffffffffffffffffffffffffff';
 
     private Project $project;
 
@@ -191,14 +197,90 @@ class FixDetectorTest extends TestCase
         $this->assertSame($fixed->id, FixDetector::baseline($this->kari('Q-001'), $this->probe())?->id);
     }
 
+    #[Test]
+    public function 目印が残っている回答済みの仮置きの基準は_github_に聞かず_上限の回数を使わない(): void
+    {
+        // Q-001 を最初に回答し、Q-002〜Q-004 を、それぞれ別の取込みの後に回答する（基準が 4 つ・上限は 3 回）
+        $first = $this->importFrom($this->sample('marked'));
+        $this->answer('Q-001');
+        foreach (['Q-002', 'Q-003', 'Q-004'] as $code) {
+            $this->importFrom($this->sample('marked'));
+            $this->answer($code);
+        }
+        $this->fakeCompare();
+
+        // 今回、目印が見つからなかったのは Q-001 だけ
+        $marked = array_values(array_diff($this->allCodes(), ['Q-001']));
+        $changes = app(FixDetector::class)->fetch($this->probe(), self::HEAD, $marked);
+
+        $this->assertSame([$first->id], array_keys($changes));
+        Http::assertSentCount(1);
+        Http::assertSent(fn (HttpRequest $r) => str_ends_with($r->url(), '/compare/'.$first->commit_sha.'...'.self::HEAD));
+    }
+
+    #[Test]
+    public function 基準のコミットが同じ取込みは_github_に1回だけ聞く(): void
+    {
+        // 同じコミットを取り込み直すたびに、1 つずつ回答する
+        $sha = str_repeat('a', 40);
+        $bases = [];
+        foreach (['Q-001', 'Q-002', 'Q-003'] as $code) {
+            $bases[] = $this->importFrom($this->sample('marked'), [], $sha)->id;
+            $this->answer($code);
+        }
+        $this->fakeCompare();
+
+        $changes = app(FixDetector::class)->fetch($this->probe(), self::HEAD);
+
+        Http::assertSentCount(1);
+        $this->assertEqualsCanonicalizing($bases, array_keys($changes));
+    }
+
+    #[Test]
+    public function compare_は_名前を変えたファイルだけ前の名前で返し_コピーしたファイルは入れない(): void
+    {
+        $base = str_repeat('a', 40);
+        Http::fake(['*' => Http::response(['status' => 'ahead', 'merge_base_commit' => ['sha' => $base], 'files' => [
+            ['filename' => 'app/New.php', 'previous_filename' => 'app/Old.php', 'status' => 'renamed', 'patch' => "@@ -3 +3 @@\n-a\n+b"],
+            ['filename' => 'app/Copy.php', 'previous_filename' => 'app/Source.php', 'status' => 'copied', 'patch' => "@@ -5 +5 @@\n-a\n+b"],
+            ['filename' => 'app/Same.php', 'status' => 'modified', 'patch' => "@@ -7 +7 @@\n-a\n+b"],
+        ]])]);
+
+        $changes = app(GithubRepository::class)->compare('https://github.com/example/app', null, $base, self::HEAD);
+
+        $this->assertSame(['app/Old.php' => [3], 'app/Same.php' => [7]], $changes);
+    }
+
+    #[Test]
+    public function compare_は_基準のコミットが分かれ目でない_diverged_なら_分からないにする(): void
+    {
+        // force push の後など。GitHub は、分かれ目（merge base）からの差分を返すので、基準からの差分にならない
+        $base = str_repeat('a', 40);
+        Http::fake(['*' => Http::response(['status' => 'diverged', 'merge_base_commit' => ['sha' => str_repeat('b', 40)], 'files' => [
+            ['filename' => 'app/Same.php', 'status' => 'modified', 'patch' => "@@ -7 +7 @@\n-a\n+b"],
+        ]])]);
+
+        $this->assertNull(app(GithubRepository::class)->compare('https://github.com/example/app', null, $base, self::HEAD));
+    }
+
+    /** compare API の偽物：聞かれた基準のコミットを分かれ目にして、ファイルの無い差分を返す */
+    private function fakeCompare(): void
+    {
+        Http::fake(function (HttpRequest $r) {
+            preg_match('~/compare/([0-9a-f]{40})\.\.\.~', $r->url(), $m);
+
+            return Http::response(['status' => 'ahead', 'merge_base_commit' => ['sha' => $m[1] ?? ''], 'files' => []]);
+        });
+    }
+
     /**
      * @param  array<int, array<string, list<int>|null>>  $changes
      */
-    private function importFrom(string $root, array $changes = []): Import
+    private function importFrom(string $root, array $changes = [], ?string $sha = null): Import
     {
         $import = Import::factory()->for($this->project)->create([
             'status' => ImportStatus::Processing,
-            'commit_sha' => bin2hex(random_bytes(20)),
+            'commit_sha' => $sha ?? bin2hex(random_bytes(20)),
             'warnings' => null,
             'manifest_sha256' => null,
         ]);

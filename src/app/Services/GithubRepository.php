@@ -90,6 +90,8 @@ class GithubRepository
      * - 消したファイルと、GitHub が中身（patch）を返さなかったファイル（大きい・バイナリなど）は null（分からない）
      * - 新しく足したファイルは、前の版に行が無いので入れない
      * - ファイルが MAX_COMPARE_FILES 以上なら、GitHub が一覧を切り詰めているかもしれないので、全体を null にする
+     * - 基準のコミットが分かれ目（merge_base_commit）でない（force push の後など）なら、基準からの差分ではないので、全体を null にする
+     * - 名前を変えたファイル（renamed）だけ前の名前で入れる。コピーしたファイル（copied）は、コピー元が別に残っているので入れない
      *
      * @return array<string, list<int>|null>|null
      */
@@ -109,6 +111,12 @@ class GithubRepository
             return null;
         }
 
+        // base...head は、2 つのコミットの分かれ目（merge base）からの差分を返す。force push などで基準のコミットが
+        // 今の履歴に無い（diverged）と、基準からの差分にならないので使わない（PR #158 のレビュー）
+        if ($response->json('merge_base_commit.sha') !== $base) {
+            return null;
+        }
+
         $files = $response->json('files');
         if (! is_array($files) || count($files) >= self::MAX_COMPARE_FILES) {
             return null;
@@ -117,8 +125,9 @@ class GithubRepository
         $changes = [];
         foreach ($files as $file) {
             $status = is_array($file) ? ($file['status'] ?? null) : null;
-            $path = is_array($file) ? ($file['previous_filename'] ?? $file['filename'] ?? null) : null;
-            if (! is_string($status) || ! is_string($path) || $status === 'added') {
+            // 前の版のパス。previous_filename は、名前を変えたとき（renamed）だけ使う（copied はコピー元が別に残っている）
+            $path = is_array($file) ? ($status === 'renamed' ? ($file['previous_filename'] ?? null) : ($file['filename'] ?? null)) : null;
+            if (! is_string($status) || ! is_string($path) || $status === 'added' || $status === 'copied') {
                 continue;
             }
             $patch = $file['patch'] ?? null;

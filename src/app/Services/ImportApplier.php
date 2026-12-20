@@ -57,8 +57,42 @@ class ImportApplier
      */
     public function apply(Import $import, string $root, array $changes = []): void
     {
-        $result = $this->scanner->scan($root);
-        $manifest = ImportManifest::of($root);
+        $this->applyRead($import, $root, $this->read($root), $changes);
+    }
+
+    /**
+     * 読み取り（K1）と、ファイルの指紋。DB は触らないので、トランザクションの外で呼ぶ。
+     * RunImport は、これで今回の目印の番号を先に知ってから、GitHub に差分を聞く（FixDetector::fetch()）
+     *
+     * @return array{
+     *     result: array{
+     *         markers: list<array{code: string, file: string, line: int, snippet: string, snippet_hash: string, description: string}>,
+     *         warnings: list<array{type: string, file: string, line: int, code?: string}>
+     *     },
+     *     manifest: string
+     * }
+     */
+    public function read(string $root): array
+    {
+        return ['result' => $this->scanner->scan($root), 'manifest' => ImportManifest::of($root)];
+    }
+
+    /**
+     * read() の結果を $import に反映する（apply() の後半）
+     *
+     * @param  array{
+     *     result: array{
+     *         markers: list<array{code: string, file: string, line: int, snippet: string, snippet_hash: string, description: string}>,
+     *         warnings: list<array{type: string, file: string, line: int, code?: string}>
+     *     },
+     *     manifest: string
+     * }  $read
+     * @param  array<int, array<string, list<int>|null>>  $changes  apply() と同じ
+     */
+    public function applyRead(Import $import, string $root, array $read, array $changes = []): void
+    {
+        $result = $read['result'];
+        $manifest = $read['manifest'];
 
         DB::transaction(function () use ($import, $root, $result, $manifest, $changes) {
             // 時間切れで failed にされた取込みは、反映しない（キューで長く待ったジョブが、あとから動いたとき）。

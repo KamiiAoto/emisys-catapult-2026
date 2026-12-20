@@ -126,10 +126,28 @@ class ImportFixDetectionTest extends TestCase
         while (count($files) < GithubRepository::MAX_COMPARE_FILES) {
             $files[] = ['filename' => 'pad/'.count($files).'.txt', 'status' => 'added', 'patch' => '@@ -0,0 +1 @@'."\n+x"];
         }
-        $this->compareResponse = Http::response(['files' => $files]);
+        $this->compareResponse = Http::response(['status' => 'ahead', 'merge_base_commit' => ['sha' => self::SHAS['marked']], 'files' => $files]);
 
         $this->importVersion('fixed');
 
+        $this->assertSame(KariStatus::Answered, $this->kari('Q-001')->status);
+    }
+
+    #[Test]
+    public function 基準のコミットが今の履歴に無い_diverged_なら_修正済みにしない(): void
+    {
+        $this->importVersion('marked');
+        $this->answer('Q-001');
+        // force push で履歴を書き換えた後：GitHub は、分かれ目（merge base）からの差分を返す
+        $this->compareResponse = Http::response([
+            'status' => 'diverged',
+            'merge_base_commit' => ['sha' => str_repeat('0', 40)],
+            'files' => $this->compareFiles($this->sample('marked'), $this->sample('fixed')),
+        ]);
+
+        $import = $this->importVersion('fixed');
+
+        $this->assertSame(ImportStatus::Succeeded, $import->status);
         $this->assertSame(KariStatus::Answered, $this->kari('Q-001')->status);
     }
 
@@ -173,7 +191,11 @@ class ImportFixDetectionTest extends TestCase
             }
             $versions = array_flip(self::SHAS);
 
-            return Http::response(['files' => $this->compareFiles($this->sample($versions[$m[1]]), $this->sample($versions[$m[2]]))]);
+            return Http::response([
+                'status' => 'ahead',
+                'merge_base_commit' => ['sha' => $m[1]],
+                'files' => $this->compareFiles($this->sample($versions[$m[1]]), $this->sample($versions[$m[2]])),
+            ]);
         }
 
         return match ($path) {
