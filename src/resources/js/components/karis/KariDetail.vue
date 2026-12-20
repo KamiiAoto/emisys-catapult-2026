@@ -6,7 +6,7 @@
 // - 質問：AI で作る（7-1）か、手で書く（7-2）→ 下書きを直す（7-3）→ 送る（7-4）。AI で作れなかったときは、手で書く欄を開く
 //   1つの仮置きに、終わっていない質問（下書き・回答待ち）は1つまで。送った後・回答の後の中身は、質問詳細（F5）で見る
 // - 「修正済みにする」と、その取消し（6-4）。状態の履歴（いつ・誰が・何から何へ）
-// - コード構造グラフ（G5 #39）を置く場所。描く部品は担当D が作る（2026-12-08）
+// - コード構造グラフ（G5 #39・6-5）。取って描くのは KariGraphPanel.vue（描く部品は担当D の components/graph/KariGraph.vue）
 import { computed, reactive, ref, watch } from 'vue';
 import { api } from '../../api/client';
 import { useApiGet } from '../../composables/useApiGet';
@@ -17,6 +17,7 @@ import { kariAdvice } from '../../utils/kariAdvice';
 import BaseButton from '../ui/BaseButton.vue';
 import DataTable from '../ui/DataTable.vue';
 import StatusBadge from '../ui/StatusBadge.vue';
+import KariGraphPanel from './KariGraphPanel.vue';
 import QuestionDraftEditor from './QuestionDraftEditor.vue';
 
 const props = defineProps({
@@ -125,6 +126,25 @@ watch(() => kari.value?.id, () => {
     reasonMessage.value = '';
     reasonError.value = '';
 }, { immediate: true });
+
+// 読み直し（reload）や、状態を変えた返事（6-4）で、サーバの理由・ほかの候補が変わったとき、この画面で触れていない欄
+// （欄の値の前後の空白を除くと、変わる前のサーバの値のまま＝「保存」と同じ比べ方）は、今のサーバの値に入れ直す。入れ直さないと、ほかのタブ（ほかの人）が直した値の上に、
+// 欄に残った前の値を「直した値」として送り、黙って前の値に戻してしまう（触れていないのに「保存」も押せるようになる）。
+// 書きかけの欄は、今までどおり残す。別の仮置きを読んだときは、上の watch が入れる
+watch(
+    [() => kari.value?.id, () => kari.value?.reason, () => kari.value?.alternatives],
+    ([id, reason, alternatives], [prevId, prevReason, prevAlternatives]) => {
+        if (id === undefined || id !== prevId) {
+            return;
+        }
+        if (reason !== prevReason && reasonForm.reason.trim() === (prevReason ?? '')) {
+            reasonForm.reason = reason ?? '';
+        }
+        if (alternatives !== prevAlternatives && reasonForm.alternatives.trim() === (prevAlternatives ?? '')) {
+            reasonForm.alternatives = alternatives ?? '';
+        }
+    },
+);
 
 const reasonChanged = computed(() => !!kari.value
     && (reasonForm.reason.trim() !== kari.value.reason || reasonForm.alternatives.trim() !== kari.value.alternatives));
@@ -853,20 +873,21 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                 </DataTable>
             </section>
 
-            <!-- コード構造グラフ（G5 #39）を置く場所 -->
+            <!-- コード構造グラフ（G5 #39・6-5） -->
             <section
-                class="rounded border border-dashed border-gray-300 p-4 text-sm text-gray-600"
+                :class="cardClass"
                 aria-labelledby="kari-graph"
             >
                 <h2
                     id="kari-graph"
-                    class="text-base font-semibold text-gray-800"
+                    class="text-base font-semibold"
                 >
                     コード構造グラフ
                 </h2>
-                <p class="mt-1">
-                    ここに、コード構造グラフを出します。描く部品は担当D が作り（G5 #39）、できたらここに置きます。
-                </p>
+                <KariGraphPanel
+                    :kari-id="kariId"
+                    :locations="kari.locations"
+                />
             </section>
         </template>
     </section>

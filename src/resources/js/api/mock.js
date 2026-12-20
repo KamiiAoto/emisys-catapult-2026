@@ -10,11 +10,23 @@ const examples = import.meta.glob('../../api-examples/**/*.json', { import: 'def
 // （質問詳細の画面 F5 と、下書きを開く仮置き詳細の画面 F4 の両方で使う）
 const QUESTION_EXAMPLES = { 2: 'questions/show-sent', 4: 'questions/show-draft' };
 
+// コード構造グラフ（6-5）は、仮置きの ID で出し分ける：1＝照合済み・2＝複数候補・3＝照合失敗・4＝照合未実施・
+// 5＝未生成・6＝解析中・7＝生成失敗・ほか＝照合済み（例の 7 つを、仮置き詳細の画面 F4 で順に見られるように）
+const GRAPH_EXAMPLES = {
+    1: 'karis/graph',
+    2: 'karis/graph-ambiguous',
+    3: 'karis/graph-unmatched',
+    4: 'karis/graph-link-pending',
+    5: 'karis/graph-not-generated',
+    6: 'karis/graph-processing',
+    7: 'karis/graph-failed',
+};
+
 // [メソッド, URL の形, 例の名前, 返す前の書き換え]。「:名前」の所は、どんな値でも合う。
 // 例の名前は、URL から決める関数 (url) => 名前 でもよい。例の名前が null なら本文なし（204）
 // 返す前の書き換えは (json, url, { query, body, example, remember, recall }) => { ... }。例の写しを書き換える（例のファイルは変わらない）
 // - query：URL の「?」の後ろ（?status=asked なら { status: 'asked' }）
-// - body：画面が送った値を、サーバが受け取るのと同じ形にした物（下の receivedByServer。送るものが無ければ undefined）
+// - body：画面が送った値を、サーバが受け取るのと同じ形にした物（下の receivedByServer。送るものが無ければ {}＝undefined や null にはならない）
 // - example：ほかの例を読む関数（const index = await example('karis/index')）
 // - remember(GET の URL, json)：画面で変えた中身を覚え、次からその GET には json を返す。recall(GET の URL)：覚えた中身（無ければ undefined）。
 //   ページを読み直すと忘れる（例の形に戻る）
@@ -55,6 +67,13 @@ const routes = [
     ['POST', '/api/karis/:kari/questions', 'questions/show-draft', createQuestion],
     ['PATCH', '/api/questions/:question', 'questions/show-draft', updateQuestion],
     ['POST', '/api/questions/:question/send', 'questions/send', sendQuestion],
+    // 仮置きのコード構造グラフ（6-5）。状態は仮置きの ID で出し分ける（上の GRAPH_EXAMPLES）
+    // location_id が無い・正の整数でないときは、本物と同じ 422（その仮置きの場所かどうかまでは見ない）
+    ['GET', '/api/karis/:kari/graph', (url) => GRAPH_EXAMPLES[idInUrl(url)] ?? 'karis/graph', (json, url, { query }) => {
+        if (!/^[1-9][0-9]*$/.test(query.location_id ?? '')) {
+            throw new ApiError(422, { message: '場所を指定してください。', errors: { location_id: ['場所を指定してください。'] } });
+        }
+    }],
     // 質問の詳細と取り下げ（7-5・7-6）
     // 例の下書き（4）の draft_version は、例のファイルの値でなく、モックの作り方で作った値を返す（下の withMockDraftVersion）
     ['GET', '/api/questions/:question', (url) => QUESTION_EXAMPLES[url.split('/').pop()] ?? 'questions/show', (json, url, context) => withMockDraftVersion(json.data, context)],
@@ -154,14 +173,17 @@ export async function mockRequest(method, path, sentBody) {
 
 // 本物の client.js（send）は、送る値を JSON.stringify して送り、サーバ（Laravel の Request::json）は、それを PHP の json_decode で読む。
 // モックも、サーバが受け取るのと同じ値を受け取る：NaN・Infinity は null、Date は文字になり、値が undefined の項目は無くなる。
-// PHP が読めない JSON（片方だけのサロゲート・深すぎる入れ子）は、サーバでは何も送らなかったのと同じ（どの項目も無い）になる
+// サーバが受け取る値は、いつも項目の集まり（PHP の配列）。次の場合は、どの項目も無い（モックは {}。body の項目を読む所が TypeError にならない）：
+// - 何も送らない（undefined）・JSON にすると何も残らない値（関数など。本物の client.js は本文なしで送る）
+// - いちばん外が null になる値（null・NaN・Infinity・new Date(NaN) など。PHP の (array) null は空の配列）
+// - PHP が読めない JSON（片方だけのサロゲート・深すぎる入れ子）
 function receivedByServer(sent) {
     const text = sent === undefined ? undefined : JSON.stringify(sent);
     if (text === undefined) {
-        return undefined;
+        return {};
     }
     const value = JSON.parse(text);
-    return phpCanRead(value) ? value : {};
+    return value !== null && phpCanRead(value) ? value : {};
 }
 
 // PHP の json_decode（Laravel は既定の 512 段で読む）が読めるか：
