@@ -74,8 +74,7 @@ async function refreshAfterOther() {
         }
         // 戻った画面は、開いた時から読み直すまで理由の欄を触れないので、書きかけは無い。どの頼みの後でも、読み直した値にする
         // （「読み直す」で読み直したとき・2 つの頼みの読み直しが追い越したときも、古い値のまま開かない）
-        reasonForm.reason = kari.value?.reason ?? '';
-        reasonForm.alternatives = kari.value?.alternatives ?? '';
+        fillReasonForm();
         const loaded = await loadDraft();
         if (mine !== refreshRound) {
             return;
@@ -115,20 +114,57 @@ const ADVICE_BOX = {
 };
 
 // ---- 理由とほかの候補（6-3） ----
+const REASON_FIELDS = ['reason', 'alternatives'];
 const reasonForm = reactive({ reason: '', alternatives: '' });
+// 欄ごとに、どのサーバの値から書き始めたか（欄に入れた、その時のサーバの値）。欄の値の前後の空白を除くとこの値のままなら、
+// この画面では「触れていない」とみなす。ほかのタブ（ほかの人）がサーバの値を直した後に、書きかけの欄を元の文に戻したときも、
+// 触れていない欄になる（今のサーバの値と比べると「直した」に見え、元の文を送って、ほかのタブの直しを戻してしまう＝#170）
+const reasonBase = reactive({ reason: '', alternatives: '' });
+// 日本語入力で変換している欄。変換の間は、v-model が欄の文を reasonForm に入れないので、触れたかどうかは変換が終わってから決める（#170）
+const composing = { reason: false, alternatives: false };
 const reasonMessage = ref('');
 const reasonError = ref('');
 
+// 両方の欄を、今のサーバの値にする（別の仮置きを読んだとき・戻った画面の読み直し・保存の後）
+function fillReasonForm() {
+    REASON_FIELDS.forEach((key) => {
+        reasonForm[key] = kari.value?.[key] ?? '';
+        reasonBase[key] = reasonForm[key];
+    });
+}
+
+// 触れていない欄が、今のサーバの値と違うときは、今のサーバの値に入れ直す。書きかけの欄・変換している欄は残す。
+// 触れていない欄＝書き始めたサーバの値（reasonBase）のまま、か、変わる前のサーバの値（prev。読み直しで変わったときだけ渡す）のまま。
+// 入れ直したときは、前に保存した「✓ 保存しました。」を消す（欄に見えるのは、もう保存した値ではない＝#169）。
+// 書きかけの欄を元の文に戻した後は、戻したときには入れ直さず、欄から離れたとき（blur）か、次にサーバの値が変わったときに入れ直す（#170）
+function followServer(key, prev) {
+    const now = kari.value?.[key] ?? '';
+    const value = reasonForm[key].trim();
+    if (composing[key]) {
+        return;
+    }
+    // 欄が今のサーバの値と同じなら、その値から書き始めたとみなす（後でサーバの値がまた変わったとき、入れ直せるように）
+    if (value === now) {
+        reasonBase[key] = now;
+        return;
+    }
+    if (value !== reasonBase[key] && value !== prev) {
+        return;
+    }
+    reasonForm[key] = now;
+    reasonBase[key] = now;
+    reasonMessage.value = '';
+}
+
 // 仮置きを読み込んだら、入力欄をその値にする（読み直し＝reload では、書きかけの入力を残す）
 watch(() => kari.value?.id, () => {
-    reasonForm.reason = kari.value?.reason ?? '';
-    reasonForm.alternatives = kari.value?.alternatives ?? '';
+    fillReasonForm();
     reasonMessage.value = '';
     reasonError.value = '';
 }, { immediate: true });
 
-// 読み直し（reload）や、状態を変えた返事（6-4）で、サーバの理由・ほかの候補が変わったとき、この画面で触れていない欄
-// （欄の値の前後の空白を除くと、変わる前のサーバの値のまま＝「保存」と同じ比べ方）は、今のサーバの値に入れ直す。入れ直さないと、ほかのタブ（ほかの人）が直した値の上に、
+// 読み直し（reload）や、状態を変えた返事（6-4）で、サーバの理由・ほかの候補が変わったとき、この画面で触れていない欄は、
+// 今のサーバの値に入れ直す（followServer）。入れ直さないと、ほかのタブ（ほかの人）が直した値の上に、
 // 欄に残った前の値を「直した値」として送り、黙って前の値に戻してしまう（触れていないのに「保存」も押せるようになる）。
 // 書きかけの欄は、今までどおり残す。別の仮置きを読んだときは、上の watch が入れる
 watch(
@@ -137,17 +173,32 @@ watch(
         if (id === undefined || id !== prevId) {
             return;
         }
-        if (reason !== prevReason && reasonForm.reason.trim() === (prevReason ?? '')) {
-            reasonForm.reason = reason ?? '';
+        if (reason !== prevReason) {
+            followServer('reason', prevReason ?? '');
         }
-        if (alternatives !== prevAlternatives && reasonForm.alternatives.trim() === (prevAlternatives ?? '')) {
-            reasonForm.alternatives = alternatives ?? '';
+        if (alternatives !== prevAlternatives) {
+            followServer('alternatives', prevAlternatives ?? '');
         }
     },
 );
 
-const reasonChanged = computed(() => !!kari.value
-    && (reasonForm.reason.trim() !== kari.value.reason || reasonForm.alternatives.trim() !== kari.value.alternatives));
+function onCompositionStart(key) {
+    composing[key] = true;
+}
+
+// 変換を取り消して元の文に戻ったときは、触れていない欄になる（入れ直すのは、欄から離れたとき）。確定したときは、書きかけとして残る。
+// compositionend を出さないブラウザに備えて、change でも終わりとみなす（Vue の v-model と同じ扱い）
+function onCompositionEnd(key) {
+    composing[key] = false;
+}
+
+// 直した欄か：書き始めたサーバの値とも、今のサーバの値とも違う（前後の空白は除いて比べる。サーバと同じ文なら送る物は無い）
+function edited(key) {
+    const value = reasonForm[key].trim();
+    return value !== reasonBase[key] && value !== (kari.value?.[key] ?? '');
+}
+
+const reasonChanged = computed(() => !!kari.value && REASON_FIELDS.some(edited));
 
 async function saveReason() {
     // 状態の変更と重ねない（後から届いた返事で、状態が前に戻らないように＝PR #73 のレビュー 4）
@@ -156,14 +207,11 @@ async function saveReason() {
     }
     // 直した項目だけ送る
     const body = {};
-    const reason = reasonForm.reason.trim();
-    const alternatives = reasonForm.alternatives.trim();
-    if (reason !== kari.value.reason) {
-        body.reason = reason;
-    }
-    if (alternatives !== kari.value.alternatives) {
-        body.alternatives = alternatives;
-    }
+    REASON_FIELDS.forEach((key) => {
+        if (edited(key)) {
+            body[key] = reasonForm[key].trim();
+        }
+    });
     reasonMessage.value = '';
     reasonError.value = '';
     await withKariPending(pending, 'reasonSaving', owner, async () => {
@@ -174,8 +222,7 @@ async function saveReason() {
             put(res);
             // 入力欄は、サーバが入れた値にする。サーバは、JS の trim() が残す見えない文字（ゼロ幅の空白など）も前後から取り除く
             // （TrimStrings）ので、送った値のままだと、保存した後も「直した」とみなされ、「保存」が押せるまま残る
-            reasonForm.reason = kari.value?.reason ?? '';
-            reasonForm.alternatives = kari.value?.alternatives ?? '';
+            fillReasonForm();
             reasonMessage.value = '✓ 保存しました。';
             // 下書きがあれば読み直す（AI の案の下書きは、理由を直すと「古い」になる＝6-3）。
             // 書きかけの下書きの入力は、下書きの欄（QuestionDraftEditor）が残す
@@ -579,6 +626,10 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         :class="inputClass"
                         :disabled="reasonSaving || waitingOther"
                         placeholder="例：お客様に聞く前に画面を作る必要があったので、よくある 30 分刻みで仮に作った"
+                        @blur="followServer('reason')"
+                        @compositionstart="onCompositionStart('reason')"
+                        @compositionend="onCompositionEnd('reason')"
+                        @change="onCompositionEnd('reason')"
                     />
                 </div>
                 <div>
@@ -595,15 +646,12 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         :class="inputClass"
                         :disabled="reasonSaving || waitingOther"
                         placeholder="例：15 分刻み・60 分刻み"
+                        @blur="followServer('alternatives')"
+                        @compositionstart="onCompositionStart('alternatives')"
+                        @compositionend="onCompositionEnd('alternatives')"
+                        @change="onCompositionEnd('alternatives')"
                     />
                 </div>
-                <p
-                    v-if="reasonMessage"
-                    class="text-sm text-green-800"
-                    role="status"
-                >
-                    {{ reasonMessage }}
-                </p>
                 <p
                     v-if="reasonError"
                     class="text-sm text-red-700"
@@ -611,14 +659,24 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                 >
                     {{ reasonError }}
                 </p>
-                <BaseButton
-                    type="submit"
-                    variant="secondary"
-                    :loading="reasonSaving"
-                    :disabled="!reasonChanged || statusSaving || waitingOther"
-                >
-                    保存
-                </BaseButton>
+                <!-- 「✓ 保存しました。」はボタンの右に出す。欄から離れたときに消えても（#169）、押そうとしているボタンが動かないように -->
+                <div class="flex flex-wrap items-center gap-3">
+                    <BaseButton
+                        type="submit"
+                        variant="secondary"
+                        :loading="reasonSaving"
+                        :disabled="!reasonChanged || statusSaving || waitingOther"
+                    >
+                        保存
+                    </BaseButton>
+                    <p
+                        v-if="reasonMessage"
+                        class="text-sm text-green-800"
+                        role="status"
+                    >
+                        {{ reasonMessage }}
+                    </p>
+                </div>
             </form>
 
             <!-- 質問（7-1〜7-4） -->
