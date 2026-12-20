@@ -27,7 +27,12 @@ const props = defineProps({
     kariId: { type: String, required: true },
 });
 
-const { data, error, loading, reload, startPut } = useApiGet(() => `/api/karis/${props.kariId}`);
+// 保存（6-3・6-4）の返事を待つ間に始まった読み直しの返事が後から届いたときは、仮置きの updated_at で新しさを比べる。
+// 今の値より前なら、サーバが保存の前に処理した読み直しなので使わない（#173。理由・ほかの候補の欄が保存の前の値に戻らないように）。
+// updated_at は秒までなので、同じ秒に処理された物は見分けられず、今までどおり使う
+const { data, error, loading, reload, startPut } = useApiGet(() => `/api/karis/${props.kariId}`, {
+    isOlder: (res, now) => !!now && res.data.id === now.data.id && Date.parse(res.data.updated_at) < Date.parse(now.data.updated_at),
+});
 const kari = computed(() => data.value?.data ?? null);
 
 // 処理中の印は、部品の外に仮置きごとに持つ（composables/useKariPending.js）。A → B → A と戻ったとき、
