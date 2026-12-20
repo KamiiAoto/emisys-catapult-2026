@@ -14,7 +14,7 @@ import { formatDateTime } from '../utils/datetime';
 
 const route = useRoute();
 // 別の質問へ移ると、新しい質問が返るまで data は null（useApiGet）＝前の質問を出したまま取り下げられることはない
-const { data, error, loading } = useApiGet(() => `/api/questions/${route.params.question}`);
+const { data, error, loading, startPut } = useApiGet(() => `/api/questions/${route.params.question}`);
 const question = computed(() => data.value?.data ?? null);
 
 const errorText = computed(() => {
@@ -70,9 +70,10 @@ async function closeQuestion() {
     closing.value = true;
     closeError.value = '';
     try {
+        const put = startPut();
         const res = await api.post(`/api/questions/${questionId}/close`);
         if (question.value?.id === questionId) {
-            data.value = res;
+            put(res);
         }
     } catch (e) {
         if (question.value?.id === questionId) {
