@@ -31,7 +31,7 @@ final readonly class SampleGraphExtractor
                 pathIdentityStatus: $input['unique'] ? PathIdentityStatus::ResolvedUnique : PathIdentityStatus::LogicalFixtureOnly,
                 rejectedEntries: $input['rejectedEntries'], enumerationFailed: $input['enumerationFailed'], sample: true,
             );
-            $data = $this->normalize($result);
+            $data = $this->normalizeWithNodeKeyMap($result)['graph'];
             $budget->checkpoint();
 
             return $data;
@@ -54,8 +54,16 @@ final readonly class SampleGraphExtractor
         ]];
     }
 
-    /** @return array<string,mixed> */
-    private function normalize(PhpGraphExtractionResult $result): array
+    /**
+     * Keep the raw node reference and the G0 storage key from the same extraction.
+     * The map is internal and scoped to this extraction; it must not be serialized
+     * with the graph or used to resolve nodes of a different run.
+     *
+     * @internal
+     *
+     * @return array{graph: array<string, mixed>, node_keys_by_raw_id: array<string, string>}
+     */
+    public function normalizeWithNodeKeyMap(PhpGraphExtractionResult $result): array
     {
         $data = $result->toArray();
         $data['schema_version'] = '0.1';
@@ -83,7 +91,7 @@ final readonly class SampleGraphExtractor
             $data['nodes'] = $data['edges'] = [];
             unset($data['summary']);
 
-            return $data;
+            return ['graph' => $data, 'node_keys_by_raw_id' => []];
         }
         $coverage['status'] = $report->declaredScopeCoveragePassed ? 'complete_for_declared_scope' : 'partial';
         $ids = [];
@@ -110,7 +118,7 @@ final readonly class SampleGraphExtractor
             }
         }
 
-        return $data;
+        return ['graph' => $data, 'node_keys_by_raw_id' => $ids];
     }
 
     // Ordered JSON tuples preserve boundaries, byte case, null and integer types.

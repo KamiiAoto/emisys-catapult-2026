@@ -8,6 +8,7 @@ use App\Models\Import;
 use App\Services\FixDetector;
 use App\Services\GithubRepository;
 use App\Services\ImportApplier;
+use App\Services\ImportedGraphLinker;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\File;
@@ -49,6 +50,7 @@ class RunImport implements ShouldQueue
             $markedCodes = array_values(array_unique(array_column($read['result']['markers'], 'code')));
             $changes = $this->changes($fixDetector, $import, $downloaded['commit_sha'], $markedCodes);
             $applier->applyRead($import, $downloaded['root'], $read, $changes);
+            $this->buildGraph($import, $downloaded['root']);
         } catch (ImportFailedException $e) {
             self::markFailed($import, $e->getMessage());
         } catch (Throwable $e) {
@@ -56,6 +58,18 @@ class RunImport implements ShouldQueue
             self::markFailed($import, '取り込みの途中で失敗しました。もう一度取り込んでください。');
         } finally {
             File::deleteDirectory($dir);
+        }
+    }
+
+    private function buildGraph(Import $import, string $root): void
+    {
+        try {
+            if ($import->refresh()->status === ImportStatus::Succeeded) {
+                app(ImportedGraphLinker::class)->run($import->id, $root);
+            }
+        } catch (Throwable $e) {
+            // A graph/link failure must not change successful import status.
+            report($e);
         }
     }
 
