@@ -86,6 +86,7 @@ GitHub の **Settings → Developer settings → OAuth Apps → New OAuth App** 
 - **ビルドが失敗する**：ルートディレクトリが `src` になっているか。`npm run build` が手元（`docker compose exec node npm run build`）で通るか。
 - **500 エラー**：Laravel Cloud の Logs を見る。`APP_KEY`・DB の接続・`migrate` の失敗が多い。
 - **画面が真っ白**：ビルドのコマンドに `npm run build` が入っているか。
+- **`php artisan db:show` で MySQL が `8.0.39` と出る**：DB の手前の中継が名乗る番号で、DB 本体は 8.4（Percona Server。MySQL 8.4 の互換版）。本当の版は、環境の Commands → Open console で `php artisan tinker --execute="dump(DB::selectOne('select version() v, @@version_comment c'));"` を打つと出る（2026-12-21 は `8.4.7-7`）。
 
 ## 検証環境（必要になったら）
 `develop` 用の環境を Laravel Cloud に足せば、`develop` に取り込むたびに検証環境へ自動でデプロイできる。環境ごとに費用がかかるので、今は `main`（本番）だけにしている。
