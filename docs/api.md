@@ -536,7 +536,7 @@ AI で作れなかったとき（503）：例＝[`questions/generate-failed.json
   - `invalid_input`：送る説明かコードの 1 行が空・見えない文字だけ・2 行以上、または場所を 1 つに選べない（9 章）。外へは送らない。
   - `budget_exceeded`：そのプロジェクトの、その月（日本時間の暦月）の回数が上限（`AI_MONTHLY_LIMIT`。既定 100）に達した。数えるのは `ai_requests` のうち `not_configured`・`invalid_input`・`budget_exceeded` 以外の行と、AI の返事を待っている頼み。外へは送らない。
   - `timeout`：`AI_TIMEOUT_SECONDS`（既定 30 秒）待っても返事が来ない。
-  - `provider_error`：AI の API につながらない・エラーを返した・返事に本文がない。
+  - `provider_error`：AI の API につながらない・エラーを返した・返事に本文がない。理由（「HTTP 401」などの番号）は、`ai_requests` ではなくアプリのログに warning で残す（#194）。401 はキー、404 はモデル名、429 は使いすぎ。
   - `invalid_output`：返事の形が違う。キーは `draft_question`・`suggested_options`・`warnings` の 3 つちょうど（重なったキーも違反）。質問文は 1〜10000 文字、選択肢は 0〜26 個で、1 つずつ `label`（1〜1000 文字）・`value`・`kind`（`suggested`）の 3 つちょうど。見えない文字・空白だけの文は空とみなす。生の返事が 1 MiB を超えたら読まない。
 
 ### 7-2. 質問を手で書く（下書き）　`POST /api/karis/{kari}/questions`

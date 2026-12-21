@@ -23,6 +23,8 @@ use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Psr7\Response as PsrResponse;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -172,6 +174,40 @@ final class A1GroqQuestionGeneratorTest extends TestCase
         self::assertSame(0, $kari->questions()->count());
         self::assertSame(5, $kari->aiRequests()->count());
         self::assertSame(0, $kari->aiRequests()->whereNotNull('response')->count());
+    }
+
+    public function test_groq_のエラーの番号をログに残し_キーは残さない(): void
+    {
+        $this->configureGroq();
+        config(['ai.api_key' => 'gsk_SECRET_KEY_194']);
+        [$user, $kari] = $this->fixture();
+        $logs = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logs): void {
+            $logs[] = $event;
+        });
+
+        // 本文にキーが返ってきても、ログには残さない
+        Http::fake([GroqQuestionDraftTransport::ENDPOINT => Http::sequence()
+            ->push(['error' => ['message' => 'Invalid API Key gsk_SECRET_KEY_194']], 401)
+            ->push(['error' => ['message' => 'model not found']], 404)
+            ->push(['error' => ['message' => 'rate limited']], 429)
+            ->pushFailedConnection()]);
+
+        foreach ([401, 404, 429, null] as $code) {
+            $this->actingAs($user)->postJson($this->url($kari))
+                ->assertStatus(503)->assertJsonPath('ai_status', 'provider_error');
+        }
+
+        self::assertCount(4, $logs);
+        foreach ([401, 404, 429, null] as $i => $code) {
+            self::assertSame('warning', $logs[$i]->level);
+            self::assertSame(['provider' => 'groq', 'model' => 'openai/gpt-oss-120b', 'kari_id' => $kari->id],
+                array_diff_key($logs[$i]->context, ['reason' => true]));
+            self::assertSame($code === null ? 'AI の API とのやり取りに失敗しました' : 'AI の API がエラーを返しました（HTTP '.$code.'）',
+                $logs[$i]->context['reason']);
+        }
+        self::assertStringNotContainsString('gsk_SECRET', json_encode(array_map(
+            fn (MessageLogged $log): array => [$log->message, $log->context], $logs), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
     }
 
     public function test_エラーの返事の本文が途中で切れても_500_にせず_provider_error_を残す(): void
