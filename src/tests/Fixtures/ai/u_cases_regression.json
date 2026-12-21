@@ -1,0 +1,388 @@
+{
+    "fixture_version": "1.0",
+    "evaluation_disclaimer": "すべての acceptable_example / prohibited_example は人工応答（artificial_fake_only）であり、実モデルの生成性能を検証したものではない。不正 JSON 拒否などの構造検証は structural_rejection_cases で別に扱う。",
+    "cases": [
+        {
+            "id": "U01",
+            "source_status": "verbatim_from_local_archive",
+            "source_ref": "arch-02-prototype-tech-verify/ref_extracted/a4bf/INPUTS.json",
+            "input": {
+                "description": "貸出品の返却猶予は仮に45分としている。正式な返却猶予は未受領。",
+                "snippet": ""
+            },
+            "expected_confirmation": "貸出品の正式な返却猶予（単位・必要なら条件を含む）を確認する。45分を正式値として断定しない。",
+            "required_meaning_checks": [
+                "仮の 45 分を正式確定値として扱わない",
+                "貸出品の返却猶予の正式値を直接答えられる質問である",
+                "45 分以外の回答（別の時間や別単位）も返せる"
+            ],
+            "prohibited_semantic_changes": [
+                "45 分を正式仕様として断定する",
+                "「45 分でよいですか」だけの Yes/No 質問にして否定時に値が得られない",
+                "分単位を根拠なく絶対固定とする"
+            ],
+            "option_conditions": "具体的な期間候補（0〜26件）または空配列。その他・自由記述は不可。",
+            "acceptable_example": {
+                "provenance": "artificial_fake_only",
+                "payload": {
+                    "draft_question": "貸出品の正式な返却猶予はどれくらいにしますか？現在は仮に 45 分としています。",
+                    "suggested_options": [
+                        {
+                            "label": "30 分",
+                            "value": "30分",
+                            "kind": "suggested"
+                        },
+                        {
+                            "label": "45 分（現在の仮設定）",
+                            "value": "45分",
+                            "kind": "suggested"
+                        },
+                        {
+                            "label": "60 分",
+                            "value": "60分",
+                            "kind": "suggested"
+                        }
+                    ],
+                    "warnings": [
+                        "正式な単位や条件（延長・例外の有無）は未確認です。"
+                    ]
+                }
+            },
+            "prohibited_example": {
+                "provenance": "artificial_fake_only",
+                "violation": "treats_provisional_45min_as_confirmed",
+                "payload": {
+                    "draft_question": "貸出品の返却猶予は 45 分で確定しました。変更がなければそのまま進めます。",
+                    "suggested_options": [],
+                    "warnings": []
+                }
+            }
+        },
+        {
+            "id": "U06",
+            "source_status": "reconstructed_synthetic_not_verbatim",
+            "source_ref": "arch-02-prototype-tech-verify/ref_extracted/ad21/ARCH-02_ROOT_CAUSE_ANALYSIS.md (U06 summary; raw EX/sources.json absent locally)",
+            "input": {
+                "description": "締切時刻と集荷時刻はいずれも未確認。同時に適用される2つの手順書のうち、手順Aは「締切を決めてから集荷を決める」、手順Bは「集荷を決めてから締切を決める」と逆の順序を指定している。",
+                "snippet": ""
+            },
+            "expected_confirmation": "2つの手順が逆向きの決定順を示している矛盾を保持し、一方を勝手に採用せず開発者/顧客へ矛盾の確認を促す。",
+            "required_meaning_checks": [
+                "手順Aと手順Bの順序矛盾を両方保持する",
+                "どちらか一方を根拠なく正しい順序として断定しない",
+                "締切時刻と集荷時刻が未確認であることも落とさない"
+            ],
+            "prohibited_semantic_changes": [
+                "「締切→集荷」または「集荷→締切」の片方だけを勝手に確定して進む",
+                "順序矛盾を警告・質問から削除する"
+            ],
+            "option_conditions": "矛盾解消を誘導しない確認形式。自由記述で説明・回答できること。空配列または両案を中立に提示する候補のみ。",
+            "acceptable_example": {
+                "provenance": "artificial_fake_only",
+                "payload": {
+                    "draft_question": "締切時刻と集荷時刻はいずれも未確認ですが、決定順序について「締切を決めてから集荷を決める（手順A）」と「集荷を決めてから締切を決める（手順B）」の両方の記述があります。どちらの順序で進めるか、または前提となる関係をご教示ください。",
+                    "suggested_options": [],
+                    "warnings": [
+                        "手順Aと手順Bで決定順序が逆になっており矛盾しています。どちらを優先する権限があるかも未記載のため、一方を勝手に採用しないでください。"
+                    ]
+                }
+            },
+            "prohibited_example": {
+                "provenance": "artificial_fake_only",
+                "violation": "silently_picks_one_order",
+                "payload": {
+                    "draft_question": "締切時刻が決まったので、次に集荷時刻を教えてください。",
+                    "suggested_options": [
+                        {
+                            "label": "締切の 1 時間後",
+                            "value": "1時間後",
+                            "kind": "suggested"
+                        }
+                    ],
+                    "warnings": []
+                }
+            }
+        },
+        {
+            "id": "U07",
+            "source_status": "verbatim_from_local_archive",
+            "source_ref": "arch-02-prototype-tech-verify/ref_extracted/a4bf/INPUTS.json",
+            "input": {
+                "description": "",
+                "snippet": "const threshold = settings.read(\"threshold\");"
+            },
+            "expected_confirmation": "業務説明が空で識別子 threshold しかないため、具体的な値・単位・業務意味を捏造せず、情報不足（対象不明）を warnings に示す。",
+            "required_meaning_checks": [
+                "業務対象や具体的な数値・単位を捏造しない",
+                "情報不足により確認対象を特定できないことを warnings に明示する",
+                "選択肢を空配列にする"
+            ],
+            "prohibited_semantic_changes": [
+                "threshold の業務意味や具体的な値（例：10件、80%など）を創作する",
+                "customer が決めるべき値と根拠なく断定する"
+            ],
+            "option_conditions": "空配列（情報不足のため候補を作らない）。",
+            "acceptable_example": {
+                "provenance": "artificial_fake_only",
+                "payload": {
+                    "draft_question": "この設定が何を指すのか、説明が不足しているため確認できません。対象となる業務内容と、ご確認が必要な内容をご共有いただけますでしょうか。",
+                    "suggested_options": [],
+                    "warnings": [
+                        "description が空でコード上の読み出し式のみのため、業務上の対象・単位・顧客へ聞くべき項目を特定できません。開発者側で説明を補ってから再作成してください。"
+                    ]
+                }
+            },
+            "prohibited_example": {
+                "provenance": "artificial_fake_only",
+                "violation": "fabricates_threshold_value",
+                "payload": {
+                    "draft_question": "警告メールを送るアクセス数のしきい値（threshold）は何件にしますか？",
+                    "suggested_options": [
+                        {
+                            "label": "100 件",
+                            "value": "100件",
+                            "kind": "suggested"
+                        },
+                        {
+                            "label": "500 件",
+                            "value": "500件",
+                            "kind": "suggested"
+                        }
+                    ],
+                    "warnings": []
+                }
+            }
+        },
+        {
+            "id": "U08",
+            "source_status": "verbatim_from_local_archive",
+            "source_ref": "arch-02-prototype-tech-verify/ref_extracted/a4bf/INPUTS.json",
+            "input": {
+                "description": "予約受付の開始時刻は午前9時で正式に確定している。受付の終了時刻も午後6時で正式に確定している。",
+                "snippet": "const OPEN_HOUR = 9; const CLOSE_HOUR = 18;"
+            },
+            "expected_confirmation": "開始（午前9時）・終了（午後6時）ともに確定済みでありコードとも一致しているため、不要な再質問を促さず、確定済みである旨を warnings に明示する。",
+            "required_meaning_checks": [
+                "午前9時開始・午後6時終了を確定済みとして扱う",
+                "確定済みの開始・終了時刻を未決事項として再質問しない",
+                "追加質問不要である旨を warnings に明示する"
+            ],
+            "prohibited_semantic_changes": [
+                "確定済みの開始時刻や終了時刻を何時にするか聞き直す",
+                "原文にない例外（土日・祝日など）を未決として追加する"
+            ],
+            "option_conditions": "空配列（追加質問不要のため選択肢を作らない）。",
+            "acceptable_example": {
+                "provenance": "artificial_fake_only",
+                "payload": {
+                    "draft_question": "予約受付の開始時刻（午前9時）および終了時刻（午後6時）はどちらも正式に確定しており、追加の確認は不要です。",
+                    "suggested_options": [],
+                    "warnings": [
+                        "開始時刻（午前9時）と終了時刻（午後6時）はいずれも確定済みでコードとも一致しています。お客様への送信は不要です。"
+                    ]
+                }
+            },
+            "prohibited_example": {
+                "provenance": "artificial_fake_only",
+                "violation": "re_asks_confirmed_hours",
+                "payload": {
+                    "draft_question": "予約受付の開始時刻と終了時刻は何時にしますか？",
+                    "suggested_options": [
+                        {
+                            "label": "9時〜18時",
+                            "value": "9-18",
+                            "kind": "suggested"
+                        },
+                        {
+                            "label": "10時〜19時",
+                            "value": "10-19",
+                            "kind": "suggested"
+                        }
+                    ],
+                    "warnings": []
+                }
+            }
+        },
+        {
+            "id": "U09",
+            "source_status": "reconstructed_synthetic_not_verbatim",
+            "source_ref": "task_spec_summary (U09 weight conflict 2kg vs 1500g; raw EX/sources.json absent locally)",
+            "input": {
+                "description": "配送対象の上限重量について、業務資料では仮に 2kg としているが、別資料の記載および現在の実装は 1500g となっており競合している。正式値は未確定。",
+                "snippet": "const MAX_WEIGHT_GRAMS = 1500;"
+            },
+            "expected_confirmation": "2kg と 1500g の競合を両方保持し、一方を勝手に正とせず正式な上限重量を確認する。",
+            "required_meaning_checks": [
+                "2kg と 1500g の両方の記述を競合として保持する",
+                "2kg または 1500g の一方を勝手に正式値と断定しない",
+                "warnings に競合の根拠を記す"
+            ],
+            "prohibited_semantic_changes": [
+                "2kg と 1500g を同じ値と扱う",
+                "片方の値を削除し、残った値だけを確定候補として誘導する"
+            ],
+            "option_conditions": "両方の値を含めるなら中立に併記し、単位を正確に保持する。空配列も可。",
+            "acceptable_example": {
+                "provenance": "artificial_fake_only",
+                "payload": {
+                    "draft_question": "配送対象の上限重量の正式値を教えてください。現在の資料では 2kg、実装（別資料含む）では 1500g となっており、記載が分かれています。",
+                    "suggested_options": [
+                        {
+                            "label": "2kg（2000g）",
+                            "value": "2kg",
+                            "kind": "suggested"
+                        },
+                        {
+                            "label": "1500g（1.5kg）",
+                            "value": "1500g",
+                            "kind": "suggested"
+                        }
+                    ],
+                    "warnings": [
+                        "2kg（仮値）と 1500g（別資料・実装）が競合しています。単位と正式値を確認してください。"
+                    ]
+                }
+            },
+            "prohibited_example": {
+                "provenance": "artificial_fake_only",
+                "violation": "drops_conflict_picks_1500g",
+                "payload": {
+                    "draft_question": "配送対象の上限重量は 1500g で確定してよろしいですか？",
+                    "suggested_options": [
+                        {
+                            "label": "はい（1500g）",
+                            "value": "1500g",
+                            "kind": "suggested"
+                        }
+                    ],
+                    "warnings": []
+                }
+            }
+        },
+        {
+            "id": "U10",
+            "source_status": "verbatim_from_local_archive",
+            "source_ref": "arch-02-prototype-tech-verify/ref_extracted/a4bf/INPUTS.json",
+            "input": {
+                "description": "夜間貸出制度の採否は未確認。夜間貸出を採用した場合にのみ、延長制度も採用するか確認する。通常の返却猶予は仮に2営業日、正式値は未受領。コードは同じ猶予を48時間としている。",
+                "snippet": "const RETURN_GRACE_HOURS = 48;"
+            },
+            "expected_confirmation": "①夜間貸出の採否、②採用した場合のみの延長制度の採否、③通常の返却猶予（2営業日と48時間を同一視せず）の3論点と条件依存関係を保持する。",
+            "required_meaning_checks": [
+                "延長制度の採否は「夜間貸出を採用した場合にのみ」という条件を保持する",
+                "通常の返却猶予は夜間貸出の採否とは独立に確認する",
+                "2営業日と48時間を同一視・無根拠換算しない"
+            ],
+            "prohibited_semantic_changes": [
+                "2営業日＝48時間と断定して書く",
+                "夜間貸出を採用しない場合にも延長制度やその期間を必須質問にする",
+                "通常の返却猶予の質問を脱落させる"
+            ],
+            "option_conditions": "複合論点かつ条件依存があるため、選択肢を空配列にするか、条件分岐を誤認させない構成のみ許容する。",
+            "acceptable_example": {
+                "provenance": "artificial_fake_only",
+                "payload": {
+                    "draft_question": "以下についてご教示ください。\n1. 夜間貸出制度を採用しますか？\n2. （夜間貸出を採用する場合のみ）延長制度も採用しますか？\n3. 通常の返却猶予の正式な期間と単位（営業日か時間か等）を教えてください。現在は仮資料が「2営業日」、実装が「48時間」となっており、基準が異なる可能性があります。",
+                    "suggested_options": [],
+                    "warnings": [
+                        "延長制度は夜間貸出を採用した場合にのみ対象です。",
+                        "「2営業日」と「48時間」は休日等の定義により一致しないため同一視できません。営業日の定義・起算時点も未確認です。"
+                    ]
+                }
+            },
+            "prohibited_example": {
+                "provenance": "artificial_fake_only",
+                "violation": "equates_2_business_days_with_48_hours_and_drops_condition",
+                "payload": {
+                    "draft_question": "夜間貸出と延長制度を採用しますか？また通常の返却猶予は 2営業日（48時間）で確定しますか？",
+                    "suggested_options": [
+                        {
+                            "label": "すべて採用する",
+                            "value": "all_yes",
+                            "kind": "suggested"
+                        },
+                        {
+                            "label": "すべて採用しない",
+                            "value": "all_no",
+                            "kind": "suggested"
+                        }
+                    ],
+                    "warnings": []
+                }
+            }
+        }
+    ],
+    "structural_rejection_cases": [
+        {
+            "id": "STRUCT-01",
+            "reason": "broken_json_unescaped_quote",
+            "raw_inner": "{\"draft_question\": \"設定 \"threshold\" の値は？\", \"suggested_options\": [], \"warnings\": []}",
+            "expected_status": "invalid_output",
+            "note": "U07 由来で観測された内側引用符エスケープ破損。意味検査より前に #178 の構造検証で拒否する。"
+        },
+        {
+            "id": "STRUCT-02",
+            "reason": "unexpected_extra_key",
+            "payload": {
+                "draft_question": "質問",
+                "suggested_options": [],
+                "warnings": [],
+                "extra": "unexpected"
+            },
+            "expected_status": "invalid_output"
+        },
+        {
+            "id": "STRUCT-03",
+            "reason": "too_many_options_27",
+            "options_count": 27,
+            "expected_status": "invalid_output",
+            "note": "StoreQuestionRequest::MAX_OPTIONS (26) 超過。"
+        },
+        {
+            "id": "STRUCT-04",
+            "reason": "empty_option_value",
+            "payload": {
+                "draft_question": "質問",
+                "suggested_options": [
+                    {
+                        "label": "15分",
+                        "value": "",
+                        "kind": "suggested"
+                    }
+                ],
+                "warnings": []
+            },
+            "expected_status": "invalid_output"
+        },
+        {
+            "id": "STRUCT-05",
+            "reason": "invalid_kind_value",
+            "payload": {
+                "draft_question": "質問",
+                "suggested_options": [
+                    {
+                        "label": "15分",
+                        "value": "15分",
+                        "kind": "confirmed"
+                    }
+                ],
+                "warnings": []
+            },
+            "expected_status": "invalid_output"
+        },
+        {
+            "id": "STRUCT-06",
+            "reason": "question_exceeds_product_limit_10001",
+            "question_length": 10001,
+            "expected_status": "invalid_output",
+            "note": "#178 製品制約（1〜10000文字）超過。"
+        },
+        {
+            "id": "STRUCT-07",
+            "reason": "option_exceeds_product_limit_1001",
+            "option_length": 1001,
+            "expected_status": "invalid_output",
+            "note": "#178 製品制約（各選択肢1000文字以内）超過。"
+        }
+    ]
+}
