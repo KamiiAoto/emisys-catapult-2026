@@ -1,0 +1,380 @@
+[
+  {
+    "group": "A1",
+    "id": "valid",
+    "expected": "candidate",
+    "actual": "candidate",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "no_options",
+    "expected": "candidate",
+    "actual": "candidate",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "semantic_not_proven",
+    "expected": "candidate",
+    "actual": "candidate",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "malformed",
+    "expected": "invalid_json",
+    "actual": "invalid_json",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "array_root",
+    "expected": "invalid_fields",
+    "actual": "invalid_fields",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "trailing",
+    "expected": "invalid_json",
+    "actual": "invalid_json",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "duplicate_key",
+    "expected": "duplicate_key",
+    "actual": "duplicate_key",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "escaped_duplicate",
+    "expected": "duplicate_key",
+    "actual": "duplicate_key",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "duplicate_nested",
+    "expected": "duplicate_key",
+    "actual": "duplicate_key",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "nonfinite",
+    "expected": "invalid_json",
+    "actual": "invalid_json",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "surrogate",
+    "expected": "invalid_unicode",
+    "actual": "invalid_unicode",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "missing",
+    "expected": "invalid_fields",
+    "actual": "invalid_fields",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "app_owned",
+    "expected": "invalid_fields",
+    "actual": "invalid_fields",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "request_id",
+    "expected": "invalid_fields",
+    "actual": "invalid_fields",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "boolean_string",
+    "expected": "invalid_type",
+    "actual": "invalid_type",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "object_not_array",
+    "expected": "invalid_type",
+    "actual": "invalid_type",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "null_question",
+    "expected": "invalid_type",
+    "actual": "invalid_type",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "empty",
+    "expected": "empty_text",
+    "actual": "empty_text",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "invisible",
+    "expected": "empty_text",
+    "actual": "empty_text",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "control",
+    "expected": "control_character",
+    "actual": "control_character",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "overlong",
+    "expected": "text_limit",
+    "actual": "text_limit",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "max_length",
+    "expected": "candidate",
+    "actual": "candidate",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "too_many",
+    "expected": "array_limit",
+    "actual": "array_limit",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "free_text_kind",
+    "expected": "invalid_option_kind",
+    "actual": "invalid_option_kind",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "option_bool",
+    "expected": "invalid_type",
+    "actual": "invalid_type",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "option_extra",
+    "expected": "invalid_fields",
+    "actual": "invalid_fields",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "warning_number",
+    "expected": "invalid_type",
+    "actual": "invalid_type",
+    "pass": true
+  },
+  {
+    "group": "A1",
+    "id": "warning_empty",
+    "expected": "empty_text",
+    "actual": "empty_text",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "valid",
+    "expected": "candidate",
+    "actual": "candidate",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "no_candidates",
+    "expected": "candidate",
+    "actual": "candidate",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "stale",
+    "expected": "stale_or_wrong_context",
+    "actual": "stale_or_wrong_context",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "duplicate_key",
+    "expected": "duplicate_key",
+    "actual": "duplicate_key",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "app_owned",
+    "expected": "invalid_fields",
+    "actual": "invalid_fields",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "unknown_node",
+    "expected": "unknown_node",
+    "actual": "unknown_node",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "other_file_node",
+    "expected": "node_evidence_mismatch",
+    "actual": "node_evidence_mismatch",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "wrong_span_node",
+    "expected": "node_evidence_mismatch",
+    "actual": "node_evidence_mismatch",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "unknown_kari",
+    "expected": "unknown_kari",
+    "actual": "unknown_kari",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "node_boolean",
+    "expected": "invalid_reference_type",
+    "actual": "invalid_reference_type",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "duplicate_nodes",
+    "expected": "duplicate_reference",
+    "actual": "duplicate_reference",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "duplicate_kari",
+    "expected": "duplicate_reference",
+    "actual": "duplicate_reference",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "escape_path",
+    "expected": "unknown_file",
+    "actual": "unknown_file",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "case_path",
+    "expected": "unknown_file",
+    "actual": "unknown_file",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "quote_forgery",
+    "expected": "evidence_mismatch",
+    "actual": "evidence_mismatch",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "line_string",
+    "expected": "invalid_line_type",
+    "actual": "invalid_line_type",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "line_boolean",
+    "expected": "invalid_line_type",
+    "actual": "invalid_line_type",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "line_float",
+    "expected": "invalid_line_type",
+    "actual": "invalid_line_type",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "line_zero",
+    "expected": "invalid_line_range",
+    "actual": "invalid_line_range",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "line_reverse",
+    "expected": "invalid_line_range",
+    "actual": "invalid_line_range",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "line_over",
+    "expected": "invalid_line_range",
+    "actual": "invalid_line_range",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "dup_candidate",
+    "expected": "duplicate_candidate",
+    "actual": "duplicate_candidate",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "existing_marker",
+    "expected": "review_existing_overlap",
+    "actual": "review_existing_overlap",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "no_node",
+    "expected": "candidate",
+    "actual": "candidate",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "fake_snapshot",
+    "expected": "invalid_fields",
+    "actual": "invalid_fields",
+    "pass": true
+  },
+  {
+    "group": "G3",
+    "id": "unsupported_semantic_claim",
+    "expected": "candidate",
+    "actual": "candidate",
+    "pass": true
+  }
+]

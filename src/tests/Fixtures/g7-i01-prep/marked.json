@@ -1,0 +1,85 @@
+{
+    "markers": [
+        {
+            "code": "Q-004",
+            "file": "app/CancellationPolicy.php",
+            "line": 15,
+            "snippet": "$deadline = $reservation->startsAt->modify('-1 day')->setTime(23, 59, 59);",
+            "snippet_hash": "ce6d50a7a01420c53832f4654d692d0359c855e69fc179bb4e36d5de400d0f3e",
+            "description": "キャンセルの期限が分からないので、ひとまず利用日の前日の 23:59 までにしている"
+        },
+        {
+            "code": "Q-005",
+            "file": "app/CancellationPolicy.php",
+            "line": 27,
+            "snippet": "return (int) floor($price * 0.5);",
+            "snippet_hash": "9c44ed9d55227c187b09f97c1861f844795a4c0b800bf63ddcad56ee63c2c9f2",
+            "description": "期限を過ぎたときのキャンセル料が分からないので、ひとまず料金の 50% にしている"
+        },
+        {
+            "code": "Q-006",
+            "file": "app/PriceCalculator.php",
+            "line": 13,
+            "snippet": "$yenPerHour = 1000;",
+            "snippet_hash": "b654029828b44a30e53b180e13f1cd787512b656877cab9c62f556712729b9d2",
+            "description": "料金表をもらっていないので、ひとまず全部屋 1 時間 1,000 円（税込み）にしている"
+        },
+        {
+            "code": "Q-001",
+            "file": "app/ReservationRules.php",
+            "line": 13,
+            "snippet": "public const SLOT_MINUTES = 30;",
+            "snippet_hash": "32deb8b1ce7ca289678f60f48118d0bf40813709d648f2a75bba1c8ee9855d71",
+            "description": "予約できる時間の単位が分からないので、ひとまず 30 分刻みにしている"
+        },
+        {
+            "code": "Q-002",
+            "file": "app/ReservationRules.php",
+            "line": 16,
+            "snippet": "public const OPEN_HOUR = 9;",
+            "snippet_hash": "2bc23b1066bc1cfe73d9380bb33f6cf3f8ec7a4f99a82bcc18dbd5f48e37e40a",
+            "description": "営業時間を聞いていないので、ひとまず 9 時〜18 時にしている"
+        },
+        {
+            "code": "Q-003",
+            "file": "app/ReservationRules.php",
+            "line": 21,
+            "snippet": "public const MAX_DAYS_AHEAD = 30;",
+            "snippet_hash": "7c875c47cf170bc761043d612889dabf9f7b42813a56e0ef9c3a1f109542378e",
+            "description": "何日先まで予約できるか分からないので、ひとまず 30 日先までにしている"
+        },
+        {
+            "code": "Q-007",
+            "file": "app/ReservationRules.php",
+            "line": 24,
+            "snippet": "public const MAX_ACTIVE_PER_CUSTOMER = 3;",
+            "snippet_hash": "18b1b09a9b089bde8a78fb96dbbba15c1b2e75c726c0ae65b8e935bfa12dc10a",
+            "description": "1 人が同時に持てる予約の数が分からないので、ひとまず 3 件までにしている"
+        },
+        {
+            "code": "Q-008",
+            "file": "database/schema.sql",
+            "line": 13,
+            "snippet": "phone VARCHAR(20) NULL,",
+            "snippet_hash": "7b9e992c64539636203cdaff2eb4e18a7c6a2cb8151bb1e7a4db52c66aca6dff",
+            "description": "電話番号を必須にするか分からないので、ひとまず空でもよいことにしている"
+        },
+        {
+            "code": "Q-009",
+            "file": "public/reserve.js",
+            "line": 7,
+            "snippet": "const needsConfirm = false;",
+            "snippet_hash": "0a74ecbb72715bcb0a6d5acef2dc6329d5f4986442be5bfd10ad74aa861c8c48",
+            "description": "送る前に確認のダイアログを出すか分からないので、ひとまず出さずにそのまま送っている"
+        },
+        {
+            "code": "Q-010",
+            "file": "resources/views/complete.blade.php",
+            "line": 6,
+            "snippet": "<p>お問い合わせ：000-0000-0000</p>",
+            "snippet_hash": "f07fb4a282d070f8aefaae644bff96e8d7066ebf7ef7815c48a6387217eb84a1",
+            "description": "完了画面に出す問い合わせ先を聞いていないので、ひとまず仮の電話番号を出している"
+        }
+    ],
+    "warnings": []
+}

@@ -1,0 +1,16 @@
+{
+  "data": {
+    "id": 4,
+    "project_id": 1,
+    "status": "processing",
+    "source_type": "git",
+    "source": "https://github.com/example/reservation-app",
+    "commit_sha": "",
+    "imported_by": { "id": 2, "name": "開発 花子" },
+    "marker_count": 0,
+    "new_kari_count": 0,
+    "warnings": [],
+    "error_message": "",
+    "created_at": "2026-12-09T16:00:00+09:00"
+  }
+}

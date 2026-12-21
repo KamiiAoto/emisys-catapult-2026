@@ -1,0 +1,2 @@
+# テンプレートを使わない Issue（白紙）は作れないようにする
+blank_issues_enabled: false

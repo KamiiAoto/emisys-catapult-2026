@@ -1,0 +1,55 @@
+{
+  "data": {
+    "id": 1,
+    "project_id": 1,
+    "code": "Q-001",
+    "description": "予約できる時間の単位が分からないので、ひとまず 30 分刻みにしている",
+    "reason": "お客様に聞く前に画面を作る必要があったので、よくある 30 分刻みで仮に作った",
+    "alternatives": "15 分刻み・60 分刻み",
+    "status": "answered",
+    "warnings": ["snippet_changed"],
+    "locations": [
+      { "id": 13, "import_id": 3, "file_path": "app/ReservationRules.php", "line": 13, "snippet": "public const SLOT_MINUTES = 15;", "marker_present": true }
+    ],
+    "questions": [
+      {
+        "id": 1,
+        "status": "closed",
+        "answered": true,
+        "body": "会議室の予約は、何分刻みで受け付けますか？\n今は仮に「30 分刻み」で作っています。",
+        "created_at": "2026-12-08T10:20:00+09:00"
+      }
+    ],
+    "history": [
+      {
+        "id": 12,
+        "from_status": "asked",
+        "to_status": "answered",
+        "cause": "answered",
+        "changed_by": null,
+        "note": "",
+        "created_at": "2026-12-09T09:15:00+09:00"
+      },
+      {
+        "id": 11,
+        "from_status": "unasked",
+        "to_status": "asked",
+        "cause": "question_sent",
+        "changed_by": { "id": 1, "name": "開発 太郎" },
+        "note": "",
+        "created_at": "2026-12-08T10:30:00+09:00"
+      },
+      {
+        "id": 1,
+        "from_status": null,
+        "to_status": "unasked",
+        "cause": "import",
+        "changed_by": null,
+        "note": "",
+        "created_at": "2026-12-08T10:05:00+09:00"
+      }
+    ],
+    "first_seen_at": "2026-12-08T10:05:00+09:00",
+    "updated_at": "2026-12-09T14:00:00+09:00"
+  }
+}

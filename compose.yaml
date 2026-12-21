@@ -1,4 +1,4 @@
-# 開発環境：PHP 8.3（Laravel）+ nginx + MySQL 8.0 + Node（Vite / Vue）
+# 開発環境：PHP 8.5（Laravel）+ nginx + MySQL 8.4 + Node（Vite / Vue）
 # バージョンを変えるときは、このファイルと docker/php/Dockerfile だけを直す
 services:
   app:                      # PHP（php-fpm）。artisan や composer もここで動かす
@@ -6,7 +6,19 @@ services:
     volumes:
       - ./src:/var/www/html
     depends_on:
-      - db
+      db:
+        condition: service_healthy  # DB が接続を受け付けてから起動する
+
+  queue:                    # キューのジョブ（取込み K2 など）を動かす。PHP のコードを直したら docker compose restart queue
+    build: ./docker/php
+    command: php artisan queue:work --tries=1 --timeout=300
+    user: www-data          # app（php-fpm）と同じ人で動かす（root で書いた storage のログに、app が書けなくならないように）
+    restart: unless-stopped # はじめての composer install の前は起動できないので、入るまで起動し直す
+    volumes:
+      - ./src:/var/www/html
+    depends_on:
+      db:
+        condition: service_healthy
 
   web:                      # nginx。ブラウザで http://localhost:8080
     image: nginx:1.27
@@ -28,7 +40,7 @@ services:
       - ./src:/var/www/html
 
   db:                       # MySQL。データは db-data に残る
-    image: mysql:8.0
+    image: mysql:8.4      # Laravel Cloud の MySQL とそろえる
     environment:
       MYSQL_DATABASE: laravel
       MYSQL_USER: laravel
@@ -38,6 +50,11 @@ services:
       - "3307:3306"         # 手元の MySQL とぶつからないよう 3307
     volumes:
       - db-data:/var/lib/mysql
+    healthcheck:            # 初回は準備に数秒〜数十秒かかる。-h 127.0.0.1：準備中の仮のサーバ（ネットワーク無し）を「起動済み」と取り違えない
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot", "--silent"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
 
 volumes:
   db-data:

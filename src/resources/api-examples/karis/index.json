@@ -1,0 +1,136 @@
+{
+  "data": [
+    {
+      "id": 1,
+      "code": "Q-001",
+      "description": "予約できる時間の単位が分からないので、ひとまず 30 分刻みにしている",
+      "status": "answered",
+      "warnings": ["snippet_changed"],
+      "locations": [
+        { "id": 13, "import_id": 3, "file_path": "app/ReservationRules.php", "line": 13, "snippet": "public const SLOT_MINUTES = 15;", "marker_present": true }
+      ],
+      "latest_question": { "id": 1, "status": "closed" },
+      "first_seen_at": "2026-12-08T10:05:00+09:00",
+      "updated_at": "2026-12-09T14:00:00+09:00"
+    },
+    {
+      "id": 2,
+      "code": "Q-002",
+      "description": "営業時間を聞いていないので、ひとまず 9 時〜18 時にしている",
+      "status": "asked",
+      "warnings": [],
+      "locations": [
+        { "id": 14, "import_id": 3, "file_path": "app/ReservationRules.php", "line": 16, "snippet": "public const OPEN_HOUR = 9;", "marker_present": true }
+      ],
+      "latest_question": { "id": 2, "status": "sent" },
+      "first_seen_at": "2026-12-08T10:05:00+09:00",
+      "updated_at": "2026-12-08T11:00:00+09:00"
+    },
+    {
+      "id": 3,
+      "code": "Q-003",
+      "description": "何日先まで予約できるか分からないので、ひとまず 30 日先までにしている",
+      "status": "unasked",
+      "warnings": ["duplicate_code"],
+      "locations": [
+        { "id": 15, "import_id": 3, "file_path": "app/ReservationRules.php", "line": 21, "snippet": "public const MAX_DAYS_AHEAD = 30;", "marker_present": true },
+        { "id": 17, "import_id": 3, "file_path": "public/reserve.js", "line": 4, "snippet": "const maxDaysAhead = 30;", "marker_present": true }
+      ],
+      "latest_question": null,
+      "first_seen_at": "2026-12-08T10:05:00+09:00",
+      "updated_at": "2026-12-09T14:00:00+09:00"
+    },
+    {
+      "id": 4,
+      "code": "Q-004",
+      "description": "キャンセルの期限が分からないので、ひとまず利用日の前日の 23:59 までにしている",
+      "status": "asked",
+      "warnings": ["marker_removed"],
+      "locations": [
+        { "id": 1, "import_id": 2, "file_path": "app/CancellationPolicy.php", "line": 15, "snippet": "$deadline = $reservation->startsAt->modify('-1 day')->setTime(23, 59, 59);", "marker_present": true }
+      ],
+      "latest_question": { "id": 3, "status": "sent" },
+      "first_seen_at": "2026-12-08T10:05:00+09:00",
+      "updated_at": "2026-12-09T14:00:00+09:00"
+    },
+    {
+      "id": 5,
+      "code": "Q-005",
+      "description": "期限を過ぎたときのキャンセル料が分からないので、ひとまず料金の 50% にしている",
+      "status": "unasked",
+      "warnings": [],
+      "locations": [
+        { "id": 11, "import_id": 3, "file_path": "app/CancellationPolicy.php", "line": 26, "snippet": "return (int) floor($price * 0.5);", "marker_present": true }
+      ],
+      "latest_question": { "id": 4, "status": "draft" },
+      "first_seen_at": "2026-12-08T10:05:00+09:00",
+      "updated_at": "2026-12-09T15:00:00+09:00"
+    },
+    {
+      "id": 6,
+      "code": "Q-006",
+      "description": "料金表をもらっていないので、ひとまず全部屋 1 時間 1,000 円（税込み）にしている",
+      "status": "unasked",
+      "warnings": ["marker_only_removed"],
+      "locations": [
+        { "id": 12, "import_id": 3, "file_path": "app/PriceCalculator.php", "line": 12, "snippet": "$yenPerHour = 1000;", "marker_present": false }
+      ],
+      "latest_question": null,
+      "first_seen_at": "2026-12-08T10:05:00+09:00",
+      "updated_at": "2026-12-09T14:00:00+09:00"
+    },
+    {
+      "id": 7,
+      "code": "Q-007",
+      "description": "1 人が同時に持てる予約の数が分からないので、ひとまず 3 件までにしている",
+      "status": "fixed",
+      "warnings": [],
+      "locations": [
+        { "id": 7, "import_id": 2, "file_path": "app/ReservationRules.php", "line": 24, "snippet": "public const MAX_ACTIVE_PER_CUSTOMER = 3;", "marker_present": true }
+      ],
+      "latest_question": { "id": 5, "status": "closed" },
+      "first_seen_at": "2026-12-08T10:05:00+09:00",
+      "updated_at": "2026-12-09T14:10:00+09:00"
+    },
+    {
+      "id": 8,
+      "code": "Q-008",
+      "description": "電話番号を必須にするか分からないので、ひとまず空でもよいことにしている",
+      "status": "unasked",
+      "warnings": [],
+      "locations": [
+        { "id": 16, "import_id": 3, "file_path": "database/schema.sql", "line": 13, "snippet": "phone VARCHAR(20) NULL,", "marker_present": true }
+      ],
+      "latest_question": null,
+      "first_seen_at": "2026-12-08T10:05:00+09:00",
+      "updated_at": "2026-12-09T14:00:00+09:00"
+    },
+    {
+      "id": 9,
+      "code": "Q-009",
+      "description": "送る前に確認のダイアログを出すか分からないので、ひとまず出さずにそのまま送っている",
+      "status": "unasked",
+      "warnings": [],
+      "locations": [
+        { "id": 18, "import_id": 3, "file_path": "public/reserve.js", "line": 9, "snippet": "const needsConfirm = false;", "marker_present": true }
+      ],
+      "latest_question": null,
+      "first_seen_at": "2026-12-08T10:05:00+09:00",
+      "updated_at": "2026-12-09T14:00:00+09:00"
+    },
+    {
+      "id": 10,
+      "code": "Q-010",
+      "description": "完了画面に出す問い合わせ先を聞いていないので、ひとまず仮の電話番号を出している",
+      "status": "unasked",
+      "warnings": [],
+      "locations": [
+        { "id": 19, "import_id": 3, "file_path": "resources/views/complete.blade.php", "line": 6, "snippet": "<p>お問い合わせ：000-0000-0000</p>", "marker_present": true }
+      ],
+      "latest_question": null,
+      "first_seen_at": "2026-12-08T10:05:00+09:00",
+      "updated_at": "2026-12-09T14:00:00+09:00"
+    }
+  ],
+  "meta": { "next_code": "Q-011" }
+}

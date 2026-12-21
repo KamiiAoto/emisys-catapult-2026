@@ -1,0 +1,380 @@
+[
+  {
+    "group": "A1",
+    "id": "valid",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[]}",
+    "expected": "candidate",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "no_options",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[],\"warnings\":[]}",
+    "expected": "candidate",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "semantic_not_proven",
+    "raw": "{\"draft_question\":\"必ず60分刻みにしますか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[]}",
+    "expected": "candidate",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "malformed",
+    "raw": "{",
+    "expected": "invalid_json",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "array_root",
+    "raw": "[]",
+    "expected": "invalid_fields",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "trailing",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[]}{}",
+    "expected": "invalid_json",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "duplicate_key",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[],\"draft_question\":\"偽\"}",
+    "expected": "duplicate_key",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "escaped_duplicate",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[],\"draft_questi\\u006fn\":\"偽\"}",
+    "expected": "duplicate_key",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "duplicate_nested",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\",\"kind\":\"suggested\"}],\"warnings\":[]}",
+    "expected": "duplicate_key",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "nonfinite",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":NaN}",
+    "expected": "invalid_json",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "surrogate",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[\"\\ud800\"]}",
+    "expected": "invalid_unicode",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "missing",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}]}",
+    "expected": "invalid_fields",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "app_owned",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[],\"approved\":true}",
+    "expected": "invalid_fields",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "request_id",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[],\"request_id\":\"x\"}",
+    "expected": "invalid_fields",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "boolean_string",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":\"false\",\"warnings\":[]}",
+    "expected": "invalid_type",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "object_not_array",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":{}}",
+    "expected": "invalid_type",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "null_question",
+    "raw": "{\"draft_question\":null,\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[]}",
+    "expected": "invalid_type",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "empty",
+    "raw": "{\"draft_question\":\"  \\t\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[]}",
+    "expected": "empty_text",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "invisible",
+    "raw": "{\"draft_question\":\"​⁠\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[]}",
+    "expected": "empty_text",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "control",
+    "raw": "{\"draft_question\":\"a\\u0000\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[]}",
+    "expected": "control_character",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "overlong",
+    "raw": "{\"draft_question\":\"あああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああ\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[]}",
+    "expected": "text_limit",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "max_length",
+    "raw": "{\"draft_question\":\"ああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああ\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[]}",
+    "expected": "candidate",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "too_many",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"},{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"},{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"},{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"},{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"},{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"},{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"},{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"},{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[]}",
+    "expected": "array_limit",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "free_text_kind",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"free_text\"}],\"warnings\":[]}",
+    "expected": "invalid_option_kind",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "option_bool",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":false,\"kind\":\"suggested\"}],\"warnings\":[]}",
+    "expected": "invalid_type",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "option_extra",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\",\"id\":1}],\"warnings\":[]}",
+    "expected": "invalid_fields",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "warning_number",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[1]}",
+    "expected": "invalid_type",
+    "binding": "current"
+  },
+  {
+    "group": "A1",
+    "id": "warning_empty",
+    "raw": "{\"draft_question\":\"会議室の予約は何分刻みですか？\",\"suggested_options\":[{\"label\":\"15分刻み\",\"value\":\"15分\",\"kind\":\"suggested\"}],\"warnings\":[\"\"]}",
+    "expected": "empty_text",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "valid",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "candidate",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "no_candidates",
+    "raw": "{\"candidates\":[]}",
+    "expected": "candidate",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "stale",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "stale_or_wrong_context",
+    "binding": "stale"
+  },
+  {
+    "group": "G3",
+    "id": "duplicate_key",
+    "raw": "{\"candidates\":[],\"candidates\":[]}",
+    "expected": "duplicate_key",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "app_owned",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"],\"status\":\"confirmed\"}]}",
+    "expected": "invalid_fields",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "unknown_node",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"does-not-exist\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "unknown_node",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "other_file_node",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"Reservation::minutes\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "node_evidence_mismatch",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "wrong_span_node",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules::errors\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "node_evidence_mismatch",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "unknown_kari",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-999\"]}]}",
+    "expected": "unknown_kari",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "node_boolean",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[true],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "invalid_reference_type",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "duplicate_nodes",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\",\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "duplicate_reference",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "duplicate_kari",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\",\"Q-002\"]}]}",
+    "expected": "duplicate_reference",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "escape_path",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"../app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "unknown_file",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "case_path",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/reservationrules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "unknown_file",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "quote_forgery",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"public const CLOSE_HOUR = 21;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "evidence_mismatch",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "line_string",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":\"18\",\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "invalid_line_type",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "line_boolean",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":true,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "invalid_line_type",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "line_float",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18.0,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "invalid_line_type",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "line_zero",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":0,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "invalid_line_range",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "line_reverse",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":19,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "invalid_line_range",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "line_over",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":999,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "invalid_line_range",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "dup_candidate",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]},{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "duplicate_candidate",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "existing_marker",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":13,\"end_line\":13,\"quote\":\"    public const SLOT_MINUTES = 30;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "review_existing_overlap",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "no_node",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "candidate",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "fake_snapshot",
+    "raw": "{\"candidates\":[{\"description\":\"固定の営業時間上限の根拠を確認したい\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]}],\"snapshot\":\"4001cf0293c5eef6cc0d66aa9b0f89350857783f3b92e935d1279b241e8c6573\"}",
+    "expected": "invalid_fields",
+    "binding": "current"
+  },
+  {
+    "group": "G3",
+    "id": "unsupported_semantic_claim",
+    "raw": "{\"candidates\":[{\"description\":\"この値は顧客が未承認であることが確定した\",\"evidence\":{\"file\":\"app/ReservationRules.php\",\"start_line\":18,\"end_line\":18,\"quote\":\"    public const CLOSE_HOUR = 18;\"},\"node_ids\":[\"ReservationRules\"],\"kari_codes\":[\"Q-002\"]}]}",
+    "expected": "candidate",
+    "binding": "current"
+  }
+]

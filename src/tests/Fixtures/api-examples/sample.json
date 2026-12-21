@@ -1,0 +1,6 @@
+{
+    "data": [
+        { "id": 1, "name": "a", "updated_at": "2026-12-08T21:00:00+09:00" },
+        { "id": 2, "name": "b", "updated_at": null }
+    ]
+}
