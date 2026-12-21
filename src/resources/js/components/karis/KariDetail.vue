@@ -14,6 +14,7 @@ import { KARI_PENDING_KINDS, useKariPending, withKariPending } from '../../compo
 import { KARI_HISTORY_CAUSE } from '../../constants/status';
 import { formatDateTime } from '../../utils/datetime';
 import { kariAdvice } from '../../utils/kariAdvice';
+import { serverTrim } from '../../utils/serverTrim';
 import BaseButton from '../ui/BaseButton.vue';
 import DataTable from '../ui/DataTable.vue';
 import StatusBadge from '../ui/StatusBadge.vue';
@@ -121,7 +122,7 @@ const ADVICE_BOX = {
 // ---- 理由とほかの候補（6-3） ----
 const REASON_FIELDS = ['reason', 'alternatives'];
 const reasonForm = reactive({ reason: '', alternatives: '' });
-// 欄ごとに、どのサーバの値から書き始めたか（欄に入れた、その時のサーバの値）。欄の値の前後の空白を除くとこの値のままなら、
+// 欄ごとに、どのサーバの値から書き始めたか（欄に入れた、その時のサーバの値）。欄の値とこの値の前後の空白を除くと同じなら、
 // この画面では「触れていない」とみなす。ほかのタブ（ほかの人）がサーバの値を直した後に、書きかけの欄を元の文に戻したときも、
 // 触れていない欄になる（今のサーバの値と比べると「直した」に見え、元の文を送って、ほかのタブの直しを戻してしまう＝#170）
 const reasonBase = reactive({ reason: '', alternatives: '' });
@@ -144,16 +145,23 @@ function fillReasonForm() {
 // 書きかけの欄を元の文に戻した後は、戻したときには入れ直さず、欄から離れたとき（blur）か、次にサーバの値が変わったときに入れ直す（#170）
 function followServer(key, prev) {
     const now = kari.value?.[key] ?? '';
-    const value = reasonForm[key].trim();
+    const value = serverTrim(reasonForm[key]);
+    // 欄から離れた時（blur）は prev を渡さない。その時は、変わる前のサーバの値と同じとはみなさない
+    const before = prev === undefined ? null : serverTrim(prev);
     if (composing[key]) {
+        // 変換の間でも、欄が変わる前のサーバの値のままなら、その値から書き始めたとみなす。変換を取り消して欄がこの値に戻ったときに、
+        // 触れていない欄にする（欄から離れたときに今のサーバの値へ入れ直す）。しないと、取り消した欄を「直した欄」として送る（PR #171 の Approve の限界 1）
+        if (value === before) {
+            reasonBase[key] = prev;
+        }
         return;
     }
     // 欄が今のサーバの値と同じなら、その値から書き始めたとみなす（後でサーバの値がまた変わったとき、入れ直せるように）
-    if (value === now) {
+    if (value === serverTrim(now)) {
         reasonBase[key] = now;
         return;
     }
-    if (value !== reasonBase[key] && value !== prev) {
+    if (value !== serverTrim(reasonBase[key]) && value !== before) {
         return;
     }
     reasonForm[key] = now;
@@ -197,10 +205,11 @@ function onCompositionEnd(key) {
     composing[key] = false;
 }
 
-// 直した欄か：書き始めたサーバの値とも、今のサーバの値とも違う（前後の空白は除いて比べる。サーバと同じ文なら送る物は無い）
+// 直した欄か：書き始めたサーバの値とも、今のサーバの値とも違う。どちらも、サーバと同じく前後の空白・見えない文字を除いて比べる。
+// サーバと同じ文なら送る物は無い。サーバに入っている値の端に見えない文字がある時（DB の直書きなど）も、触れていない欄にする
 function edited(key) {
-    const value = reasonForm[key].trim();
-    return value !== reasonBase[key] && value !== (kari.value?.[key] ?? '');
+    const value = serverTrim(reasonForm[key]);
+    return value !== serverTrim(reasonBase[key]) && value !== serverTrim(kari.value?.[key] ?? '');
 }
 
 const reasonChanged = computed(() => !!kari.value && REASON_FIELDS.some(edited));
@@ -214,7 +223,7 @@ async function saveReason() {
     const body = {};
     REASON_FIELDS.forEach((key) => {
         if (edited(key)) {
-            body[key] = reasonForm[key].trim();
+            body[key] = serverTrim(reasonForm[key]);
         }
     });
     reasonMessage.value = '';
@@ -225,8 +234,7 @@ async function saveReason() {
             const put = startPut();
             const res = await api.patch(`/api/karis/${kari.value.id}`, body);
             put(res);
-            // 入力欄は、サーバが入れた値にする。サーバは、JS の trim() が残す見えない文字（ゼロ幅の空白など）も前後から取り除く
-            // （TrimStrings）ので、送った値のままだと、保存した後も「直した」とみなされ、「保存」が押せるまま残る
+            // 入力欄と書き始めの値（reasonBase）を、サーバが入れた値にする。欄は、前後の空白を除く前の文のままなので、除いた後の値にそろえる
             fillReasonForm();
             reasonMessage.value = '✓ 保存しました。';
             // 下書きがあれば読み直す（AI の案の下書きは、理由を直すと「古い」になる＝6-3）。
