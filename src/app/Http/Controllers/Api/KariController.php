@@ -74,7 +74,8 @@ class KariController extends Controller
     {
         $kari->fill($request->validated())->save();
 
-        return new KariDetailResource(KariDetails::loadInto($kari));
+        // 読んでから書き込むまでの間に、ほかの操作が状態などを変えることがある。書き込んだ後に読み直して、今の値を返す
+        return new KariDetailResource(KariDetails::loadInto($kari->refresh()));
     }
 
     /**
