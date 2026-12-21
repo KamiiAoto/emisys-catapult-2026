@@ -17,6 +17,9 @@ use App\Models\Kari;
 use App\Models\KariLocation;
 use App\Models\Project;
 use App\Models\User;
+use GuzzleHttp\Exception\ResponseTransferException;
+use GuzzleHttp\Promise\Create;
+use GuzzleHttp\Psr7\Response as PsrResponse;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -69,8 +72,16 @@ final class A1GroqQuestionGeneratorTest extends TestCase
         Http::assertSentCount(1);
         Http::assertSent(function (Request $request) {
             $user = json_decode((string) $request['messages'][1]['content'], true);
+            $data = $request->data();
 
-            return $request->url() === GroqQuestionDraftTransport::ENDPOINT
+            // 本文の一番外は決まった項目だけ（docs/ai.md 2.3：本文・メタデータに送らない）
+            return array_keys($data) === ['model', 'messages', 'max_completion_tokens', 'response_format', 'reasoning_effort']
+                && $data['max_completion_tokens'] === QuestionPromptBuilder::DEFAULT_MAX_OUTPUT_TOKENS
+                && $data['reasoning_effort'] === 'low'
+                && array_column($data['messages'], 'role') === ['system', 'user']
+                && $data['messages'][0]['content'] === QuestionPromptBuilder::SYSTEM_INSTRUCTION
+                && $data['response_format']['json_schema']['schema'] === QuestionPromptBuilder::outputSchema()
+                && $request->url() === GroqQuestionDraftTransport::ENDPOINT
                 && $request->hasHeader('Authorization', 'Bearer test-key')
                 && $request['model'] === 'openai/gpt-oss-120b'
                 && $request['response_format']['type'] === 'json_schema'
@@ -101,16 +112,126 @@ final class A1GroqQuestionGeneratorTest extends TestCase
             ->push(['error' => ['message' => 'boom']], 500)
             ->push(['choices' => []])
             ->pushFailedConnection('cURL error 28: Operation timed out after 30000 milliseconds')
-            ->pushFailedConnection()]);
+            ->pushFailedConnection()
+            ->pushFailedConnection('cURL error 63: Maximum file size exceeded')]);
 
-        foreach (['provider_error', 'provider_error', 'provider_error', 'timeout', 'provider_error'] as $status) {
+        foreach (['provider_error', 'provider_error', 'provider_error', 'timeout', 'provider_error', 'invalid_output'] as $status) {
             $this->actingAs($user)->postJson($this->url($kari))
                 ->assertStatus(503)->assertJsonPath('ai_status', $status);
         }
 
         self::assertSame(0, $kari->questions()->count());
-        self::assertSame(5, $kari->aiRequests()->count());
+        self::assertSame(6, $kari->aiRequests()->count());
         self::assertSame(0, $kari->aiRequests()->whereNotNull('response')->count());
+    }
+
+    public function test_エラーの返事の本文が途中で切れても_500_にせず_provider_error_を残す(): void
+    {
+        $this->configureGroq();
+        [$user, $kari] = $this->fixture();
+        // Guzzle は、ヘッダの後で切れたエラーの返事を、返事つきの例外で返す（Laravel は RequestException にする）
+        Http::fake([GroqQuestionDraftTransport::ENDPOINT => fn (Request $request) => Create::rejectionFor(new ResponseTransferException(
+            'cURL error 18: transfer closed with 991 bytes remaining to read',
+            $request->toPsrRequest(),
+            new PsrResponse(502, ['Content-Type' => 'application/json'], '{"error":'),
+        ))]);
+
+        $this->actingAs($user)->postJson($this->url($kari))
+            ->assertStatus(503)->assertJsonPath('ai_status', 'provider_error');
+        self::assertSame(AiRequestStatus::ProviderError, $kari->aiRequests()->sole()->status);
+    }
+
+    public function test_キーに改行が混ざっていても_500_にせず_キーを出さない(): void
+    {
+        $this->configureGroq();
+        config(['ai.api_key' => "gsk_SECRET\nSECRET"]);
+        Http::fake();
+        [$user, $kari] = $this->fixture();
+
+        $response = $this->actingAs($user)->postJson($this->url($kari))
+            ->assertStatus(503)->assertJsonPath('ai_status', 'provider_error');
+        self::assertStringNotContainsString('gsk_', (string) $response->getContent());
+        Http::assertNothingSent();
+    }
+
+    public function test_出力の枠を使い切って本文が空なら_invalid_output_でトークン数は残す(): void
+    {
+        $this->configureGroq();
+        $body = $this->groqBody('', 1177, 1000);
+        $body['choices'][0]['message']['content'] = null;
+        $body['choices'][0]['finish_reason'] = 'length';
+        Http::fake([GroqQuestionDraftTransport::ENDPOINT => Http::response($body)]);
+        [$user, $kari] = $this->fixture();
+
+        $this->actingAs($user)->postJson($this->url($kari))
+            ->assertStatus(503)->assertJsonPath('ai_status', 'invalid_output');
+        self::assertSame(1000, $kari->aiRequests()->sole()->output_tokens);
+    }
+
+    public function test_返事を待っている間に来た頼みも_月の上限に数える(): void
+    {
+        $this->configureGroq();
+        config(['ai.monthly_limit' => 1]);
+        [$user, $kari] = $this->fixture();
+        $other = Kari::factory()->create(['project_id' => $kari->project_id, 'first_import_id' => $kari->first_import_id, 'description' => '締め時刻を確かめる']);
+        KariLocation::factory()->create(['kari_id' => $other->id, 'import_id' => $kari->first_import_id, 'snippet' => '$close = 18;']);
+
+        $calls = 0;
+        $second = null;
+        Http::fake(function () use (&$calls, &$second, $user, $other) {
+            $calls++;
+            if ($calls === 1) {
+                // 1 つ目が Groq の返事を待っている間に、同じプロジェクトの 2 つ目が来る
+                $second = $this->actingAs($user)->postJson($this->url($other));
+            }
+
+            return Http::response($this->groqBody(self::VALID, 1, 1));
+        });
+
+        $this->actingAs($user)->postJson($this->url($kari))->assertCreated();
+        self::assertSame(1, $calls);
+        $second?->assertStatus(503)->assertJsonPath('ai_status', 'budget_exceeded');
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function invisibleOnly(): iterable
+    {
+        foreach (['U+200B' => "\u{200B}", 'U+FEFF' => "\u{FEFF}", 'U+2060' => "\u{2060}", 'U+3164' => "\u{3164}", 'U+00AD' => "\u{00AD}", 'U+0000' => "\u{0000}", 'U+200E' => "\u{200E}", 'U+2800' => "\u{2800}"] as $name => $c) {
+            yield "draft_question $name" => [json_encode(['draft_question' => $c.$c, 'suggested_options' => [], 'warnings' => []], JSON_THROW_ON_ERROR)];
+            yield "label $name" => [json_encode(['draft_question' => '質問', 'suggested_options' => [['label' => $c, 'value' => 'v', 'kind' => 'suggested']], 'warnings' => []], JSON_THROW_ON_ERROR)];
+            yield "value $name" => [json_encode(['draft_question' => '質問', 'suggested_options' => [['label' => 'L', 'value' => $c, 'kind' => 'suggested']], 'warnings' => []], JSON_THROW_ON_ERROR)];
+            yield "warning $name" => [json_encode(['draft_question' => '質問', 'suggested_options' => [], 'warnings' => [$c]], JSON_THROW_ON_ERROR)];
+        }
+    }
+
+    /**
+     * 7-2 で手で書いたときに空とみなされる文は、AI の案でも使わない
+     */
+    #[DataProvider('invisibleOnly')]
+    public function test_見えない文字だけの返事は_invalid_output(string $raw): void
+    {
+        [$user, $kari] = $this->fixture();
+        $this->bindFake($raw);
+        $this->actingAs($user)->postJson($this->url($kari))
+            ->assertStatus(503)->assertJsonPath('ai_status', 'invalid_output');
+        self::assertSame(0, $kari->questions()->count());
+    }
+
+    /** @return iterable<string, array{string, int}> */
+    public static function duplicateKeys(): iterable
+    {
+        yield '一番外のキーが重なる' => ['{"draft_question":"捨てられる","draft_question":"何分刻みにしますか？","suggested_options":[],"warnings":[]}', 503];
+        yield '選択肢のキーが重なる' => ['{"draft_question":"質問","suggested_options":[{"label":"a","value":"v","kind":"other","kind":"suggested"}],"warnings":[]}', 503];
+        yield 'エスケープした書き方で重なる' => ['{"draft_question":"質問","draft_\u0071uestion":"質問","suggested_options":[],"warnings":[]}', 503];
+        yield '別の選択肢なら同じキーでよい' => ['{"draft_question":"\"label\": と書く","suggested_options":[{"label":"a","value":"1","kind":"suggested"},{"label":"b","value":"2","kind":"suggested"}],"warnings":["{\"x\":1,\"x\":2}"]}', 201];
+    }
+
+    #[DataProvider('duplicateKeys')]
+    public function test_キーが重なった返事は_invalid_output(string $raw, int $status): void
+    {
+        [$user, $kari] = $this->fixture();
+        $this->bindFake($raw);
+        $this->actingAs($user)->postJson($this->url($kari))->assertStatus($status);
     }
 
     /**

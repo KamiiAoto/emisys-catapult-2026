@@ -10,7 +10,8 @@ return [
     // 例：openai/gpt-oss-120b（#56 で決めたモデル）
     'model' => env('AI_MODEL', ''),
     'api_key' => env('AI_API_KEY', ''),
-    'timeout_seconds' => (int) env('AI_TIMEOUT_SECONDS', 30),
-    // プロジェクトごと・日本時間の暦月ごとに、AI を呼んでよい回数（決定ログ 12/12）
-    'monthly_limit' => (int) env('AI_MONTHLY_LIMIT', 100),
+    // 空や数でない値なら、既定の値を使う（空を 0 と読むと、上限 0 や 1 秒になってしまうため）
+    'timeout_seconds' => is_numeric(env('AI_TIMEOUT_SECONDS')) ? (int) env('AI_TIMEOUT_SECONDS') : 30,
+    // プロジェクトごと・日本時間の暦月ごとに、AI を呼んでよい回数（決定ログ 12/12）。0 なら呼ばない
+    'monthly_limit' => is_numeric(env('AI_MONTHLY_LIMIT')) ? (int) env('AI_MONTHLY_LIMIT') : 100,
 ];
