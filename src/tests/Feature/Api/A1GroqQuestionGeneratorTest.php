@@ -129,6 +129,18 @@ final class A1GroqQuestionGeneratorTest extends TestCase
         self::assertStringNotContainsString('test-key', (string) json_encode($record->response));
     }
 
+    /**
+     * プロンプトの文を変えたら PROMPT_VERSION を上げ、ここの 2 つを一緒に直す。
+     * ai_requests.prompt_version から、どの文で作った案かを後で辿れるように（空にした・こっそり変えたときも、ここで落ちる）
+     */
+    public function test_プロンプトの文と版は組で決まっている(): void
+    {
+        self::assertSame(
+            ['a1-qgen-v1.0', 'd97b4c4177666888f2b80069394899d621e16e6567b988964aba95169155a59a'],
+            [QuestionPromptBuilder::PROMPT_VERSION, hash('sha256', QuestionPromptBuilder::SYSTEM_INSTRUCTION)],
+        );
+    }
+
     public function test_groq_が失敗や時間切れなら下書きを作らない(): void
     {
         $this->configureGroq();
