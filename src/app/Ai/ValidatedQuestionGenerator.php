@@ -5,11 +5,8 @@ declare(strict_types=1);
 namespace App\Ai;
 
 use App\Enums\AiRequestStatus;
-use App\Enums\ImportStatus;
 use App\Http\Requests\StoreQuestionRequest;
 use App\Models\AiRequest;
-use App\Models\Kari;
-use App\Queries\KariDetails;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -35,30 +32,23 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
         private string $promptVersion,
     ) {}
 
-    public function generate(Kari $kari): GeneratedQuestion
+    public function generate(QuestionGenerationInput $input, int $projectId): GeneratedQuestion
     {
-        $locations = KariDetails::lastSeen($kari->locations()
-            ->whereHas('import', fn ($query) => $query->where('status', ImportStatus::Succeeded->value))
-            ->get());
-        $location = $locations->count() === 1 ? $locations->first() : null;
-        $description = $kari->description ?? '';
-        $snippet = $location->snippet ?? '';
-
-        // Do not choose arbitrarily or pass a multi-line excerpt as a one-line snippet.
-        if (! $location?->marker_present || ! $this->nonBlank($description)
-            || ! $this->nonBlank($snippet) || preg_match('/\R/u', $snippet) !== 0) {
+        // どの場所の 1 行を送るかは、呼ぶ前に決まっている（App\Queries\KariInput）。ここでは文だけを確かめる
+        if (! $this->nonBlank($input->description)
+            || ! $this->nonBlank($input->snippet) || preg_match('/\R/u', $input->snippet) !== 0) {
             return new GeneratedQuestion(AiRequestStatus::InvalidInput);
         }
 
-        if (! $this->reserve($kari)) {
+        if (! $this->reserve($projectId)) {
             return new GeneratedQuestion(AiRequestStatus::BudgetExceeded);
         }
 
         try {
-            $reply = $this->transport->request(['description' => $description, 'snippet' => $snippet]);
+            $reply = $this->transport->request(['description' => $input->description, 'snippet' => $input->snippet]);
         } catch (JsonException) {
             // 送る前に止まったので、上限には数えない（invalid_input の行は数えない）
-            $this->release($kari);
+            $this->release($projectId);
 
             return new GeneratedQuestion(AiRequestStatus::InvalidInput);
         } catch (QuestionDraftTimeout) {
@@ -70,7 +60,7 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
             // 例外ごと残すと、頼みの中身（キーの入ったヘッダ）まで入るおそれがある（#194）
             Log::warning('AI の質問案の生成に失敗しました', [
                 'provider' => $this->provider, 'model' => $this->model,
-                'kari_id' => $kari->id, 'reason' => $e->getMessage(),
+                'project_id' => $projectId, 'reason' => $e->getMessage(),
             ]);
 
             return $this->result(AiRequestStatus::ProviderError);
@@ -137,15 +127,15 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
      * 数える行（ai_requests）は返事の後にしか書かれないので、返事を待っている間の分はキャッシュの数で数える。
      * 数は、その月の行の数から始め、AI を呼ぶたびに 1 足す（減らすのは、送らずに終わったときだけ）
      */
-    private function reserve(Kari $kari): bool
+    private function reserve(int $projectId): bool
     {
         if ($this->monthlyLimit <= 0) {
             return false;
         }
 
-        [$start, $key] = $this->budgetWindow($kari);
+        [$start, $key] = $this->budgetWindow($projectId);
         $rows = AiRequest::query()
-            ->whereHas('kari', fn ($query) => $query->where('project_id', $kari->project_id))
+            ->whereHas('kari', fn ($query) => $query->where('project_id', $projectId))
             ->where('created_at', '>=', $start)
             ->where('created_at', '<', $start->addMonth())
             ->whereNotIn('status', [
@@ -169,17 +159,17 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
         return true;
     }
 
-    private function release(Kari $kari): void
+    private function release(int $projectId): void
     {
-        Cache::decrement($this->budgetWindow($kari)[1]);
+        Cache::decrement($this->budgetWindow($projectId)[1]);
     }
 
     /** @return array{CarbonImmutable, string} その月の始まり（日本時間）と、数を置くキャッシュのキー */
-    private function budgetWindow(Kari $kari): array
+    private function budgetWindow(int $projectId): array
     {
         $start = CarbonImmutable::now('Asia/Tokyo')->startOfMonth();
 
-        return [$start, 'ai-budget:'.$kari->project_id.':'.$start->format('Y-m')];
+        return [$start, 'ai-budget:'.$projectId.':'.$start->format('Y-m')];
     }
 
     /** 返事を受け取れたときは、使えなくてもトークン数は残す（上限と費用を見るため） */

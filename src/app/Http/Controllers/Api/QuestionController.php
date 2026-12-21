@@ -18,6 +18,7 @@ use App\Models\Question;
 use App\Models\QuestionOption;
 use App\Models\User;
 use App\Queries\DraftState;
+use App\Queries\KariInput;
 use App\Queries\KariInputHash;
 use App\Support\AnswerLink;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -61,13 +62,17 @@ class QuestionController extends Controller
         // 2・3. AI を呼ぶ前に確かめる（呼んでも使えないときに、呼ばないように）
         $this->ensureCanDraft($kari);
         $draft = $this->openQuestion($kari);
-        $before = $this->generationSnapshot($kari, $draft);
+        // AI に渡す物と指紋は、同じ 1 回の読み取りから作る（docs/ai.md 4.4）
+        $input = KariInput::read($kari);
+        $before = $this->generationSnapshot($kari, $draft, $input->hash);
         if ($seen !== $before['draft_version']) {
             $this->conflict('ほかの人が下書きを作ったか直したので、AI では作りませんでした。今の下書きを確かめてください。', 'draft_changed');
         }
 
-        // 4. AI を呼ぶ（通信している間は、ロックを持たない）
-        $result = $generator->generate($kari);
+        // 4. AI を呼ぶ（通信している間は、ロックを持たない）。送る 1 行を 1 つに選べないときは呼ばない
+        $result = $input->toAi === null
+            ? new GeneratedQuestion(AiRequestStatus::InvalidInput)
+            : $generator->generate($input->toAi, $kari->project_id);
         $aiRequest = $this->record($kari, $user, $draft, $before['kari_hash'], $result);
 
         if ($aiRequest->status !== AiRequestStatus::Candidate) {
@@ -82,7 +87,7 @@ class QuestionController extends Controller
             $current = $this->lockKari($kari);
             $this->ensureCanDraft($current);
             $draft = $this->openQuestion($current, lock: true);
-            if ($this->generationSnapshot($current, $draft) !== $before) {
+            if ($this->generationSnapshot($current, $draft, KariInputHash::of($current)) !== $before) {
                 $this->conflict('作っている間に、下書きか仮置きの情報が変わったので、AI の案は使いませんでした。', 'changed_during_generation');
             }
 
@@ -274,12 +279,12 @@ class QuestionController extends Controller
      *
      * @return array{draft_id: int|null, draft_version: string|null, kari_hash: string}
      */
-    private function generationSnapshot(Kari $kari, ?Question $draft): array
+    private function generationSnapshot(Kari $kari, ?Question $draft, string $kariHash): array
     {
         return [
             'draft_id' => $draft?->id,
             'draft_version' => $draft === null ? null : DraftState::of($draft->setRelation('kari', $kari))->version,
-            'kari_hash' => KariInputHash::of($kari),
+            'kari_hash' => $kariHash,
         ];
     }
 
