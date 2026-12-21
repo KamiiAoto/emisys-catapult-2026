@@ -63,7 +63,7 @@ feature/… ──PR──▶ develop ──PR（節目ごと）──▶ main �
 | 入れる値 | connection `database`、`--timeout` 300、`--tries` 1、Processes 1（ほかは画面のまま） |
 | できるコマンド（画面の Preview） | `php artisan queue:work database --sleep=10 --timeout=300 --tries=1` |
 
-- Laravel Cloud の **Managed queue** は使わない。同じジョブが 2 回届くことがあり、取込みの `tries = 1` の前提と合わない（2026-12-15 に決めた）。
+- Laravel Cloud の **Managed queue** は使わない。同じジョブが 2 回届くことがあり、取込みの `tries = 1` の前提と合わない（2026-12-15 に決めた）。また、Managed queue の Flex（計算資源の種類）では 1 つのジョブが 90 秒までで、取込み（最長 300 秒）が収まらないこともある。
 - 取込みは、zip を一時フォルダに展開して同じジョブの中で使い切るので、ワーカーとアプリでディスクを共有しなくてよい。
 - 15 分を過ぎて止まった取込みは、同じプロジェクトで次の取込みを始めるときに失敗に直す（`ImportController::failStaleImports`）。スケジューラ（`schedule:run`）は要らない。
 
@@ -81,6 +81,7 @@ GitHub の **Settings → Developer settings → OAuth Apps → New OAuth App** 
 ## 費用
 - 最初の 1 か月（31 日）は無料（$5 分の利用クレジット付き）。その後は Starter プラン（月額＋使った分）。最新の料金は [料金ページ](https://laravel.com/cloud/pricing) で確認する。
 - 使っていないときに止まる設定（アプリ・データベースのスケールトゥゼロ）をオンにすると安く済む。最初のアクセスが少し遅くなる。
+- 本番のアプリはこの設定をオンにしている（2026-12-21）。止まるとキューのワーカーも一緒に止まり、実行中の取込みが途中で切られることがある。キューにジョブを積んだだけでは起きない。取込みが終わるまでは、プロジェクトの画面を開いたままにする（画面が 2 秒ごとに結果を聞きに行くので止まらない）。途中で切られた取込みは、15 分たてば取り込み直せる。
 
 ## うまくいかないとき
 - **ビルドが失敗する**：ルートディレクトリが `src` になっているか。`npm run build` が手元（`docker compose exec node npm run build`）で通るか。
