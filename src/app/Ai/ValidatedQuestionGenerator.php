@@ -12,6 +12,7 @@ use App\Models\Kari;
 use App\Queries\KariDetails;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use JsonException;
 use RuntimeException;
@@ -64,7 +65,14 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
             return $this->result(AiRequestStatus::Timeout);
         } catch (QuestionDraftOversized) {
             return $this->result(AiRequestStatus::InvalidOutput);
-        } catch (RuntimeException) {
+        } catch (RuntimeException $e) {
+            // 公開先で 401（キー）・404（モデル名）・429（使いすぎ）を見分けるため、番号の入った文だけを残す。
+            // 例外ごと残すと、頼みの中身（キーの入ったヘッダ）まで入るおそれがある（#194）
+            Log::warning('AI の質問案の生成に失敗しました', [
+                'provider' => $this->provider, 'model' => $this->model,
+                'kari_id' => $kari->id, 'reason' => $e->getMessage(),
+            ]);
+
             return $this->result(AiRequestStatus::ProviderError);
         }
 
