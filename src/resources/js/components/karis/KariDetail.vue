@@ -286,7 +286,7 @@ async function loadDraft() {
 }
 watch(() => draftSummary.value?.id, loadDraft, { immediate: true });
 
-// AI で作れなかった理由（7-1 の ai_status。値は docs/ai.md・PR #56 に合わせる＝まだ決まっていない）
+// AI で作れなかった理由（7-1 の ai_status。値は docs/api.md 7-1 の 6 つ）
 const AI_FAILURE = {
     not_configured: 'AI を使う設定がありません',
     invalid_input: '仮置きの情報を AI に渡せませんでした',

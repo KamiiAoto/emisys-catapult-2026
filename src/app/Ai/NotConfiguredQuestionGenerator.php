@@ -3,7 +3,6 @@
 namespace App\Ai;
 
 use App\Enums\AiRequestStatus;
-use App\Models\Kari;
 
 /**
  * AI をまだつないでいないときの実装。外へは送らず、いつも not_configured を返す（docs/ai.md 4.3）。
@@ -11,7 +10,7 @@ use App\Models\Kari;
  */
 final class NotConfiguredQuestionGenerator implements QuestionGenerator
 {
-    public function generate(Kari $kari): GeneratedQuestion
+    public function generate(QuestionGenerationInput $input, int $projectId): GeneratedQuestion
     {
         return new GeneratedQuestion(AiRequestStatus::NotConfigured);
     }

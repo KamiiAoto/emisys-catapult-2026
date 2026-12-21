@@ -201,7 +201,7 @@ final class A1GroqQuestionGeneratorTest extends TestCase
         self::assertCount(4, $logs);
         foreach ([401, 404, 429, null] as $i => $code) {
             self::assertSame('warning', $logs[$i]->level);
-            self::assertSame(['provider' => 'groq', 'model' => 'openai/gpt-oss-120b', 'kari_id' => $kari->id],
+            self::assertSame(['provider' => 'groq', 'model' => 'openai/gpt-oss-120b', 'project_id' => $kari->project_id],
                 array_diff_key($logs[$i]->context, ['reason' => true]));
             self::assertSame($code === null ? 'AI の API とのやり取りに失敗しました' : 'AI の API がエラーを返しました（HTTP '.$code.'）',
                 $logs[$i]->context['reason']);

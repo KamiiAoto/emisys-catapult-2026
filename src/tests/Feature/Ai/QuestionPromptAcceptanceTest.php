@@ -3,6 +3,7 @@
 namespace Tests\Feature\Ai;
 
 use App\Ai\GeneratedQuestion;
+use App\Ai\QuestionGenerationInput;
 use App\Ai\QuestionGenerator;
 use App\Ai\QuestionPromptBuilder;
 use App\Enums\AiRequestStatus;
@@ -50,9 +51,6 @@ class QuestionPromptAcceptanceTest extends TestCase
         // 担当D の候補コードは Fake 生成器と組み合わせて検証する（#[Bind] や Controller は変更しない）
         $builder = new QuestionPromptBuilder;
 
-        // #134 未統合（origin/develop 1c48839 時点）のため、現行 generate(Kari $kari) 契約に依存する。
-        // #134 統合時の移行対象 (1/2): generate(QuestionGenerationInput $input) に切り替え、
-        // $input->description / $input->snippet を直接 $this->builder->build(...) へ渡す（Kari 再読取りを除去）。
         $fake = new class($builder, $acceptable) implements QuestionGenerator
         {
             public string $capturedPayload = '';
@@ -65,10 +63,9 @@ class QuestionPromptAcceptanceTest extends TestCase
                 private array $acceptable,
             ) {}
 
-            public function generate(Kari $kari): GeneratedQuestion
+            public function generate(QuestionGenerationInput $input, int $projectId): GeneratedQuestion
             {
-                $snippet = (string) ($kari->locations()->first()->snippet ?? '');
-                $prompt = $this->builder->build((string) ($kari->description ?? ''), $snippet);
+                $prompt = $this->builder->build($input->description, $input->snippet);
                 $this->capturedPayload = $prompt->userPayloadJson;
 
                 return new GeneratedQuestion(
@@ -127,11 +124,9 @@ class QuestionPromptAcceptanceTest extends TestCase
         ]);
         $draftVersion = $this->actingAs($me)->getJson("/api/questions/{$draft->id}")->json('data.draft_version');
 
-        // #134 未統合（origin/develop 1c48839 時点）のため、現行 generate(Kari $kari) 契約に依存する。
-        // #134 統合時の移行対象 (2/2): シグネチャのみ generate(QuestionGenerationInput $input) に切り替える。
         $this->app->instance(QuestionGenerator::class, new class implements QuestionGenerator
         {
-            public function generate(Kari $kari): GeneratedQuestion
+            public function generate(QuestionGenerationInput $input, int $projectId): GeneratedQuestion
             {
                 return new GeneratedQuestion(
                     status: AiRequestStatus::InvalidOutput,

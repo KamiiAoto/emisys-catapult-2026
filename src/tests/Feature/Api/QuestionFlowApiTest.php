@@ -3,13 +3,16 @@
 namespace Tests\Feature\Api;
 
 use App\Ai\GeneratedQuestion;
+use App\Ai\QuestionGenerationInput;
 use App\Ai\QuestionGenerator;
 use App\Enums\AiRequestStatus;
 use App\Enums\KariStatus;
 use App\Enums\KariStatusCause;
 use App\Enums\QuestionStatus;
 use App\Models\AiRequest;
+use App\Models\Import;
 use App\Models\Kari;
+use App\Models\KariLocation;
 use App\Models\Project;
 use App\Models\Question;
 use App\Models\User;
@@ -426,7 +429,7 @@ class QuestionFlowApiTest extends TestCase
         {
             public function __construct(private GeneratedQuestion $result) {}
 
-            public function generate(Kari $kari): GeneratedQuestion
+            public function generate(QuestionGenerationInput $input, int $projectId): GeneratedQuestion
             {
                 return $this->result;
             }
@@ -442,7 +445,7 @@ class QuestionFlowApiTest extends TestCase
         {
             public function __construct(private Closure $whileWaiting, private GeneratedQuestion $result) {}
 
-            public function generate(Kari $kari): GeneratedQuestion
+            public function generate(QuestionGenerationInput $input, int $projectId): GeneratedQuestion
             {
                 ($this->whileWaiting)();
 
@@ -460,7 +463,12 @@ class QuestionFlowApiTest extends TestCase
         $me = User::factory()->create();
         $project = Project::factory()->create();
         $project->members()->attach($me);
-        $kari = Kari::factory()->create(['project_id' => $project->id, 'status' => KariStatus::Unasked, ...$attributes]);
+        $import = Import::factory()->create(['project_id' => $project->id]);
+        $kari = Kari::factory()->create([
+            'project_id' => $project->id, 'first_import_id' => $import->id, 'status' => KariStatus::Unasked, ...$attributes,
+        ]);
+        // 場所が 1 つに決まらないと、AI を呼ばずに invalid_input になる（QuestionGenerationInputTest）
+        KariLocation::factory()->create(['kari_id' => $kari->id, 'import_id' => $import->id]);
         $kari->statusHistories()->create(['to_status' => $kari->status, 'cause' => KariStatusCause::Import]);
 
         return [$me, $kari];
