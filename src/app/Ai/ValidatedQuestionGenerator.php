@@ -15,9 +15,15 @@ use JsonException;
 use RuntimeException;
 use stdClass;
 
-/** A1 offline candidate. No default binding or live transport is provided. */
+/**
+ * AI に送る前の入力の確認・月の上限・AI の返事の検証をして、GeneratedQuestion にする（A1 #178）。
+ * 通信は QuestionDraftTransport に任せる。返事は信用せず、形・件数・文字数をここで全部確かめる（docs/ai.md 4.3）
+ */
 final readonly class ValidatedQuestionGenerator implements QuestionGenerator
 {
+    /** これより長い生の返事は、JSON として読む前に捨てる */
+    public const MAX_RAW_BYTES = 1024 * 1024;
+
     public function __construct(
         private QuestionDraftTransport $transport,
         private int $monthlyLimit,
@@ -46,15 +52,23 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
         }
 
         try {
-            $raw = $this->transport->request(['description' => $description, 'snippet' => $snippet]);
+            $reply = $this->transport->request(['description' => $description, 'snippet' => $snippet]);
+        } catch (JsonException) {
+            return new GeneratedQuestion(AiRequestStatus::InvalidInput);
+        } catch (QuestionDraftTimeout) {
+            return $this->result(AiRequestStatus::Timeout);
         } catch (RuntimeException) {
             return $this->result(AiRequestStatus::ProviderError);
         }
 
+        if (strlen($reply->content) > self::MAX_RAW_BYTES) {
+            return $this->result(AiRequestStatus::InvalidOutput, $reply);
+        }
+
         try {
-            $response = json_decode($raw, false, 32, JSON_THROW_ON_ERROR);
+            $response = json_decode($reply->content, false, 32, JSON_THROW_ON_ERROR);
         } catch (JsonException) {
-            return $this->result(AiRequestStatus::InvalidOutput);
+            return $this->result(AiRequestStatus::InvalidOutput, $reply);
         }
 
         if (! $response instanceof stdClass
@@ -63,7 +77,7 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
             || ! is_array($response->suggested_options)
             || count($response->suggested_options) > StoreQuestionRequest::MAX_OPTIONS
             || ! is_array($response->warnings)) {
-            return $this->result(AiRequestStatus::InvalidOutput);
+            return $this->result(AiRequestStatus::InvalidOutput, $reply);
         }
 
         $options = $rawOptions = $warnings = [];
@@ -72,14 +86,14 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
                 || ! is_string($option->label) || ! $this->nonBlank($option->label, 1000)
                 || ! is_string($option->value) || ! $this->nonBlank($option->value)
                 || $option->kind !== 'suggested') {
-                return $this->result(AiRequestStatus::InvalidOutput);
+                return $this->result(AiRequestStatus::InvalidOutput, $reply);
             }
             $options[] = $option->label;
             $rawOptions[] = ['label' => $option->label, 'value' => $option->value, 'kind' => 'suggested'];
         }
         foreach ($response->warnings as $warning) {
             if (! is_string($warning) || ! $this->nonBlank($warning)) {
-                return $this->result(AiRequestStatus::InvalidOutput);
+                return $this->result(AiRequestStatus::InvalidOutput, $reply);
             }
             $warnings[] = $warning;
         }
@@ -92,6 +106,8 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
             provider: $this->provider,
             model: $this->model,
             promptVersion: $this->promptVersion,
+            inputTokens: $reply->inputTokens,
+            outputTokens: $reply->outputTokens,
             response: ['draft_question' => $response->draft_question, 'suggested_options' => $rawOptions, 'warnings' => $warnings],
         );
     }
@@ -116,13 +132,16 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
             ->count() >= $this->monthlyLimit;
     }
 
-    private function result(AiRequestStatus $status): GeneratedQuestion
+    /** 返事を受け取れたときは、使えなくてもトークン数は残す（上限と費用を見るため） */
+    private function result(AiRequestStatus $status, ?QuestionDraftReply $reply = null): GeneratedQuestion
     {
         return new GeneratedQuestion(
             $status,
             provider: $this->provider,
             model: $this->model,
             promptVersion: $this->promptVersion,
+            inputTokens: $reply?->inputTokens,
+            outputTokens: $reply?->outputTokens,
         );
     }
 

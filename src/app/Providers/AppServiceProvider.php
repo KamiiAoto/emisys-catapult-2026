@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Ai\QuestionGenerator;
+use App\Ai\QuestionGeneratorFactory;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Sanctum\Sanctum;
 
@@ -12,7 +14,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // 質問案の AI。設定がそろっていなければ外へ送らない実装になる（config/ai.php）
+        $this->app->bind(QuestionGenerator::class, fn () => QuestionGeneratorFactory::make((array) config('ai')));
     }
 
     /**

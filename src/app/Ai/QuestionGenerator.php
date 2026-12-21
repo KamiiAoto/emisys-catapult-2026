@@ -3,15 +3,14 @@
 namespace App\Ai;
 
 use App\Models\Kari;
-use Illuminate\Container\Attributes\Bind;
 
 /**
  * 仮置きから、お客様向けの質問文と選択肢の案を作る（docs/api.md 7-1・docs/ai.md）。
  *
- * 本物の AI を呼ぶ実装は A1（#28）で作る。それまでは NotConfiguredQuestionGenerator（いつも not_configured）が使われる。
+ * どの実装を使うかは AppServiceProvider が config/ai.php から選ぶ（QuestionGeneratorFactory）。
+ * AI の設定がなければ NotConfiguredQuestionGenerator（いつも not_configured）。
  * テストでは、固定の答えを返す偽物に差し替える（docs/ai.md 4.1）。
  */
-#[Bind(NotConfiguredQuestionGenerator::class)]
 interface QuestionGenerator
 {
     /**

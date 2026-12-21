@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Ai\QuestionDraftReply;
 use App\Ai\QuestionDraftTransport;
 use App\Ai\QuestionGenerator;
 use App\Ai\ValidatedQuestionGenerator;
@@ -165,15 +166,19 @@ final class RecordingDraftTransport implements QuestionDraftTransport
 
     public bool $fail = false;
 
+    public ?int $inputTokens = null;
+
+    public ?int $outputTokens = null;
+
     public function __construct(public string $response) {}
 
-    public function request(array $input): string
+    public function request(array $input): QuestionDraftReply
     {
         $this->inputs[] = $input;
         if ($this->fail) {
             throw new RuntimeException('fake transport failure');
         }
 
-        return $this->response;
+        return new QuestionDraftReply($this->response, $this->inputTokens, $this->outputTokens);
     }
 }
