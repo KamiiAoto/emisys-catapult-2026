@@ -18,6 +18,8 @@
         </include>
     </source>
     <php>
+        <!-- Docker の PHP は php.ini がなく上限 128MB。テスト全体がぎりぎりで、落ちたり通ったりするため上げる（#191） -->
+        <ini name="memory_limit" value="512M"/>
         <env name="APP_ENV" value="testing"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
