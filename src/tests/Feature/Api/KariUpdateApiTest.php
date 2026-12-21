@@ -84,6 +84,35 @@ class KariUpdateApiTest extends TestCase
         $this->actingAs($stranger)->patchJson("/api/karis/{$kari->id}/status", ['status' => 'asked'])->assertForbidden();
     }
 
+    #[Test]
+    public function 書き込む前にほかの操作で変わった所も_今の値で返す(): void
+    {
+        [$me, $kari] = $this->kariOf(['status' => KariStatus::Unasked, 'reason' => '前の理由', 'alternatives' => '前の候補']);
+        // 6-3 が仮置きを読んだ後、理由を書き込む前に、質問が送られ（7-4）、ほかのメンバーがほかの候補を直した
+        $this->afterKariIsRead(function () use ($kari) {
+            $other = Kari::findOrFail($kari->id);
+            $other->changeStatus(KariStatus::Asked, KariStatusCause::QuestionSent);
+            $other->update(['alternatives' => 'ほかのメンバーの候補']);
+        });
+
+        $this->actingAs($me)->patchJson("/api/karis/{$kari->id}", ['reason' => '新しい理由'])
+            ->assertOk()
+            ->assertJsonPath('data.reason', '新しい理由')
+            ->assertJsonPath('data.status', 'asked')
+            ->assertJsonPath('data.alternatives', 'ほかのメンバーの候補');
+    }
+
+    #[Test]
+    public function 送った物が前と同じで書き込まない時も_今の値で返す(): void
+    {
+        [$me, $kari] = $this->kariOf(['status' => KariStatus::Unasked, 'reason' => '同じ理由']);
+        $this->afterKariIsRead(fn () => Kari::findOrFail($kari->id)->changeStatus(KariStatus::Asked, KariStatusCause::QuestionSent));
+
+        $this->actingAs($me)->patchJson("/api/karis/{$kari->id}", ['reason' => '同じ理由'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'asked');
+    }
+
     // ---- 6-4 状態 ----
 
     #[Test]
@@ -154,6 +183,20 @@ class KariUpdateApiTest extends TestCase
     }
 
     // ---- 手伝い ----
+
+    /**
+     * API が仮置きを読んだ直後に、1 回だけ $race を動かす（その間に通った、別のリクエストの代わり）
+     */
+    private function afterKariIsRead(callable $race): void
+    {
+        $done = false;
+        Kari::retrieved(function () use (&$done, $race) {
+            if (! $done) {
+                $done = true;
+                $race();
+            }
+        });
+    }
 
     /**
      * 自分がメンバーのプロジェクトの仮置き（取込みの履歴を 1 行持つ）
