@@ -4,6 +4,7 @@ namespace Tests\Unit\Ai;
 
 use App\Ai\QuestionPromptBuilder;
 use App\Http\Requests\StoreQuestionRequest;
+use InvalidArgumentException;
 use JsonException;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -72,6 +73,16 @@ class QuestionPromptBuilderTest extends TestCase
         $this->assertFalse($optionItem['additionalProperties']);
         $this->assertSame(['label', 'value', 'kind'], $optionItem['required']);
         $this->assertSame(['suggested'], $optionItem['properties']['kind']['enum']);
+
+        // F1-02: outputSchema() 単独では文字数・件数上限を持たず、プロバイダー互換性を保ったまま #178 の製品検証へ委ねる
+        $this->assertArrayNotHasKey('minLength', $schema['properties']['draft_question']);
+        $this->assertArrayNotHasKey('maxLength', $schema['properties']['draft_question']);
+        $this->assertArrayNotHasKey('maxItems', $schema['properties']['suggested_options']);
+        $this->assertArrayNotHasKey('minLength', $optionItem['properties']['label']);
+        $this->assertArrayNotHasKey('maxLength', $optionItem['properties']['label']);
+        $this->assertArrayNotHasKey('minLength', $optionItem['properties']['value']);
+        $this->assertArrayNotHasKey('maxLength', $optionItem['properties']['value']);
+        $this->assertArrayNotHasKey('maxItems', $schema['properties']['warnings']);
     }
 
     #[Test]
@@ -261,14 +272,104 @@ class QuestionPromptBuilderTest extends TestCase
         $this->assertStringContainsString('同一視できません', implode(' ', $u10Ok['warnings']));
         $this->assertStringContainsString('2営業日（48時間）', $byId['U10']['prohibited_example']['payload']['draft_question']);
 
-        // 構造拒否ケース（U07 の不正 JSON 破損など）は意味検証とは別に定義されている
-        $rejects = array_column($data['structural_rejection_cases'], null, 'id');
-        $this->assertArrayHasKey('STRUCT-01', $rejects);
-        $this->assertArrayHasKey('STRUCT-03', $rejects);
-        $this->assertArrayHasKey('STRUCT-06', $rejects);
-        $this->assertArrayHasKey('STRUCT-07', $rejects);
-        $this->expectException(JsonException::class);
-        json_decode((string) $rejects['STRUCT-01']['raw_inner'], true, 512, JSON_THROW_ON_ERROR);
+        // 構造拒否ケース（STRUCT-01〜07）の完全性・一意性・期待ステータス・反例成立を検査する
+        // （注意：fixture 上の反例成立検査であり、#178 製品応答検証器による拒否成功の検証ではない）
+        /** @var list<array<string, mixed>> $rawRejects */
+        $rawRejects = $data['structural_rejection_cases'];
+        $rejectIds = array_column($rawRejects, 'id');
+        $expectedRejectIds = ['STRUCT-01', 'STRUCT-02', 'STRUCT-03', 'STRUCT-04', 'STRUCT-05', 'STRUCT-06', 'STRUCT-07'];
+        $this->assertSame($expectedRejectIds, $rejectIds);
+        $this->assertCount(count($expectedRejectIds), array_unique($rejectIds));
+
+        $allowedLayers = [
+            'json_decode_and_product_validator_178',
+            'output_schema_and_product_validator_178',
+            'product_validator_178',
+        ];
+        foreach ($rawRejects as $reject) {
+            $rid = (string) $reject['id'];
+            $this->assertNotSame('', trim((string) ($reject['reason'] ?? '')), $rid);
+            $this->assertSame('invalid_output', $reject['expected_status'] ?? null, $rid);
+            $this->assertContains($reject['enforcement_layer'] ?? null, $allowedLayers, $rid);
+            $this->assertIsBool($reject['schema_alone_rejects'] ?? null, $rid);
+            $this->assertNotSame('', trim((string) ($reject['reproduction'] ?? '')), $rid);
+        }
+
+        $rejects = array_column($rawRejects, null, 'id');
+
+        // STRUCT-01: 不正 JSON 破損（json_decode が JsonException を投げる）
+        $this->assertFalse($rejects['STRUCT-01']['schema_alone_rejects']);
+        $jsonFailed = false;
+        try {
+            json_decode((string) $rejects['STRUCT-01']['raw_inner'], true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            $jsonFailed = true;
+        }
+        $this->assertTrue($jsonFailed, 'STRUCT-01 must fail strict json_decode');
+
+        // STRUCT-02: 許可外の未知キー（additionalProperties: false 違反）
+        $this->assertTrue($rejects['STRUCT-02']['schema_alone_rejects']);
+        $s02Keys = array_keys($rejects['STRUCT-02']['payload']);
+        $this->assertNotEmpty(array_diff($s02Keys, ['draft_question', 'suggested_options', 'warnings']));
+
+        // STRUCT-03: 選択肢 27 個（outputSchema 単独では拒否できず #178 で拒否）
+        $this->assertFalse($rejects['STRUCT-03']['schema_alone_rejects']);
+        $s03Payload = $this->materializeStructuralRejectionCase($rejects['STRUCT-03']);
+        $this->assertGreaterThan(QuestionPromptBuilder::PRODUCT_MAX_OPTIONS, count($s03Payload['suggested_options']));
+
+        // STRUCT-04: 選択肢の value が空文字（outputSchema 単独では拒否できず #178 で拒否）
+        $this->assertFalse($rejects['STRUCT-04']['schema_alone_rejects']);
+        $this->assertSame('', $rejects['STRUCT-04']['payload']['suggested_options'][0]['value']);
+
+        // STRUCT-05: kind が "suggested" 以外（enum 違反）
+        $this->assertTrue($rejects['STRUCT-05']['schema_alone_rejects']);
+        $this->assertNotSame('suggested', $rejects['STRUCT-05']['payload']['suggested_options'][0]['kind']);
+
+        // STRUCT-06: draft_question が 10001 文字（outputSchema 単独では拒否できず #178 で拒否）
+        $this->assertFalse($rejects['STRUCT-06']['schema_alone_rejects']);
+        $s06Payload = $this->materializeStructuralRejectionCase($rejects['STRUCT-06']);
+        $this->assertSame(10001, mb_strlen($s06Payload['draft_question'], 'UTF-8'));
+        $this->assertGreaterThan(QuestionPromptBuilder::PRODUCT_MAX_QUESTION_LENGTH, mb_strlen($s06Payload['draft_question'], 'UTF-8'));
+
+        // STRUCT-07: 選択肢 label が 1001 文字（outputSchema 単独では拒否できず #178 で拒否）
+        $this->assertFalse($rejects['STRUCT-07']['schema_alone_rejects']);
+        $s07Payload = $this->materializeStructuralRejectionCase($rejects['STRUCT-07']);
+        $this->assertSame(1001, mb_strlen($s07Payload['suggested_options'][0]['label'], 'UTF-8'));
+        $this->assertGreaterThan(QuestionPromptBuilder::PRODUCT_MAX_OPTION_LENGTH, mb_strlen($s07Payload['suggested_options'][0]['label'], 'UTF-8'));
+    }
+
+    /**
+     * 件数・文字数のみ定義された構造拒否ケース（STRUCT-03/06/07）を再現可能な配列へ実体化する。
+     * 製品検証器ではなく、担当A（#178）がテスト入力を再現するためのテスト用補助メソッド。
+     *
+     * @param  array<string, mixed>  $case
+     * @return array{draft_question: string, suggested_options: list<array{label: string, value: string, kind: string}>, warnings: list<string>}
+     */
+    private function materializeStructuralRejectionCase(array $case): array
+    {
+        return match ($case['id']) {
+            'STRUCT-03' => [
+                'draft_question' => '質問',
+                'suggested_options' => array_map(
+                    fn (int $i) => ['label' => '案'.$i, 'value' => 'v'.$i, 'kind' => 'suggested'],
+                    range(1, (int) $case['options_count']),
+                ),
+                'warnings' => [],
+            ],
+            'STRUCT-06' => [
+                'draft_question' => str_repeat('あ', (int) $case['question_length']),
+                'suggested_options' => [],
+                'warnings' => [],
+            ],
+            'STRUCT-07' => [
+                'draft_question' => '質問',
+                'suggested_options' => [
+                    ['label' => str_repeat('あ', (int) $case['option_length']), 'value' => 'v1', 'kind' => 'suggested'],
+                ],
+                'warnings' => [],
+            ],
+            default => throw new InvalidArgumentException('Unsupported generated structural case: '.(string) $case['id']),
+        };
     }
 
     /**

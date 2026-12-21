@@ -100,6 +100,13 @@ PROMPT;
     /**
      * S0 厳密 JSON Schema（V1-LIVE-PREP-02 / P1-DP02 と同一構造）。
      *
+     * 保証範囲の分離（F1-02）:
+     * - プロンプト推奨制約（SYSTEM_INSTRUCTION / TARGET_*）: モデルへの指示のみ。強制力はない。
+     * - この outputSchema(): 型・必須キー・未知キー禁止・kind="suggested" のみ。プロバイダー互換性を
+     *   壊さないため minLength / maxLength / maxItems 等は付与しない。
+     * - 製品応答検証（#178 担当A の責務）: 不正 JSON、空白のみ、件数上限（0〜26 件）、文字数上限
+     *   （質問 1〜10000 文字・選択肢 1〜1000 文字、または採用プロファイル）を決定論的に拒否する。
+     *
      * @return array<string, mixed>
      */
     public static function outputSchema(): array

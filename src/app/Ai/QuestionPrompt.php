@@ -8,6 +8,7 @@ namespace App\Ai;
  * - 外部送信する仮置き由来のデータは description と snippet の 2 項目のみ（docs/ai.md 2.3）
  * - API キー・HTTP 通信・月次上限・応答検証は #178（担当A）の責務とし、ここでは扱わない
  * - QuestionGenerationInput・input_hash の変更は #134（担当C）の責務とし、ここでは扱わない
+ * - outputSchema は型・必須キー・未知キー禁止・kind="suggested" のみ。件数・文字数・空白のみ拒否は #178 で実施する
  */
 final class QuestionPrompt
 {

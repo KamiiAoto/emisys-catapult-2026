@@ -312,35 +312,48 @@
             }
         }
     ],
+    "structural_rejection_disclaimer": "structural_rejection_cases は fixture 上の反例定義・再現仕様であり、本テストによる検査は fixture の完全性と反例成立の確認に留まる。製品応答検証器（#178）による拒否成功は #178 実装後に別途検証する。",
     "structural_rejection_cases": [
         {
             "id": "STRUCT-01",
             "reason": "broken_json_unescaped_quote",
+            "enforcement_layer": "json_decode_and_product_validator_178",
+            "schema_alone_rejects": false,
             "raw_inner": "{\"draft_question\": \"設定 \"threshold\" の値は？\", \"suggested_options\": [], \"warnings\": []}",
             "expected_status": "invalid_output",
-            "note": "U07 由来で観測された内側引用符エスケープ破損。意味検査より前に #178 の構造検証で拒否する。"
+            "reproduction": "raw_inner をそのまま json_decode(..., true, 512, JSON_THROW_ON_ERROR) に渡す",
+            "note": "U07 由来で観測された内側引用符エスケープ破損。意味検査より前に JSON パース（#178 の構造検証）で拒否する。"
         },
         {
             "id": "STRUCT-02",
             "reason": "unexpected_extra_key",
+            "enforcement_layer": "output_schema_and_product_validator_178",
+            "schema_alone_rejects": true,
             "payload": {
                 "draft_question": "質問",
                 "suggested_options": [],
                 "warnings": [],
                 "extra": "unexpected"
             },
-            "expected_status": "invalid_output"
+            "expected_status": "invalid_output",
+            "reproduction": "payload を JSON 化して渡す",
+            "note": "S0 の additionalProperties: false と #178 製品検証の双方で拒否対象。"
         },
         {
             "id": "STRUCT-03",
             "reason": "too_many_options_27",
+            "enforcement_layer": "product_validator_178",
+            "schema_alone_rejects": false,
             "options_count": 27,
             "expected_status": "invalid_output",
-            "note": "StoreQuestionRequest::MAX_OPTIONS (26) 超過。"
+            "reproduction": "draft_question='質問', suggested_options=array_map(fn($i)=>['label'=>'案'.$i,'value'=>'v'.$i,'kind'=>'suggested'], range(1, 27)), warnings=[]",
+            "note": "StoreQuestionRequest::MAX_OPTIONS (26) 超過。outputSchema() には maxItems を持たせないため #178 で拒否する。"
         },
         {
             "id": "STRUCT-04",
             "reason": "empty_option_value",
+            "enforcement_layer": "product_validator_178",
+            "schema_alone_rejects": false,
             "payload": {
                 "draft_question": "質問",
                 "suggested_options": [
@@ -352,11 +365,15 @@
                 ],
                 "warnings": []
             },
-            "expected_status": "invalid_output"
+            "expected_status": "invalid_output",
+            "reproduction": "payload を JSON 化して渡す",
+            "note": "outputSchema() は value を type: string としか制約しないため、空文字拒否は #178 製品検証で行う。"
         },
         {
             "id": "STRUCT-05",
             "reason": "invalid_kind_value",
+            "enforcement_layer": "output_schema_and_product_validator_178",
+            "schema_alone_rejects": true,
             "payload": {
                 "draft_question": "質問",
                 "suggested_options": [
@@ -368,21 +385,29 @@
                 ],
                 "warnings": []
             },
-            "expected_status": "invalid_output"
+            "expected_status": "invalid_output",
+            "reproduction": "payload を JSON 化して渡す",
+            "note": "S0 の enum: ['suggested'] と #178 製品検証の双方で拒否対象。"
         },
         {
             "id": "STRUCT-06",
             "reason": "question_exceeds_product_limit_10001",
+            "enforcement_layer": "product_validator_178",
+            "schema_alone_rejects": false,
             "question_length": 10001,
             "expected_status": "invalid_output",
-            "note": "#178 製品制約（1〜10000文字）超過。"
+            "reproduction": "draft_question=str_repeat('あ', 10001), suggested_options=[], warnings=[]",
+            "note": "#178 製品制約（1〜10000 文字）超過。outputSchema() には maxLength を持たせないため #178 で拒否する。"
         },
         {
             "id": "STRUCT-07",
             "reason": "option_exceeds_product_limit_1001",
+            "enforcement_layer": "product_validator_178",
+            "schema_alone_rejects": false,
             "option_length": 1001,
             "expected_status": "invalid_output",
-            "note": "#178 製品制約（各選択肢1000文字以内）超過。"
+            "reproduction": "draft_question='質問', suggested_options=[['label'=>str_repeat('あ', 1001),'value'=>'v1','kind'=>'suggested']], warnings=[]",
+            "note": "#178 製品制約（各選択肢 1000 文字以内）超過。outputSchema() には maxLength を持たせないため #178 で拒否する。"
         }
     ]
 }
