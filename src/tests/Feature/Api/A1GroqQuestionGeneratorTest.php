@@ -84,6 +84,17 @@ final class A1GroqQuestionGeneratorTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_メンバーでなければ_403_で_ai_を呼ばない(): void
+    {
+        $this->configureGroq();
+        Http::fake();
+        [, $kari] = $this->fixture();
+
+        $this->actingAs(User::factory()->create())->postJson($this->url($kari))->assertForbidden();
+        Http::assertNothingSent();
+        self::assertSame(0, $kari->aiRequests()->count());
+    }
+
     public function test_groq_に説明と_1_行だけを送り_案とトークン数を残す(): void
     {
         $this->configureGroq();
