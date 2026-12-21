@@ -102,7 +102,7 @@ final class A1GroqQuestionGeneratorTest extends TestCase
             // 本文の一番外は決まった項目だけ（docs/ai.md 2.3：本文・メタデータに送らない）
             return array_keys($data) === ['model', 'messages', 'max_completion_tokens', 'response_format', 'reasoning_effort']
                 // 定数と比べると、定数を変えたときに一緒に変わって気づけないので、値をじかに書く
-                && $data['max_completion_tokens'] === 1000
+                && $data['max_completion_tokens'] === 2048
                 && $data['reasoning_effort'] === 'low'
                 && array_column($data['messages'], 'role') === ['system', 'user']
                 && $data['messages'][0]['content'] === QuestionPromptBuilder::SYSTEM_INSTRUCTION

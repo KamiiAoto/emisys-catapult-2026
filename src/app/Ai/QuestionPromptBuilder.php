@@ -19,7 +19,8 @@ final class QuestionPromptBuilder
 
     public const SCHEMA_NAME = 'c5_question';
 
-    public const DEFAULT_MAX_OUTPUT_TOKENS = 1000;
+    /** 出力の枠（推論の分を含む）。短い選択肢 26 個で約 1,069 トークン（推論の分を除く）なので、推論の分も見て 2048 にする（#178） */
+    public const DEFAULT_MAX_OUTPUT_TOKENS = 2048;
 
     /** 製品契約（#178・StoreQuestionRequest）の上限 */
     public const PRODUCT_MAX_QUESTION_LENGTH = 10000;
