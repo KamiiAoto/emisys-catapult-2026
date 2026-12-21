@@ -17,7 +17,8 @@ final class QuestionGeneratorFactory
         $model = self::text($config['model'] ?? null);
         $apiKey = self::text($config['api_key'] ?? null);
 
-        if ($provider !== 'groq' || $model === '' || $apiKey === '') {
+        // 改行などの制御文字が混ざったキーは使えない（送るときに例外になり、その引数にキーが入る）
+        if ($provider !== 'groq' || $model === '' || $apiKey === '' || preg_match('/[\x00-\x1F\x7F]/', $apiKey) === 1) {
             return new NotConfiguredQuestionGenerator;
         }
 

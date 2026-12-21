@@ -6,6 +6,7 @@ namespace Tests\Feature\Api;
 
 use App\Ai\GroqQuestionDraftTransport;
 use App\Ai\NotConfiguredQuestionGenerator;
+use App\Ai\QuestionDraftOversized;
 use App\Ai\QuestionDraftReply;
 use App\Ai\QuestionDraftTransport;
 use App\Ai\QuestionGenerator;
@@ -112,16 +113,15 @@ final class A1GroqQuestionGeneratorTest extends TestCase
             ->push(['error' => ['message' => 'boom']], 500)
             ->push(['choices' => []])
             ->pushFailedConnection('cURL error 28: Operation timed out after 30000 milliseconds')
-            ->pushFailedConnection()
-            ->pushFailedConnection('cURL error 63: Maximum file size exceeded')]);
+            ->pushFailedConnection()]);
 
-        foreach (['provider_error', 'provider_error', 'provider_error', 'timeout', 'provider_error', 'invalid_output'] as $status) {
+        foreach (['provider_error', 'provider_error', 'provider_error', 'timeout', 'provider_error'] as $status) {
             $this->actingAs($user)->postJson($this->url($kari))
                 ->assertStatus(503)->assertJsonPath('ai_status', $status);
         }
 
         self::assertSame(0, $kari->questions()->count());
-        self::assertSame(6, $kari->aiRequests()->count());
+        self::assertSame(5, $kari->aiRequests()->count());
         self::assertSame(0, $kari->aiRequests()->whereNotNull('response')->count());
     }
 
@@ -141,7 +141,7 @@ final class A1GroqQuestionGeneratorTest extends TestCase
         self::assertSame(AiRequestStatus::ProviderError, $kari->aiRequests()->sole()->status);
     }
 
-    public function test_キーに改行が混ざっていても_500_にせず_キーを出さない(): void
+    public function test_キーに改行が混ざっていたら_未設定として扱いキーを出さない(): void
     {
         $this->configureGroq();
         config(['ai.api_key' => "gsk_SECRET\nSECRET"]);
@@ -149,7 +149,7 @@ final class A1GroqQuestionGeneratorTest extends TestCase
         [$user, $kari] = $this->fixture();
 
         $response = $this->actingAs($user)->postJson($this->url($kari))
-            ->assertStatus(503)->assertJsonPath('ai_status', 'provider_error');
+            ->assertStatus(503)->assertJsonPath('ai_status', 'not_configured');
         self::assertStringNotContainsString('gsk_', (string) $response->getContent());
         Http::assertNothingSent();
     }
@@ -288,6 +288,17 @@ final class A1GroqQuestionGeneratorTest extends TestCase
 
         $tooLarge = '{"draft_question":"質問","suggested_options":[],"warnings":["'.str_repeat('a', ValidatedQuestionGenerator::MAX_RAW_BYTES).'"]}';
         $fake->replies = [new QuestionDraftReply($tooLarge)];
+        $this->postJson($this->url($kari), ['draft_version' => $first->json('data.draft_version')])
+            ->assertStatus(503)->assertJsonPath('ai_status', 'invalid_output');
+
+        // 通信の途中で大きすぎると分かって切ったとき（GroqQuestionDraftTransport の progress）
+        $this->instance(QuestionGenerator::class, new ValidatedQuestionGenerator(new class implements QuestionDraftTransport
+        {
+            public function request(array $input): QuestionDraftReply
+            {
+                throw new QuestionDraftOversized('too large');
+            }
+        }, 100, 'fake', 'test-model', 'fixture-v1'));
         $this->postJson($this->url($kari), ['draft_version' => $first->json('data.draft_version')])
             ->assertStatus(503)->assertJsonPath('ai_status', 'invalid_output');
     }

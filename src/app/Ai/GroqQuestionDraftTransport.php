@@ -4,12 +4,10 @@ declare(strict_types=1);
 
 namespace App\Ai;
 
-use GuzzleHttp\Exception\GuzzleException;
-use Illuminate\Http\Client\ConnectionException;
+use GuzzleHttp\Exception\TransferException;
 use Illuminate\Http\Client\HttpClientException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
-use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 
@@ -42,12 +40,10 @@ final readonly class GroqQuestionDraftTransport implements QuestionDraftTranspor
 
         try {
             $response = $this->post($payload);
-        } catch (ConnectionException|HttpClientException|GuzzleException $e) {
-            // つながらない・時間切れ・エラーの返事の本文が途中で切れた（RequestException）など
+        } catch (HttpClientException|TransferException $e) {
+            // つながらない・時間切れ・大きすぎる・エラーの返事の本文が途中で切れた（RequestException）など。
+            // 頼みの作り方の誤り（InvalidArgumentException）は通信の失敗ではないので、ここでは捕まえない
             throw $this->classify($e);
-        } catch (InvalidArgumentException) {
-            // キーに改行が混ざっているなど。例外のメッセージや引数にキーが入るので、外に出さない
-            throw new RuntimeException('AI の API に送る頼みを作れませんでした');
         }
 
         if (! $response->successful()) {
@@ -77,11 +73,9 @@ final readonly class GroqQuestionDraftTransport implements QuestionDraftTranspor
             ->timeout($this->timeoutSeconds)
             ->withoutRedirecting()
             ->withOptions([
-                // 大きすぎる返事は、読み終える前に切る（cURL error 63）
-                'curl' => [CURLOPT_MAXFILESIZE_LARGE => self::MAX_BODY_BYTES],
-                'on_headers' => function ($response) {
-                    $length = $response->getHeaderLine('Content-Length');
-                    if ($length !== '' && (int) $length > self::MAX_BODY_BYTES) {
+                // 大きすぎる返事は、読み終える前に切る（受け取った量は progress で見る）
+                'progress' => function (int $downloadTotal, int $downloaded): void {
+                    if ($downloadTotal > self::MAX_BODY_BYTES || $downloaded > self::MAX_BODY_BYTES) {
                         throw new QuestionDraftOversized('AI の API の返事が大きすぎます');
                     }
                 },
@@ -91,20 +85,17 @@ final readonly class GroqQuestionDraftTransport implements QuestionDraftTranspor
 
     private function classify(Throwable $e): RuntimeException
     {
-        // on_headers で投げたものは、Guzzle が包んで返す
+        // progress で投げたものは、Guzzle が包んで返す
         for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
             if ($cause instanceof QuestionDraftOversized) {
                 return new QuestionDraftOversized('AI の API の返事が大きすぎます');
             }
         }
 
-        // cURL の 28 番は時間切れ、63 番は上限より大きい返事
+        // cURL の 28 番が時間切れ
         $message = $e->getMessage();
         if (str_contains($message, 'cURL error 28') || str_contains($message, 'timed out')) {
             return new QuestionDraftTimeout('AI の返事を待ちきれませんでした');
-        }
-        if (str_contains($message, 'cURL error 63')) {
-            return new QuestionDraftOversized('AI の API の返事が大きすぎます');
         }
 
         return new RuntimeException('AI の API とのやり取りに失敗しました');
