@@ -1,0 +1,17 @@
+<?php
+
+/*
+ * 質問案を作る AI（A1 #178）。キーは .env だけに置く（docs/architecture.md）。
+ * AI_PROVIDER・AI_MODEL・AI_API_KEY のどれかが空なら AI は呼ばず、7-1 は not_configured を返す
+ */
+return [
+    // いま使えるのは groq だけ
+    'provider' => env('AI_PROVIDER', ''),
+    // 例：openai/gpt-oss-120b（#56 で決めたモデル）
+    'model' => env('AI_MODEL', ''),
+    'api_key' => env('AI_API_KEY', ''),
+    // 空や数でない値なら、既定の値を使う（空を 0 と読むと、上限 0 や 1 秒になってしまうため）
+    'timeout_seconds' => is_numeric(env('AI_TIMEOUT_SECONDS')) ? (int) env('AI_TIMEOUT_SECONDS') : 30,
+    // プロジェクトごと・日本時間の暦月ごとに、AI を呼んでよい回数（決定ログ 12/12）。0 なら呼ばない
+    'monthly_limit' => is_numeric(env('AI_MONTHLY_LIMIT')) ? (int) env('AI_MONTHLY_LIMIT') : 100,
+];

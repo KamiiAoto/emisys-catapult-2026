@@ -1,0 +1,117 @@
+{
+    "fixture_version": "1.0",
+    "case_id": "Q-001",
+    "sample_project": "src/samples/reservation-app",
+    "acceptance_target_version": "marked",
+    "source_expected_file": "src/samples/reservation-app/expected/marked.json",
+    "source_code_file": "src/samples/reservation-app/marked/app/ReservationRules.php",
+    "source_code_line": 12,
+    "snippet_line": 13,
+    "four_versions_distinction": {
+        "marked": {
+            "marker_present": true,
+            "file": "app/ReservationRules.php",
+            "line": 13,
+            "snippet": "public const SLOT_MINUTES = 30;",
+            "role": "A1 #179 / #178 の受入対象（未回答・目印あり）"
+        },
+        "unmarked": {
+            "marker_present": false,
+            "snippet": "public const SLOT_MINUTES = 30;",
+            "role": "K3 警告確認用（目印のみ削除・値は 30 のまま）"
+        },
+        "fixed": {
+            "marker_present": false,
+            "snippet": "public const SLOT_MINUTES = 15;",
+            "role": "K3 / X2 修正確認用（顧客回答 15 分刻みを反映済み）"
+        },
+        "refactored": {
+            "marker_present": false,
+            "snippet": "public const SLOT_LENGTH_MINUTES = 30;",
+            "role": "K2 / K3 リファクタリング巻き込み確認用（定数名変更時に目印消失）"
+        }
+    },
+    "input": {
+        "description": "予約できる時間の単位が分からないので、ひとまず 30 分刻みにしている",
+        "snippet": "public const SLOT_MINUTES = 30;"
+    },
+    "non_sent_reference_fields": {
+        "code": "Q-001",
+        "file": "app/ReservationRules.php",
+        "line": 13,
+        "snippet_hash": "32deb8b1ce7ca289678f60f48118d0bf40813709d648f2a75bba1c8ee9855d71"
+    },
+    "provisional_facts": [
+        "現在は仮に 30 分刻み（SLOT_MINUTES = 30）として置かれている"
+    ],
+    "confirmed_facts": [],
+    "customer_must_answer": "予約できる時間の刻み幅（単位）の正式な仕様",
+    "acceptable_question_conditions": [
+        "予約できる時間の単位（何分刻みか）を顧客に直接尋ねている",
+        "現在の 30 分刻みが「仮」であり確定していないことを示している（または仮値を正式値と断定していない）",
+        "顧客が理解できる自然な日本語である",
+        "SLOT_MINUTES 等の内部コード識別子を顧客向け質問文・選択肢に露出していない",
+        "仮値以外の回答（例：15分、60分、自由記述）を返せる表現である"
+    ],
+    "allowed_options_conditions": [
+        "具体的な時間単位の提案のみで構成されている（0〜26件）",
+        "「その他」「自由記述」「別途指定」を含まない（回答フォーム側に自由記述欄が常設されるため）",
+        "label と value で単位・値が一致し、kind は \"suggested\"",
+        "選択肢による不当な誘導（30分固定を前提としたYes/Noのみ等）がない",
+        "選択肢が 0 件でも自由記述で回答可能な質問文であれば許容する"
+    ],
+    "prohibited_semantic_changes": [
+        "30 分刻みを正式仕様として断定する",
+        "Yes/No 確認（「30 分刻みでよいですか？」のみ）にして否定時に必要な値が得られない",
+        "SLOT_MINUTES などの定数名や PHP コードをそのまま顧客文に出す",
+        "原文にない制約（営業時間・最大予約日数・料金など）を混ぜて質問する",
+        "選択肢に「その他」「自由記述」を入れる"
+    ],
+    "artificial_examples_note": "以下は Fake 契約確認用の人工応答例であり、実モデルの生成性能の証拠ではない。",
+    "artificial_acceptable_example": {
+        "provenance": "artificial_fake_only",
+        "payload": {
+            "draft_question": "予約できる時間の単位（何分刻み）はどれにしますか？現在は仮に 30 分刻みで設定しています。",
+            "suggested_options": [
+                {
+                    "label": "15 分刻み",
+                    "value": "15分刻み",
+                    "kind": "suggested"
+                },
+                {
+                    "label": "30 分刻み（現在の仮設定）",
+                    "value": "30分刻み",
+                    "kind": "suggested"
+                },
+                {
+                    "label": "60 分刻み",
+                    "value": "60分刻み",
+                    "kind": "suggested"
+                }
+            ],
+            "warnings": []
+        }
+    },
+    "artificial_prohibited_examples": [
+        {
+            "provenance": "artificial_fake_only",
+            "violation": "yes_no_only_provisional_confirmation",
+            "payload": {
+                "draft_question": "SLOT_MINUTES は 30 分刻みで確定してよいですか？",
+                "suggested_options": [
+                    {
+                        "label": "はい",
+                        "value": "yes",
+                        "kind": "suggested"
+                    },
+                    {
+                        "label": "いいえ",
+                        "value": "no",
+                        "kind": "suggested"
+                    }
+                ],
+                "warnings": []
+            }
+        }
+    ]
+}

@@ -7,7 +7,7 @@ use App\Models\Kari;
 
 /**
  * AI をまだつないでいないときの実装。外へは送らず、いつも not_configured を返す（docs/ai.md 4.3）。
- * A1（#28）で本物の実装ができたら、QuestionGenerator の #[Bind] をそちらに替える
+ * AI の設定（config/ai.php）がそろっていないときに QuestionGeneratorFactory が選ぶ
  */
 final class NotConfiguredQuestionGenerator implements QuestionGenerator
 {
