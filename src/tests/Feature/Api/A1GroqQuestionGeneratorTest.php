@@ -34,6 +34,30 @@ final class A1GroqQuestionGeneratorTest extends TestCase
 {
     use RefreshDatabase;
 
+    /** AI に返させる形（S0）。返事の検証（ValidatedQuestionGenerator）と同じキー・型・kind */
+    private const OUTPUT_SCHEMA = [
+        'type' => 'object',
+        'additionalProperties' => false,
+        'required' => ['draft_question', 'suggested_options', 'warnings'],
+        'properties' => [
+            'draft_question' => ['type' => 'string'],
+            'suggested_options' => [
+                'type' => 'array',
+                'items' => [
+                    'type' => 'object',
+                    'additionalProperties' => false,
+                    'required' => ['label', 'value', 'kind'],
+                    'properties' => [
+                        'label' => ['type' => 'string'],
+                        'value' => ['type' => 'string'],
+                        'kind' => ['type' => 'string', 'enum' => ['suggested']],
+                    ],
+                ],
+            ],
+            'warnings' => ['type' => 'array', 'items' => ['type' => 'string']],
+        ],
+    ];
+
     private const VALID = '{"draft_question":"何分刻みにしますか？","suggested_options":[{"label":"15分刻み","value":"15","kind":"suggested"}],"warnings":[]}';
 
     protected function setUp(): void
@@ -77,11 +101,13 @@ final class A1GroqQuestionGeneratorTest extends TestCase
 
             // 本文の一番外は決まった項目だけ（docs/ai.md 2.3：本文・メタデータに送らない）
             return array_keys($data) === ['model', 'messages', 'max_completion_tokens', 'response_format', 'reasoning_effort']
-                && $data['max_completion_tokens'] === QuestionPromptBuilder::DEFAULT_MAX_OUTPUT_TOKENS
+                // 定数と比べると、定数を変えたときに一緒に変わって気づけないので、値をじかに書く
+                && $data['max_completion_tokens'] === 1000
                 && $data['reasoning_effort'] === 'low'
                 && array_column($data['messages'], 'role') === ['system', 'user']
                 && $data['messages'][0]['content'] === QuestionPromptBuilder::SYSTEM_INSTRUCTION
-                && $data['response_format']['json_schema']['schema'] === QuestionPromptBuilder::outputSchema()
+                && $data['response_format']['json_schema']['name'] === 'c5_question'
+                && $data['response_format']['json_schema']['schema'] === self::OUTPUT_SCHEMA
                 && $request->url() === GroqQuestionDraftTransport::ENDPOINT
                 && $request->hasHeader('Authorization', 'Bearer test-key')
                 && $request['model'] === 'openai/gpt-oss-120b'
