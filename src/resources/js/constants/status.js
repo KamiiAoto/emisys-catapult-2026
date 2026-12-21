@@ -43,7 +43,8 @@ export const STATUS_KINDS = {
 
 // 仮置きの履歴のきっかけ（API 仕様 2章の cause）。仮置き詳細（F4）の履歴の表に出す
 export const KARI_HISTORY_CAUSE = {
-    import: '取込みで見つかった',
+    // 取込みで見つかった（→ 未質問）と、取込みで直ったと判定した（→ 修正済み。X2 #44）の両方に使う
+    import: '取込み',
     question_sent: '質問を送った',
     question_withdrawn: '質問を取り下げた',
     answered: 'お客様が回答した',

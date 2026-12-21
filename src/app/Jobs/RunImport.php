@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Enums\ImportStatus;
 use App\Exceptions\ImportFailedException;
 use App\Models\Import;
+use App\Services\FixDetector;
 use App\Services\GithubRepository;
 use App\Services\ImportApplier;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -30,7 +31,7 @@ class RunImport implements ShouldQueue
 
     public function __construct(public readonly int $importId) {}
 
-    public function handle(GithubRepository $github, ImportApplier $applier): void
+    public function handle(GithubRepository $github, ImportApplier $applier, FixDetector $fixDetector): void
     {
         $import = Import::with('importer')->find($this->importId);
         if ($import === null || $import->status !== ImportStatus::Processing) {
@@ -43,7 +44,11 @@ class RunImport implements ShouldQueue
         try {
             $downloaded = $github->download($import->source, $import->importer?->github_token, $dir);
             $import->commit_sha = $downloaded['commit_sha'];
-            $applier->apply($import, $downloaded['root']);
+            // 読み取りを先にして、目印が見つからなかった仮置きの分だけ、GitHub に差分を聞く（X2 #44）
+            $read = $applier->read($downloaded['root']);
+            $markedCodes = array_values(array_unique(array_column($read['result']['markers'], 'code')));
+            $changes = $this->changes($fixDetector, $import, $downloaded['commit_sha'], $markedCodes);
+            $applier->applyRead($import, $downloaded['root'], $read, $changes);
         } catch (ImportFailedException $e) {
             self::markFailed($import, $e->getMessage());
         } catch (Throwable $e) {
@@ -51,6 +56,24 @@ class RunImport implements ShouldQueue
             self::markFailed($import, '取り込みの途中で失敗しました。もう一度取り込んでください。');
         } finally {
             File::deleteDirectory($dir);
+        }
+    }
+
+    /**
+     * 回答済みの仮置きの基準の取込みからの git の差分（X2 #44）。DB のロックを持つ前に、GitHub に聞いておく。
+     * 聞けなくても取込みは止めない（その仮置きは、自動では「修正済み」にしないだけ）
+     *
+     * @param  list<string>  $markedCodes
+     * @return array<int, array<string, list<int>|null>>
+     */
+    private function changes(FixDetector $fixDetector, Import $import, string $headSha, array $markedCodes): array
+    {
+        try {
+            return $fixDetector->fetch($import, $headSha, $markedCodes);
+        } catch (Throwable $e) {
+            report($e);
+
+            return [];
         }
     }
 
