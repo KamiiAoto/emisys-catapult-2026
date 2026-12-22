@@ -24,6 +24,8 @@ const props = defineProps({
     aiRevision: { type: Number, default: 0 },
     // 親が AI で作り直している間は、ボタンを押せないようにする
     busy: { type: Boolean, default: false },
+    // 親が AI で作り直している間は、「AI で作り直す」のボタンに「作っています」を出す
+    generating: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(['saved', 'sent', 'send-failed', 'regenerate', 'cancel']);
@@ -357,10 +359,11 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
             <BaseButton
                 variant="secondary"
                 class="mt-2"
+                :loading="generating"
                 :disabled="locked"
                 @click="emit('regenerate')"
             >
-                AI で作り直す
+                {{ generating ? 'AI が作っています…' : 'AI で作り直す' }}
             </BaseButton>
         </div>
 
@@ -560,10 +563,11 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
             <BaseButton
                 v-if="question && !question.ai_stale"
                 variant="secondary"
+                :loading="generating"
                 :disabled="locked"
                 @click="emit('regenerate')"
             >
-                AI で作り直す
+                {{ generating ? 'AI が作っています…' : 'AI で作り直す' }}
             </BaseButton>
             <BaseButton
                 v-if="!question"
