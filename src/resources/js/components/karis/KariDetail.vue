@@ -16,6 +16,7 @@ import { KARI_HISTORY_CAUSE } from '../../constants/status';
 import { formatDateTime } from '../../utils/datetime';
 import { kariAdvice } from '../../utils/kariAdvice';
 import { serverTrim } from '../../utils/serverTrim';
+import BackLink from '../ui/BackLink.vue';
 import BaseButton from '../ui/BaseButton.vue';
 import DataTable from '../ui/DataTable.vue';
 import StatusBadge from '../ui/StatusBadge.vue';
@@ -495,12 +496,9 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
         </p>
 
         <template v-else-if="kari">
-            <RouterLink
-                :to="{ name: 'karis.index', params: { project: kari.project_id } }"
-                class="text-sm text-blue-700 underline hover:text-blue-900"
-            >
-                ← 仮置き一覧
-            </RouterLink>
+            <BackLink :to="{ name: 'karis.index', params: { project: kari.project_id } }">
+                仮置き一覧に戻る
+            </BackLink>
 
             <!-- 読み直し（reload）だけが失敗したとき。前に読んだ内容と、送った後の回答用のリンクは出したままにする（PR #73 のレビュー F） -->
             <p

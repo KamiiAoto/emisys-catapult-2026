@@ -9,6 +9,7 @@ import { useRoute } from 'vue-router';
 import { api } from '../api/client';
 import ImportSummary from '../components/projects/ImportSummary.vue';
 import MemberPanel from '../components/projects/MemberPanel.vue';
+import BackLink from '../components/ui/BackLink.vue';
 import BaseButton from '../components/ui/BaseButton.vue';
 import DataTable from '../components/ui/DataTable.vue';
 import StatusBadge from '../components/ui/StatusBadge.vue';
@@ -293,12 +294,9 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
         </p>
 
         <template v-else-if="project">
-            <RouterLink
-                :to="{ name: 'projects.index' }"
-                class="text-sm text-blue-700 underline hover:text-blue-900"
-            >
-                ← プロジェクト一覧に戻る
-            </RouterLink>
+            <BackLink :to="{ name: 'projects.index' }">
+                プロジェクト一覧に戻る
+            </BackLink>
 
             <header class="space-y-1">
                 <div class="flex flex-wrap items-center gap-3">

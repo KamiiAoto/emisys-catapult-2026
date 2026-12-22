@@ -8,6 +8,7 @@ import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../api/client';
 import QuestionAnswer from '../components/karis/QuestionAnswer.vue';
+import BackLink from '../components/ui/BackLink.vue';
 import BaseButton from '../components/ui/BaseButton.vue';
 import StatusBadge from '../components/ui/StatusBadge.vue';
 import { useApiGet } from '../composables/useApiGet';
@@ -114,12 +115,9 @@ watch(() => route.params.question, () => {
         </p>
 
         <template v-else-if="question">
-            <RouterLink
-                :to="{ name: 'karis.show', params: { kari: question.kari.id } }"
-                class="text-sm text-blue-700 underline hover:text-blue-900"
-            >
-                ← 仮置き {{ question.kari.code }} に戻る
-            </RouterLink>
+            <BackLink :to="{ name: 'karis.show', params: { kari: question.kari.id } }">
+                仮置き {{ question.kari.code }} に戻る
+            </BackLink>
 
             <header class="flex flex-wrap items-center gap-3">
                 <h1 class="text-2xl font-semibold">

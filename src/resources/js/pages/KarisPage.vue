@@ -7,6 +7,7 @@
 //   取っておく（予約する）わけではないので、目安だと分かる言葉で出す（#72 のレビュー）
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import BackLink from '../components/ui/BackLink.vue';
 import BaseButton from '../components/ui/BaseButton.vue';
 import DataTable from '../components/ui/DataTable.vue';
 import StatusBadge from '../components/ui/StatusBadge.vue';
@@ -139,12 +140,9 @@ function openKari(row, event) {
 
 <template>
     <section class="space-y-6">
-        <RouterLink
-            :to="{ name: 'projects.index' }"
-            class="text-sm text-blue-700 underline hover:text-blue-900"
-        >
-            ← プロジェクト一覧
-        </RouterLink>
+        <BackLink :to="{ name: 'projects.index' }">
+            プロジェクト一覧に戻る
+        </BackLink>
 
         <header>
             <h1 class="text-2xl font-semibold">
