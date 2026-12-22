@@ -308,6 +308,8 @@ const writingByHand = ref(false);
 // AI で作った・作り直した回数。下書きの欄（QuestionDraftEditor）は、これが変わると、入力欄を AI の案に置き換える。
 // 前と同じ案が返っても置き換える（確認の文のとおり＝PR #73 のレビュー C）
 const aiRevision = ref(0);
+// いま AI の案が入ったばかりの下書きの ID。知らせを出すのに使い、保存する・もう一度作ると消す
+const aiFilledId = ref(null);
 
 async function generate() {
     if (pending.generating || waitingOther.value) {
@@ -315,6 +317,7 @@ async function generate() {
     }
     createError.value = '';
     aiFailure.value = '';
+    aiFilledId.value = null;
     await withKariPending(pending, 'generating', owner, async () => {
         try {
             // 下書きが出ているときだけ、その draft_version を送る（7-1。見ていない下書きを AI の案で上書きしないため）
@@ -325,6 +328,7 @@ async function generate() {
             draftLoad++;
             draft.value = res.data;
             aiRevision.value++;
+            aiFilledId.value = res.data.id;
             writingByHand.value = false;
             await reload();
         } catch (e) {
@@ -361,8 +365,9 @@ async function onSaved(question) {
     draftLoad++;
     draft.value = question;
     writingByHand.value = false;
-    // 手で書いて保存できたら、AI で作れなかった知らせは消す
+    // 保存できたら、AI で作れなかった・AI の案が入った知らせは消す
     aiFailure.value = '';
+    aiFilledId.value = null;
     // 送る途中の保存（7-4 の前）か。読み直す前に見る（読み直しの間に 7-4 が終わると、送った下書きを読みに行ってしまう＝PR #73 のレビュー）
     const whileSending = !!pending.sending;
     await reload();
@@ -795,6 +800,16 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         />
                         <span class="text-gray-700">{{ draft ? 'まだ送っていません。確かめて、直してから送ってください。' : '質問を手で書きます。' }}</span>
                     </p>
+                    <p
+                        v-if="draft && draft.id === aiFilledId"
+                        class="text-sm text-green-800"
+                        role="status"
+                    >
+                        ✓ AI の案が入りました。
+                        <template v-if="draft.ai_warnings.length">
+                            AI が付けた注意が {{ draft.ai_warnings.length }} 件あります。送る前に、下の「AI の案と注意」を開いて読んでください。
+                        </template>
+                    </p>
                     <QuestionDraftEditor
                         :key="kari.id"
                         :kari-id="kari.id"
@@ -802,6 +817,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         :owner="owner"
                         :ai-revision="aiRevision"
                         :busy="generating || waitingOther"
+                        :generating="generating"
                         @saved="onSaved"
                         @sent="onSent"
                         @send-failed="onSendFailed"
