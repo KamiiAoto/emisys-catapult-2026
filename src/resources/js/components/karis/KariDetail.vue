@@ -4,7 +4,8 @@
 // - 理由とほかの候補は、コードのコメントには書かず、この画面で入れる（PR #54）。お客様には見せず、AI にも送らない
 //   （AI に送るのは、仮置きの説明と目印のすぐ下のコードの 1 行だけ＝docs/ai.md 2.3・PR #56）
 // - 質問：AI で作る（7-1）か、手で書く（7-2）→ 下書きを直す（7-3）→ 送る（7-4）。AI で作れなかったときは、手で書く欄を開く
-//   1つの仮置きに、終わっていない質問（下書き・回答待ち）は1つまで。送った後・回答の後の中身は、質問詳細（F5）で見る
+//   1つの仮置きに、終わっていない質問（下書き・回答待ち）は1つまで。送った後の中身は質問詳細（F5）で見る。
+//   お客様の回答は、この画面にも出す（「修正済みにする」を押す画面で、直す中身を読めるように＝#196）
 // - 「修正済みにする」と、その取消し（6-4）。状態の履歴（いつ・誰が・何から何へ）
 // - コード構造グラフ（G5 #39・6-5）。取って描くのは KariGraphPanel.vue（描く部品は担当D の components/graph/KariGraph.vue）
 import { computed, reactive, ref, watch } from 'vue';
@@ -19,6 +20,7 @@ import BaseButton from '../ui/BaseButton.vue';
 import DataTable from '../ui/DataTable.vue';
 import StatusBadge from '../ui/StatusBadge.vue';
 import KariGraphPanel from './KariGraphPanel.vue';
+import QuestionAnswer from './QuestionAnswer.vue';
 import QuestionDraftEditor from './QuestionDraftEditor.vue';
 
 const props = defineProps({
@@ -285,6 +287,14 @@ async function loadDraft() {
     }
 }
 watch(() => draftSummary.value?.id, loadDraft, { immediate: true });
+
+// 回答の中身（7-5）。仮置きの questions には回答が来たかしか無い（6-2）ので、回答が来た質問を読む。
+// 質問は1往復で終わり、回答は後から変わらないので、仮置きを読み直しても、同じ質問の回答は読み直さない（URL が同じ間は呼ばない）
+const answeredSummary = computed(() => questions.value.find((q) => q.answered) ?? null);
+const { data: answeredQuestion, loading: answerLoading } = useApiGet(
+    () => (answeredSummary.value ? `/api/questions/${answeredSummary.value.id}` : ''),
+);
+const answer = computed(() => answeredQuestion.value?.data.answer ?? null);
 
 // AI で作れなかった理由（7-1 の ai_status。値は docs/api.md 7-1 の 6 つ）
 const AI_FAILURE = {
@@ -816,12 +826,31 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                 >
                     回答を待っています。回答が来ると、状態が「回答済み・未修正」に変わります。取り下げは、質問詳細の画面でできます。
                 </p>
-                <p
+                <div
                     v-else-if="kari.status === 'answered' || kari.status === 'fixed'"
-                    class="text-sm text-gray-700"
+                    class="space-y-2"
                 >
-                    回答が来ています。回答の中身は、下の質問の「質問詳細」で見られます（質問は1往復で終わります）。
-                </p>
+                    <h3 class="text-sm font-semibold">
+                        お客様の回答
+                    </h3>
+                    <QuestionAnswer
+                        v-if="answer"
+                        :answer="answer"
+                    />
+                    <p
+                        v-else-if="answerLoading"
+                        class="text-sm text-gray-500"
+                    >
+                        回答を読み込んでいます…
+                    </p>
+                    <p
+                        v-else
+                        class="text-sm text-red-700"
+                        role="alert"
+                    >
+                        回答の中身を読み込めませんでした。下の質問の「質問詳細」で見てください。
+                    </p>
+                </div>
 
                 <div v-if="questions.length">
                     <h3 class="text-sm font-semibold">

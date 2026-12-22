@@ -7,6 +7,7 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../api/client';
+import QuestionAnswer from '../components/karis/QuestionAnswer.vue';
 import BaseButton from '../components/ui/BaseButton.vue';
 import StatusBadge from '../components/ui/StatusBadge.vue';
 import { useApiGet } from '../composables/useApiGet';
@@ -267,27 +268,11 @@ watch(() => route.params.question, () => {
                 >
                     {{ noAnswerText }}
                 </p>
-                <dl
+                <QuestionAnswer
                     v-else
-                    class="mt-2 grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[10rem_1fr]"
-                >
-                    <dt class="text-gray-500">
-                        選んだ選択肢
-                    </dt>
-                    <dd>
-                        {{ question.answer.option_label ? `${question.answer.option_label}. ${question.answer.option_body}` : '選んでいません' }}
-                    </dd>
-                    <dt class="text-gray-500">
-                        自由記述
-                    </dt>
-                    <dd class="whitespace-pre-line">
-                        {{ question.answer.body || '書いていません' }}
-                    </dd>
-                    <dt class="text-gray-500">
-                        回答した人
-                    </dt>
-                    <dd>{{ question.answer.respondent_name || '名前の記入なし' }}</dd>
-                </dl>
+                    class="mt-2"
+                    :answer="question.answer"
+                />
             </div>
 
             <div
