@@ -870,8 +870,9 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                                 v-if="question.status === 'closed'"
                                 class="text-xs text-gray-600"
                             >（{{ question.answered ? '回答あり' : '取り下げ' }}）</span>
-                            <span class="min-w-0 flex-1 truncate">{{ question.body.split('\n')[0] || '（文なし）' }}</span>
-                            <span class="text-xs text-gray-500">{{ formatDateTime(question.created_at) }}</span>
+                            <!-- スマホの幅では、文を次の行に出す（同じ行だと 1〜2 文字しか見えない） -->
+                            <span class="order-last min-w-0 basis-full truncate sm:order-none sm:flex-1">{{ question.body.split('\n')[0] || '（文なし）' }}</span>
+                            <span class="ml-auto text-xs text-gray-500">{{ formatDateTime(question.created_at) }}</span>
                             <RouterLink
                                 :to="{ name: 'questions.show', params: { question: question.id } }"
                                 class="text-xs text-blue-700 underline hover:text-blue-900"
