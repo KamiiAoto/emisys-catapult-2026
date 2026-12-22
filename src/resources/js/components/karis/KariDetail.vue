@@ -4,7 +4,8 @@
 // - 理由とほかの候補は、コードのコメントには書かず、この画面で入れる（PR #54）。お客様には見せず、AI にも送らない
 //   （AI に送るのは、仮置きの説明と目印のすぐ下のコードの 1 行だけ＝docs/ai.md 2.3・PR #56）
 // - 質問：AI で作る（7-1）か、手で書く（7-2）→ 下書きを直す（7-3）→ 送る（7-4）。AI で作れなかったときは、手で書く欄を開く
-//   1つの仮置きに、終わっていない質問（下書き・回答待ち）は1つまで。送った後・回答の後の中身は、質問詳細（F5）で見る
+//   1つの仮置きに、終わっていない質問（下書き・回答待ち）は1つまで。送った後の中身は質問詳細（F5）で見る。
+//   お客様の回答は、この画面にも出す（「修正済みにする」を押す画面で、直す中身を読めるように＝#196）
 // - 「修正済みにする」と、その取消し（6-4）。状態の履歴（いつ・誰が・何から何へ）
 // - コード構造グラフ（G5 #39・6-5）。取って描くのは KariGraphPanel.vue（描く部品は担当D の components/graph/KariGraph.vue）
 import { computed, reactive, ref, watch } from 'vue';
@@ -15,10 +16,12 @@ import { KARI_HISTORY_CAUSE } from '../../constants/status';
 import { formatDateTime } from '../../utils/datetime';
 import { kariAdvice } from '../../utils/kariAdvice';
 import { serverTrim } from '../../utils/serverTrim';
+import BackLink from '../ui/BackLink.vue';
 import BaseButton from '../ui/BaseButton.vue';
 import DataTable from '../ui/DataTable.vue';
 import StatusBadge from '../ui/StatusBadge.vue';
 import KariGraphPanel from './KariGraphPanel.vue';
+import QuestionAnswer from './QuestionAnswer.vue';
 import QuestionDraftEditor from './QuestionDraftEditor.vue';
 
 const props = defineProps({
@@ -286,6 +289,14 @@ async function loadDraft() {
 }
 watch(() => draftSummary.value?.id, loadDraft, { immediate: true });
 
+// 回答の中身（7-5）。仮置きの questions には回答が来たかしか無い（6-2）ので、回答が来た質問を読む。
+// 質問は1往復で終わり、回答は後から変わらないので、仮置きを読み直しても、同じ質問の回答は読み直さない（URL が同じ間は呼ばない）
+const answeredSummary = computed(() => questions.value.find((q) => q.answered) ?? null);
+const { data: answeredQuestion, loading: answerLoading } = useApiGet(
+    () => (answeredSummary.value ? `/api/questions/${answeredSummary.value.id}` : ''),
+);
+const answer = computed(() => answeredQuestion.value?.data.answer ?? null);
+
 // AI で作れなかった理由（7-1 の ai_status。値は docs/api.md 7-1 の 6 つ）
 const AI_FAILURE = {
     not_configured: 'AI を使う設定がありません',
@@ -308,6 +319,8 @@ const writingByHand = ref(false);
 // AI で作った・作り直した回数。下書きの欄（QuestionDraftEditor）は、これが変わると、入力欄を AI の案に置き換える。
 // 前と同じ案が返っても置き換える（確認の文のとおり＝PR #73 のレビュー C）
 const aiRevision = ref(0);
+// いま AI の案が入ったばかりの下書きの ID。知らせを出すのに使い、保存する・もう一度作ると消す
+const aiFilledId = ref(null);
 
 async function generate() {
     if (pending.generating || waitingOther.value) {
@@ -315,6 +328,7 @@ async function generate() {
     }
     createError.value = '';
     aiFailure.value = '';
+    aiFilledId.value = null;
     await withKariPending(pending, 'generating', owner, async () => {
         try {
             // 下書きが出ているときだけ、その draft_version を送る（7-1。見ていない下書きを AI の案で上書きしないため）
@@ -325,6 +339,7 @@ async function generate() {
             draftLoad++;
             draft.value = res.data;
             aiRevision.value++;
+            aiFilledId.value = res.data.id;
             writingByHand.value = false;
             await reload();
         } catch (e) {
@@ -361,8 +376,9 @@ async function onSaved(question) {
     draftLoad++;
     draft.value = question;
     writingByHand.value = false;
-    // 手で書いて保存できたら、AI で作れなかった知らせは消す
+    // 保存できたら、AI で作れなかった・AI の案が入った知らせは消す
     aiFailure.value = '';
+    aiFilledId.value = null;
     // 送る途中の保存（7-4 の前）か。読み直す前に見る（読み直しの間に 7-4 が終わると、送った下書きを読みに行ってしまう＝PR #73 のレビュー）
     const whileSending = !!pending.sending;
     await reload();
@@ -485,12 +501,9 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
         </p>
 
         <template v-else-if="kari">
-            <RouterLink
-                :to="{ name: 'karis.index', params: { project: kari.project_id } }"
-                class="text-sm text-blue-700 underline hover:text-blue-900"
-            >
-                ← 仮置き一覧
-            </RouterLink>
+            <BackLink :to="{ name: 'karis.index', params: { project: kari.project_id } }">
+                仮置き一覧に戻る
+            </BackLink>
 
             <!-- 読み直し（reload）だけが失敗したとき。前に読んだ内容と、送った後の回答用のリンクは出したままにする（PR #73 のレビュー F） -->
             <p
@@ -795,6 +808,16 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         />
                         <span class="text-gray-700">{{ draft ? 'まだ送っていません。確かめて、直してから送ってください。' : '質問を手で書きます。' }}</span>
                     </p>
+                    <p
+                        v-if="draft && draft.id === aiFilledId"
+                        class="text-sm text-green-800"
+                        role="status"
+                    >
+                        ✓ AI の案が入りました。
+                        <template v-if="draft.ai_warnings.length">
+                            AI が付けた注意が {{ draft.ai_warnings.length }} 件あります。送る前に、下の「AI の案と注意」を開いて読んでください。
+                        </template>
+                    </p>
                     <QuestionDraftEditor
                         :key="kari.id"
                         :kari-id="kari.id"
@@ -802,6 +825,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         :owner="owner"
                         :ai-revision="aiRevision"
                         :busy="generating || waitingOther"
+                        :generating="generating"
                         @saved="onSaved"
                         @sent="onSent"
                         @send-failed="onSendFailed"
@@ -816,12 +840,31 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                 >
                     回答を待っています。回答が来ると、状態が「回答済み・未修正」に変わります。取り下げは、質問詳細の画面でできます。
                 </p>
-                <p
+                <div
                     v-else-if="kari.status === 'answered' || kari.status === 'fixed'"
-                    class="text-sm text-gray-700"
+                    class="space-y-2"
                 >
-                    回答が来ています。回答の中身は、下の質問の「質問詳細」で見られます（質問は1往復で終わります）。
-                </p>
+                    <h3 class="text-sm font-semibold">
+                        お客様の回答
+                    </h3>
+                    <QuestionAnswer
+                        v-if="answer"
+                        :answer="answer"
+                    />
+                    <p
+                        v-else-if="answerLoading"
+                        class="text-sm text-gray-500"
+                    >
+                        回答を読み込んでいます…
+                    </p>
+                    <p
+                        v-else
+                        class="text-sm text-red-700"
+                        role="alert"
+                    >
+                        回答の中身を読み込めませんでした。下の質問の「質問詳細」で見てください。
+                    </p>
+                </div>
 
                 <div v-if="questions.length">
                     <h3 class="text-sm font-semibold">
@@ -841,8 +884,9 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                                 v-if="question.status === 'closed'"
                                 class="text-xs text-gray-600"
                             >（{{ question.answered ? '回答あり' : '取り下げ' }}）</span>
-                            <span class="min-w-0 flex-1 truncate">{{ question.body.split('\n')[0] || '（文なし）' }}</span>
-                            <span class="text-xs text-gray-500">{{ formatDateTime(question.created_at) }}</span>
+                            <!-- スマホの幅では、文を次の行に出す（同じ行だと 1〜2 文字しか見えない） -->
+                            <span class="order-last min-w-0 basis-full truncate sm:order-none sm:flex-1">{{ question.body.split('\n')[0] || '（文なし）' }}</span>
+                            <span class="ml-auto text-xs text-gray-500">{{ formatDateTime(question.created_at) }}</span>
                             <RouterLink
                                 :to="{ name: 'questions.show', params: { question: question.id } }"
                                 class="text-xs text-blue-700 underline hover:text-blue-900"

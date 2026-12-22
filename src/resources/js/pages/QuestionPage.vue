@@ -7,10 +7,12 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../api/client';
+import QuestionAnswer from '../components/karis/QuestionAnswer.vue';
+import BackLink from '../components/ui/BackLink.vue';
 import BaseButton from '../components/ui/BaseButton.vue';
 import StatusBadge from '../components/ui/StatusBadge.vue';
 import { useApiGet } from '../composables/useApiGet';
-import { formatDateTime } from '../utils/datetime';
+import { formatDateTime, isOlderThanDays } from '../utils/datetime';
 
 const route = useRoute();
 // 別の質問へ移ると、新しい質問が返るまで data は null（useApiGet）＝前の質問を出したまま取り下げられることはない
@@ -38,6 +40,12 @@ const closedReason = computed(() => {
     return question.value.answer ? '回答あり' : '取り下げ';
 });
 
+// 送った質問の回答の期限が過ぎたか。過ぎると、お客様はリンクを開いても回答できない（8-1 の expired）。
+// 状態は「回答待ち」のまま変わらないので、画面で知らせる
+const expired = computed(
+    () => question.value?.status === 'sent' && isOlderThanDays(question.value.answer_url_expires_at, 0),
+);
+
 // 回答がまだ無いときに、回答の欄に出す文
 const noAnswerText = computed(() => {
     const q = question.value;
@@ -48,7 +56,9 @@ const noAnswerText = computed(() => {
         return 'まだ送っていません。';
     }
     if (q.status === 'sent') {
-        return 'まだ回答はありません。';
+        return expired.value
+            ? '期限までに回答はありませんでした。お客様は、このリンクからはもう回答できません。'
+            : 'まだ回答はありません。';
     }
     return '回答の前に取り下げました。';
 });
@@ -113,12 +123,9 @@ watch(() => route.params.question, () => {
         </p>
 
         <template v-else-if="question">
-            <RouterLink
-                :to="{ name: 'karis.show', params: { kari: question.kari.id } }"
-                class="text-sm text-blue-700 underline hover:text-blue-900"
-            >
-                ← 仮置き {{ question.kari.code }} に戻る
-            </RouterLink>
+            <BackLink :to="{ name: 'karis.show', params: { kari: question.kari.id } }">
+                仮置き {{ question.kari.code }} に戻る
+            </BackLink>
 
             <header class="flex flex-wrap items-center gap-3">
                 <h1 class="text-2xl font-semibold">
@@ -203,6 +210,12 @@ watch(() => route.params.question, () => {
                     </dt>
                     <dd class="mt-1">
                         {{ formatDateTime(question.answer_url_expires_at) }}
+                        <span
+                            v-if="expired"
+                            class="ml-1 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900"
+                        >
+                            過ぎています
+                        </span>
                     </dd>
                 </div>
                 <div>
@@ -267,27 +280,11 @@ watch(() => route.params.question, () => {
                 >
                     {{ noAnswerText }}
                 </p>
-                <dl
+                <QuestionAnswer
                     v-else
-                    class="mt-2 grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[10rem_1fr]"
-                >
-                    <dt class="text-gray-500">
-                        選んだ選択肢
-                    </dt>
-                    <dd>
-                        {{ question.answer.option_label ? `${question.answer.option_label}. ${question.answer.option_body}` : '選んでいません' }}
-                    </dd>
-                    <dt class="text-gray-500">
-                        自由記述
-                    </dt>
-                    <dd class="whitespace-pre-line">
-                        {{ question.answer.body || '書いていません' }}
-                    </dd>
-                    <dt class="text-gray-500">
-                        回答した人
-                    </dt>
-                    <dd>{{ question.answer.respondent_name || '名前の記入なし' }}</dd>
-                </dl>
+                    class="mt-2"
+                    :answer="question.answer"
+                />
             </div>
 
             <div

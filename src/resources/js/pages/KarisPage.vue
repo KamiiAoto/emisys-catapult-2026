@@ -7,6 +7,7 @@
 //   取っておく（予約する）わけではないので、目安だと分かる言葉で出す（#72 のレビュー）
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import BackLink from '../components/ui/BackLink.vue';
 import BaseButton from '../components/ui/BaseButton.vue';
 import DataTable from '../components/ui/DataTable.vue';
 import StatusBadge from '../components/ui/StatusBadge.vue';
@@ -119,16 +120,29 @@ const ADVICE_TEXT = {
 };
 
 const inputClass = 'block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600';
+
+// 行のどこを押しても、仮置きの詳細を開く（#196）。番号のリンクは、キーボードと「新しいタブで開く」のために残す。
+// リンクを行全体に重ねる CSS（tr を position: relative にする形）にしないのは、2026-04 より前の WebKit（Safari）では tr が基準にならず、
+// 違う行の仮置きが開くため（https://bugs.webkit.org/show_bug.cgi?id=240961）と、ファイル名をドラッグで選べなくなるため
+function openKari(row, event) {
+    // 行の中のリンク（番号・質問の「見る」）はリンクに任せる。文字を選んでいるときは開かない
+    if (event.target.closest('a') || window.getSelection()?.toString()) {
+        return;
+    }
+    const to = { name: 'karis.show', params: { kari: row.id } };
+    if (event.ctrlKey || event.metaKey) {
+        window.open(router.resolve(to).href, '_blank', 'noopener');
+        return;
+    }
+    router.push(to);
+}
 </script>
 
 <template>
     <section class="space-y-6">
-        <RouterLink
-            :to="{ name: 'projects.index' }"
-            class="text-sm text-blue-700 underline hover:text-blue-900"
-        >
-            ← プロジェクト一覧
-        </RouterLink>
+        <BackLink :to="{ name: 'projects.index' }">
+            プロジェクト一覧に戻る
+        </BackLink>
 
         <header>
             <h1 class="text-2xl font-semibold">
@@ -253,7 +267,9 @@ const inputClass = 'block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-
             <DataTable
                 :columns="columns"
                 :rows="rows"
+                row-class="cursor-pointer hover:bg-gray-50"
                 :empty-text="filtered ? '条件に合う仮置きはありません。' : 'まだ仮置きがありません。コードに目印を書いて取り込むと、ここに出ます。'"
+                @row-click="openKari"
             >
                 <template #cell-code="{ row }">
                     <RouterLink
@@ -310,7 +326,7 @@ const inputClass = 'block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-
                     </div>
                     <span
                         v-else
-                        class="text-gray-400"
+                        class="text-gray-500"
                     >—</span>
                 </template>
                 <template #cell-latest_question="{ row }">
@@ -327,7 +343,7 @@ const inputClass = 'block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-
                     </RouterLink>
                     <span
                         v-else
-                        class="text-gray-400"
+                        class="text-gray-500"
                     >まだ</span>
                 </template>
                 <template #cell-updated_at="{ row }">

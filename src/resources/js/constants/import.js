@@ -9,3 +9,6 @@ export const IMPORT_POLL_MAX_FAILURES = 3;
 
 // 最後の取込みから、この日数がたったら「古い」と目立たせる（API 仕様 5-1 で「F2 で決める」とされた値）
 export const IMPORT_STALE_DAYS = 7;
+
+// 取込みの結果に、はじめから出す警告の数。残りはボタンで出す（全部並べると、下の履歴とメンバーの欄まで遠くなる）
+export const IMPORT_WARNING_LIMIT = 10;

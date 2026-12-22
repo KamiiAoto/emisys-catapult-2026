@@ -3,6 +3,7 @@
 /*
  * 質問案を作る AI（A1 #178）。キーは .env だけに置く（docs/architecture.md）。
  * AI_PROVIDER・AI_MODEL・AI_API_KEY のどれかが空なら AI は呼ばず、7-1 は not_configured を返す
+ * （ただし、送るコードの 1 行を 1 つに選べない仮置きは invalid_input。docs/api.md 7-1）
  */
 return [
     // いま使えるのは groq だけ

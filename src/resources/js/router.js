@@ -7,6 +7,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { ApiError } from './api/ApiError';
 import { loadMe, me } from './api/auth';
+import { restoreScroll } from './utils/restoreScroll';
 
 const routes = [
     { path: '/', redirect: '/projects' },
@@ -76,6 +77,14 @@ const routes = [
 const router = createRouter({
     history: createWebHistory(),
     routes,
+    // 戻る・進むで来たときは、前に見ていた位置へ戻す。ほかの画面へ移ったときは上から見せる。
+    // 同じ画面で URL の条件だけが変わったとき（仮置き一覧の絞り込み）は動かさない
+    scrollBehavior(to, from, savedPosition) {
+        if (savedPosition) {
+            return restoreScroll(savedPosition.top, () => router.currentRoute.value.fullPath === to.fullPath);
+        }
+        return to.path === from.path ? false : { top: 0 };
+    },
 });
 
 // ログインしていないとき（GET /api/me が 401）は、ログイン画面へ戻す（F1 #14）。

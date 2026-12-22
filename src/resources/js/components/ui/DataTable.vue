@@ -7,12 +7,15 @@
 //       </template>
 //   </DataTable>
 // セルの中身を変えたい列は「#cell-列の key」の枠で書く。書かなければ値をそのまま出す。
+// 行を押して何かをする表では、@row-click（行, event）で受け取り、押せる見た目を row-class で付ける（例：仮置き一覧）。
 defineProps({
     columns: { type: Array, required: true },
     rows: { type: Array, required: true },
     rowKey: { type: String, default: 'id' },
+    rowClass: { type: String, default: '' },
     emptyText: { type: String, default: 'まだありません' },
 });
+defineEmits(['row-click']);
 </script>
 
 <template>
@@ -42,6 +45,8 @@ defineProps({
                 <tr
                     v-for="row in rows"
                     :key="row[rowKey]"
+                    :class="rowClass"
+                    @click="$emit('row-click', row, $event)"
                 >
                     <td
                         v-for="col in columns"
