@@ -57,6 +57,16 @@ function goneTextOf(e) {
 
 const goneText = computed(() => goneTextOf(sendGone.value ?? error.value));
 
+// 書いている間に使えなくなったとき（期限が過ぎた・取り下げられた・ほかの人が先に答えた）は、画面の入力を下に残して写せるようにする。
+// 送った返事が届かずにもう一度押したとき（1 回目は受け付け済み）も 410 になるので、「送れていません」とは書かない
+const unsent = computed(() => {
+    if (!sendGone.value) {
+        return null;
+    }
+    const option = page.value?.question.options.find((o) => o.id === optionId.value);
+    return { option: option ? `${option.label}. ${option.body}` : '', body: body.value.trim() };
+});
+
 // 入力
 const optionId = ref(null);
 const body = ref('');
@@ -132,6 +142,7 @@ async function submit() {
         }
         if (e.status === 410 || e.status === 404) {
             sendGone.value = e;
+            window.scrollTo(0, 0);
         } else if (e.status === 422) {
             fieldErrors.value = e.body?.errors ?? {};
             formError.value = '入力を確かめてください。';
@@ -157,18 +168,39 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 ring-1 ring-ins
             読み込んでいます…
         </p>
 
-        <div
-            v-else-if="goneText"
-            class="space-y-2 rounded bg-white p-6 ring-1 ring-gray-200"
-            role="alert"
-        >
-            <h1 class="text-xl font-semibold">
-                {{ goneText.title }}
-            </h1>
-            <p class="text-gray-700">
-                {{ goneText.body }}
-            </p>
-        </div>
+        <template v-else-if="goneText">
+            <div
+                class="space-y-2 rounded bg-white p-6 ring-1 ring-gray-200"
+                role="alert"
+            >
+                <h1 class="text-xl font-semibold">
+                    {{ goneText.title }}
+                </h1>
+                <p class="text-gray-700">
+                    {{ goneText.body }}
+                </p>
+            </div>
+            <div
+                v-if="unsent"
+                class="space-y-3 rounded bg-white p-6 ring-1 ring-gray-200"
+            >
+                <h2 class="font-semibold">
+                    この画面に書いた内容
+                </h2>
+                <p class="text-sm text-gray-600">
+                    このページを閉じると消えます。開発者に伝えたいときは、写してお使いください。
+                </p>
+                <p v-if="unsent.option">
+                    {{ unsent.option }}
+                </p>
+                <p
+                    v-if="unsent.body"
+                    class="whitespace-pre-line break-words"
+                >
+                    {{ unsent.body }}
+                </p>
+            </div>
+        </template>
 
         <div
             v-else-if="sent"
