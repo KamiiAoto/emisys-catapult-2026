@@ -11,7 +11,7 @@ import QuestionAnswer from '../components/karis/QuestionAnswer.vue';
 import BaseButton from '../components/ui/BaseButton.vue';
 import StatusBadge from '../components/ui/StatusBadge.vue';
 import { useApiGet } from '../composables/useApiGet';
-import { formatDateTime } from '../utils/datetime';
+import { formatDateTime, isOlderThanDays } from '../utils/datetime';
 
 const route = useRoute();
 // 別の質問へ移ると、新しい質問が返るまで data は null（useApiGet）＝前の質問を出したまま取り下げられることはない
@@ -39,6 +39,12 @@ const closedReason = computed(() => {
     return question.value.answer ? '回答あり' : '取り下げ';
 });
 
+// 送った質問の回答の期限が過ぎたか。過ぎると、お客様はリンクを開いても回答できない（8-1 の expired）。
+// 状態は「回答待ち」のまま変わらないので、画面で知らせる
+const expired = computed(
+    () => question.value?.status === 'sent' && isOlderThanDays(question.value.answer_url_expires_at, 0),
+);
+
 // 回答がまだ無いときに、回答の欄に出す文
 const noAnswerText = computed(() => {
     const q = question.value;
@@ -49,7 +55,9 @@ const noAnswerText = computed(() => {
         return 'まだ送っていません。';
     }
     if (q.status === 'sent') {
-        return 'まだ回答はありません。';
+        return expired.value
+            ? '期限までに回答はありませんでした。お客様は、このリンクからはもう回答できません。'
+            : 'まだ回答はありません。';
     }
     return '回答の前に取り下げました。';
 });
@@ -204,6 +212,12 @@ watch(() => route.params.question, () => {
                     </dt>
                     <dd class="mt-1">
                         {{ formatDateTime(question.answer_url_expires_at) }}
+                        <span
+                            v-if="expired"
+                            class="ml-1 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900"
+                        >
+                            過ぎています
+                        </span>
                     </dd>
                 </div>
                 <div>
