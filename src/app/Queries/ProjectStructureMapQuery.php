@@ -8,6 +8,7 @@ use App\Enums\ImportStatus;
 use App\Models\GraphRun;
 use App\Models\Import;
 use App\Models\Project;
+use App\Models\ReviewPrecedent;
 use App\MosaicCode\Evidence\A1CandidateInputBuilder;
 use App\MosaicCode\Evidence\CandidateEvidenceMatcher;
 use App\MosaicCode\Graph\GraphResult;
@@ -22,6 +23,8 @@ use App\MosaicCode\Graph\Traversal\TraversalInput;
 use App\MosaicCode\Graph\Traversal\TraversalLimits;
 use App\MosaicCode\Graph\Traversal\TraversalQuery;
 use App\MosaicCode\Graph\TypedEdge;
+use App\MosaicCode\Precedents\LocalRoleClassifier;
+use App\MosaicCode\Precedents\PrecedentMatcher;
 use App\Support\Graph\GraphInputException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -41,9 +44,9 @@ final class ProjectStructureMapQuery
     /**
      * @return array<string, mixed>
      */
-    public function get(Project $project, ?int $importId = null): array
+    public function get(Project $project, ?int $importId = null, bool $includePretrained = false): array
     {
-        return DB::transaction(function () use ($project, $importId): array {
+        return DB::transaction(function () use ($project, $importId, $includePretrained): array {
             $latestImportId = Import::query()
                 ->where('project_id', $project->id)
                 ->orderByDesc('id')
@@ -121,6 +124,8 @@ final class ProjectStructureMapQuery
             $nodeKeyByDbId = [];
             $nodeNameByDbId = [];
             $parentByChild = [];
+            $callsDbId = [];
+            $calledByDbId = [];
             foreach ($rawNodes as $n) {
                 $nodeKeyByDbId[(int) $n->id] = (string) $n->node_key;
                 $nodeNameByDbId[(int) $n->id] = (string) $n->name;
@@ -131,6 +136,15 @@ final class ProjectStructureMapQuery
                     $dstKey = $nodeKeyByDbId[(int) $e->target_node_id] ?? null;
                     if ($srcKey !== null && $dstKey !== null) {
                         $parentByChild[$dstKey] = $srcKey;
+                    }
+                } elseif ($e->type === 'CALLS') {
+                    $srcName = $nodeNameByDbId[(int) $e->source_node_id] ?? null;
+                    $dstName = $nodeNameByDbId[(int) $e->target_node_id] ?? null;
+                    if ($srcName !== null) {
+                        $calledByDbId[(int) $e->target_node_id][] = $srcName;
+                    }
+                    if ($dstName !== null) {
+                        $callsDbId[(int) $e->source_node_id][] = $dstName;
                     }
                 }
             }
@@ -275,6 +289,36 @@ final class ProjectStructureMapQuery
                 })
                 ->all();
             $evidenceMatcher = new CandidateEvidenceMatcher;
+            $precedentMatcher = new PrecedentMatcher;
+            $roleClassifier = new LocalRoleClassifier;
+            // Privacy boundary:
+            // - Human precedents: own project OR explicitly opted-in shared human patterns (default false).
+            // - Synthetic pretrain patterns: ONLY loaded into active classifier/matcher when $includePretrained === true.
+            $humanOnlyPrecedents = ReviewPrecedent::query()
+                ->with('feedbacks')
+                ->where('role_source', '!=', 'synthetic_pretrain')
+                ->where(function ($q) use ($project): void {
+                    $q->where('project_id', $project->id)
+                        ->orWhere('is_shared_pattern', true);
+                })
+                ->orderByDesc('id')
+                ->get();
+            $syntheticPrecedents = ReviewPrecedent::query()
+                ->with('feedbacks')
+                ->where('role_source', 'synthetic_pretrain')
+                ->orderByDesc('id')
+                ->get();
+            $allVisiblePrecedents = $humanOnlyPrecedents->concat($syntheticPrecedents)->values();
+            $visiblePrecedents = $includePretrained ? $allVisiblePrecedents : $humanOnlyPrecedents;
+            $syntheticTrainingCount = $syntheticPrecedents
+                ->filter(static fn (ReviewPrecedent $p): bool => $p->value_role !== 'unknown')
+                ->count();
+            $humanTrainingCount = $humanOnlyPrecedents
+                ->filter(static fn (ReviewPrecedent $p): bool => $p->value_role !== 'unknown')
+                ->count();
+            $withKnownCount = 0;
+            $withoutKnownCount = 0;
+            $pretrainedChangedCount = 0;
             $targetVersion = $import->declared_version;
             $targetScope = $import->declared_scope;
 
@@ -287,6 +331,7 @@ final class ProjectStructureMapQuery
             $g7RejectedCount = null;
             $candidateByKind = null;
             $candidateByAssessment = null;
+            $candidateByPredictedRole = null;
 
             if ($candidateScanStatus !== 'not_analyzed') {
                 $rawCands = DB::table('graph_review_candidates')
@@ -318,6 +363,17 @@ final class ProjectStructureMapQuery
                     'formal_agreed' => 0,
                     'technical_non_spec' => 0,
                     'insufficient_evidence' => 0,
+                ];
+                $candidateByPredictedRole = [
+                    'upper_limit' => 0,
+                    'lower_limit' => 0,
+                    'time_boundary' => 0,
+                    'technical_guard' => 0,
+                    'step_unit' => 0,
+                    'unit_rate' => 0,
+                    'business_multiplier' => 0,
+                    'technical_conversion' => 0,
+                    'unknown' => 0,
                 ];
                 foreach ($rawCands as $c) {
                     $g7Verified = (bool) $c->g7_verified;
@@ -392,6 +448,9 @@ final class ProjectStructureMapQuery
                         'status' => (string) $c->status,
                         'evidence_status' => (string) ($c->evidence_status ?? 'insufficient'),
                         'uncertainty_reason' => $c->uncertainty_reason !== null ? (string) $c->uncertainty_reason : null,
+                        'structural_features_json' => is_string($c->structural_features_json ?? null) ? json_decode($c->structural_features_json, true) : ($c->structural_features_json ?? null),
+                        'unresolved_relations' => is_string($c->unresolved_relations_json ?? null) ? (json_decode($c->unresolved_relations_json, true) ?: []) : (is_array($c->unresolved_relations_json ?? null) ? $c->unresolved_relations_json : []),
+                        'canonical_form' => $c->canonical_form ?? null,
                         'is_candidate_only' => (bool) $c->is_candidate_only,
                         'confirmed_kari' => (bool) $c->confirmed_kari,
                         'g7_verified' => true,
@@ -411,6 +470,37 @@ final class ProjectStructureMapQuery
                     ];
                     $evidenceMatch = $evidenceMatcher->match($candEntry, $evidenceDocs, $targetVersion, $targetScope);
                     $candEntry['evidence_match'] = $evidenceMatch;
+                    $usageRelations = [
+                        'enclosing_node' => $c->node_id !== null ? ($nodeNameByDbId[(int) $c->node_id] ?? null) : null,
+                        'called_by' => $c->node_id !== null ? array_values(array_unique($calledByDbId[(int) $c->node_id] ?? [])) : [],
+                        'calls' => $c->node_id !== null ? array_values(array_unique($callsDbId[(int) $c->node_id] ?? [])) : [],
+                    ];
+                    $rolePrediction = $roleClassifier->predict($candEntry, $usageRelations, $visiblePrecedents);
+                    $withoutPretrainedPred = $roleClassifier->predict($candEntry, $usageRelations, $humanOnlyPrecedents);
+                    $withPretrainedPred = $includePretrained
+                        ? $rolePrediction
+                        : $roleClassifier->predict($candEntry, $usageRelations, $allVisiblePrecedents);
+                    $rolePrediction['without_pretrained_role'] = $withoutPretrainedPred['predicted_role'];
+                    $rolePrediction['without_pretrained_label'] = $withoutPretrainedPred['role_label'];
+                    $rolePrediction['with_pretrained_role'] = $withPretrainedPred['predicted_role'];
+                    $rolePrediction['with_pretrained_label'] = $withPretrainedPred['role_label'];
+                    $rolePrediction['changed_by_pretraining'] = $withPretrainedPred['predicted_role'] !== $withoutPretrainedPred['predicted_role'];
+                    $rolePrediction['synthetic_training_count'] = $includePretrained ? $syntheticTrainingCount : 0;
+                    $rolePrediction['human_training_count'] = $humanTrainingCount;
+                    $rolePrediction['contains_synthetic_source'] = $includePretrained && $syntheticTrainingCount > 0;
+                    if ($withPretrainedPred['predicted_role'] !== 'unknown') {
+                        $withKnownCount++;
+                    }
+                    if ($withoutPretrainedPred['predicted_role'] !== 'unknown') {
+                        $withoutKnownCount++;
+                    }
+                    if ($rolePrediction['changed_by_pretraining']) {
+                        $pretrainedChangedCount++;
+                    }
+                    $candEntry['role_prediction'] = $rolePrediction;
+                    $candEntry['precedent_match'] = $precedentMatcher->match($candEntry, $visiblePrecedents, 3, $rolePrediction);
+                    $predRoleKey = (string) ($rolePrediction['predicted_role'] ?? 'unknown');
+                    $candidateByPredictedRole[$predRoleKey] = ($candidateByPredictedRole[$predRoleKey] ?? 0) + 1;
                     $assessKey = $evidenceMatch['assessment_status'];
                     $candidateByAssessment[$assessKey]++;
                     $candidates[] = $candEntry;
@@ -491,6 +581,16 @@ final class ProjectStructureMapQuery
                     'declared_scope' => $targetScope,
                     'evidence_doc_count' => count($evidenceDocs),
                 ],
+                'role_classifier_meta' => [
+                    'include_pretrained' => $includePretrained,
+                    'synthetic_training_count' => $includePretrained ? $syntheticTrainingCount : 0,
+                    'human_training_count' => $humanTrainingCount,
+                    'comparison' => [
+                        'with_pretrained_known_count' => $withKnownCount,
+                        'without_pretrained_known_count' => $withoutKnownCount,
+                        'changed_count' => $pretrainedChangedCount,
+                    ],
+                ],
                 'kari_scan' => [
                     'status' => 'completed',
                     'count' => count($karis),
@@ -514,6 +614,7 @@ final class ProjectStructureMapQuery
                     'g7_rejected_count' => $g7RejectedCount,
                     'candidate_by_kind' => $candidateByKind,
                     'candidate_by_assessment' => $candidateByAssessment,
+                    'candidate_by_predicted_role' => $candidateByPredictedRole,
                 ],
                 'nodes' => $nodes,
                 'edges' => $edges,
@@ -524,14 +625,14 @@ final class ProjectStructureMapQuery
     }
 
     /**
-     * 候補 ID に対して、同一取込み版の根拠文書＋保存済みグラフ辺から構造化 A1 入力を生成する。
-     * 外部 AI API は呼び出さない。PR-A では参考事例検索（PR-B）は未接続（precedentGuidance = null）。
+     * 候補 ID に対して、同一取込み版の根拠文書＋保存済みグラフ辺＋参考事例から構造化 A1 入力を生成する。
+     * 外部 AI API は呼び出さない。
      *
      * @return array<string, mixed>
      */
-    public function getA1Input(Project $project, int $candidateId): array
+    public function getA1Input(Project $project, int $candidateId, bool $includePretrained = false): array
     {
-        return DB::transaction(function () use ($project, $candidateId): array {
+        return DB::transaction(function () use ($project, $candidateId, $includePretrained): array {
             $candRow = DB::table('graph_review_candidates')
                 ->join('graph_runs', 'graph_runs.id', '=', 'graph_review_candidates.graph_run_id')
                 ->join('imports', 'imports.id', '=', 'graph_runs.import_id')
@@ -543,7 +644,7 @@ final class ProjectStructureMapQuery
                 throw new GraphInputException('candidate', 'このプロジェクトに属する候補を指定してください。');
             }
 
-            $map = $this->get($project, (int) $candRow->import_id);
+            $map = $this->get($project, (int) $candRow->import_id, $includePretrained);
             $matchedCandidate = null;
             foreach ($map['candidates'] ?? [] as $c) {
                 if (($c['db_id'] ?? null) === $candidateId) {
@@ -587,9 +688,105 @@ final class ProjectStructureMapQuery
                     'called_by' => array_values(array_unique($calledBy)),
                     'calls' => array_values(array_unique($calls)),
                 ],
-                precedentGuidance: null,
+                precedentGuidance: is_array($matchedCandidate['precedent_match'] ?? null) ? $matchedCandidate['precedent_match'] : null,
             );
         });
+    }
+
+    /**
+     * プロジェクトに属する G7 検証済み候補を取得する。
+     *
+     * @return array<string, mixed>
+     */
+    public function findVerifiedCandidate(Project $project, int $candidateId, bool $includePretrained = false): array
+    {
+        $candRow = DB::table('graph_review_candidates')
+            ->join('graph_runs', 'graph_runs.id', '=', 'graph_review_candidates.graph_run_id')
+            ->join('imports', 'imports.id', '=', 'graph_runs.import_id')
+            ->where('imports.project_id', $project->id)
+            ->where('graph_review_candidates.id', $candidateId)
+            ->select('graph_review_candidates.id', 'imports.id as import_id')
+            ->first();
+        if ($candRow === null) {
+            throw new GraphInputException('candidate', 'このプロジェクトに属する候補を指定してください。');
+        }
+
+        $map = $this->get($project, (int) $candRow->import_id, $includePretrained);
+        foreach ($map['candidates'] ?? [] as $c) {
+            if (($c['db_id'] ?? null) === $candidateId) {
+                return $c;
+            }
+        }
+
+        throw new GraphInputException('candidate', 'G7 検証済みの候補が見つかりません。');
+    }
+
+    /**
+     * 候補に対する類似参考事例・役割推定結果を返す。
+     *
+     * @return array<string, mixed>
+     */
+    public function getPrecedentsForCandidate(Project $project, int $candidateId, bool $includePretrained = false): array
+    {
+        $matched = $this->findVerifiedCandidate($project, $candidateId, $includePretrained);
+
+        return $matched['precedent_match'];
+    }
+
+    /**
+     * 候補が属する包含ノードおよび呼出関係（特徴抽出用）を返す。
+     *
+     * @return array{enclosing_node: ?string, called_by: list<string>, calls: list<string>}
+     */
+    public function getUsageRelationsForCandidate(Project $project, int $candidateId): array
+    {
+        $candRow = DB::table('graph_review_candidates')
+            ->join('graph_runs', 'graph_runs.id', '=', 'graph_review_candidates.graph_run_id')
+            ->join('imports', 'imports.id', '=', 'graph_runs.import_id')
+            ->where('imports.project_id', $project->id)
+            ->where('graph_review_candidates.id', $candidateId)
+            ->select('graph_review_candidates.node_id', 'graph_review_candidates.graph_run_id')
+            ->first();
+        if ($candRow === null || $candRow->node_id === null) {
+            return ['enclosing_node' => null, 'called_by' => [], 'calls' => []];
+        }
+
+        $nodeId = (int) $candRow->node_id;
+        $runId = (int) $candRow->graph_run_id;
+        $nodeRow = DB::table('graph_nodes')->where('id', $nodeId)->first(['name']);
+        $callEdges = DB::table('graph_edges')
+            ->where('graph_run_id', $runId)
+            ->where('type', 'CALLS')
+            ->where(function ($q) use ($nodeId): void {
+                $q->where('source_node_id', $nodeId)->orWhere('target_node_id', $nodeId);
+            })
+            ->get(['source_node_id', 'target_node_id']);
+
+        $neighborIds = [];
+        foreach ($callEdges as $e) {
+            $neighborIds[] = (int) $e->source_node_id;
+            $neighborIds[] = (int) $e->target_node_id;
+        }
+        $names = $neighborIds !== []
+            ? DB::table('graph_nodes')->whereIn('id', array_values(array_unique($neighborIds)))->pluck('name', 'id')->all()
+            : [];
+
+        $calledBy = [];
+        $calls = [];
+        foreach ($callEdges as $e) {
+            if ((int) $e->target_node_id === $nodeId && isset($names[(int) $e->source_node_id])) {
+                $calledBy[] = (string) $names[(int) $e->source_node_id];
+            }
+            if ((int) $e->source_node_id === $nodeId && isset($names[(int) $e->target_node_id])) {
+                $calls[] = (string) $names[(int) $e->target_node_id];
+            }
+        }
+
+        return [
+            'enclosing_node' => $nodeRow !== null ? (string) $nodeRow->name : null,
+            'called_by' => array_values(array_unique($calledBy)),
+            'calls' => array_values(array_unique($calls)),
+        ];
     }
 
     /**
@@ -869,6 +1066,7 @@ final class ProjectStructureMapQuery
                 'declared_scope' => $import?->declared_scope,
                 'evidence_doc_count' => 0,
             ],
+            'role_classifier_meta' => null,
             'kari_scan' => ['status' => 'not_analyzed', 'count' => null],
             'candidate_scan' => [
                 'status' => 'not_analyzed',
@@ -889,6 +1087,7 @@ final class ProjectStructureMapQuery
                 'g7_rejected_count' => null,
                 'candidate_by_kind' => null,
                 'candidate_by_assessment' => null,
+                'candidate_by_predicted_role' => null,
             ],
             'nodes' => [],
             'edges' => [],

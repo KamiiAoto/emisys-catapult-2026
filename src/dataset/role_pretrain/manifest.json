@@ -1,0 +1,875 @@
+{
+    "dataset_version": "role_pretrain_v2",
+    "source_origin": "synthetic_pretrain",
+    "split_policy": "domain_and_template_disjoint",
+    "train_domains": [
+        "Booking",
+        "Warehouse",
+        "Subscription",
+        "Clinic"
+    ],
+    "eval_domains": [
+        "Manufacturing",
+        "Transit"
+    ],
+    "notes": [
+        "All labels are attached to candidates actually extracted by UnifiedComparisonExtractor and CalculationCandidateExtractor.",
+        "Eval split is strictly disjoint by business domain and coding template family and MUST NOT be used for training or threshold tuning.",
+        "Same literal values (10, 30, 60, 09:00) intentionally appear across conflicting roles to test structural discrimination.",
+        "unknown labels are never forced into known roles during training or evaluation."
+    ],
+    "train": [
+        {
+            "file": "app/BookingPolicies.php",
+            "match_kind": "direct",
+            "operator": ">=",
+            "token": "self::MAX_BOOKINGS",
+            "line": 36,
+            "role": "upper_limit",
+            "domain": "Booking",
+            "template": "if_err_append"
+        },
+        {
+            "file": "app/BookingPolicies.php",
+            "match_kind": "direct",
+            "operator": ">",
+            "token": "self::MAX_DAYS",
+            "line": 40,
+            "role": "upper_limit",
+            "domain": "Booking",
+            "template": "if_throw"
+        },
+        {
+            "file": "app/BookingPolicies.php",
+            "match_kind": "direct",
+            "operator": "<",
+            "token": "self::MIN_PARTY",
+            "line": 44,
+            "role": "lower_limit",
+            "domain": "Booking",
+            "template": "if_count_err_append"
+        },
+        {
+            "file": "app/BookingPolicies.php",
+            "match_kind": "direct",
+            "operator": "<",
+            "token": "self::MIN_MINUTES",
+            "line": 48,
+            "role": "lower_limit",
+            "domain": "Booking",
+            "template": "if_err_append"
+        },
+        {
+            "file": "app/BookingPolicies.php",
+            "match_kind": "direct",
+            "operator": "<",
+            "token": "self::OPEN_AT",
+            "line": 52,
+            "role": "time_boundary",
+            "domain": "Booking",
+            "template": "if_clock_lt"
+        },
+        {
+            "file": "app/BookingPolicies.php",
+            "match_kind": "direct",
+            "operator": ">",
+            "token": "self::CLOSE_AT",
+            "line": 56,
+            "role": "time_boundary",
+            "domain": "Booking",
+            "template": "if_clock_gt"
+        },
+        {
+            "file": "app/BookingPolicies.php",
+            "match_kind": "calc_direct",
+            "operator": "%",
+            "token": "self::STEP_MINS",
+            "line": 60,
+            "role": "step_unit",
+            "domain": "Booking",
+            "template": "mod_validation_err"
+        },
+        {
+            "file": "app/BookingPolicies.php",
+            "match_kind": "calc_var_hop",
+            "operator": "*",
+            "token": "$yenPerHour",
+            "line": 71,
+            "role": "unit_rate",
+            "domain": "Booking",
+            "template": "ceil_div_mul_var"
+        },
+        {
+            "file": "app/BookingPolicies.php",
+            "match_kind": "calc_literal",
+            "operator": "/",
+            "token": "60",
+            "line": 71,
+            "role": "technical_conversion",
+            "domain": "Booking",
+            "template": "div_minutes_60"
+        },
+        {
+            "file": "app/BookingPolicies.php",
+            "match_kind": "calc_direct",
+            "operator": "*",
+            "token": "self::BASE_UNIT_PRICE",
+            "line": 76,
+            "role": "unit_rate",
+            "domain": "Booking",
+            "template": "mul_int_const"
+        },
+        {
+            "file": "app/BookingPolicies.php",
+            "match_kind": "calc_direct",
+            "operator": "*",
+            "token": "self::WEEKEND_RATIO",
+            "line": 81,
+            "role": "business_multiplier",
+            "domain": "Booking",
+            "template": "round_mul_decimal"
+        },
+        {
+            "file": "app/BookingPolicies.php",
+            "match_kind": "calc_literal",
+            "operator": "/",
+            "token": "3600",
+            "line": 86,
+            "role": "technical_conversion",
+            "domain": "Booking",
+            "template": "floor_div_seconds"
+        },
+        {
+            "file": "app/ClinicPolicies.php",
+            "match_kind": "direct",
+            "operator": ">=",
+            "token": "self::DAILY_PATIENT_CAP",
+            "line": 39,
+            "role": "upper_limit",
+            "domain": "Clinic",
+            "template": "if_count_err_append"
+        },
+        {
+            "file": "app/ClinicPolicies.php",
+            "match_kind": "direct",
+            "operator": "<",
+            "token": "self::MIN_BUFFER_MINS",
+            "line": 43,
+            "role": "lower_limit",
+            "domain": "Clinic",
+            "template": "if_err_append"
+        },
+        {
+            "file": "app/ClinicPolicies.php",
+            "match_kind": "direct",
+            "operator": "<",
+            "token": "self::RECEPTION_START",
+            "line": 47,
+            "role": "time_boundary",
+            "domain": "Clinic",
+            "template": "if_clock_lt"
+        },
+        {
+            "file": "app/ClinicPolicies.php",
+            "match_kind": "direct",
+            "operator": ">",
+            "token": "self::RECEPTION_END",
+            "line": 51,
+            "role": "time_boundary",
+            "domain": "Clinic",
+            "template": "if_clock_gt"
+        },
+        {
+            "file": "app/ClinicPolicies.php",
+            "match_kind": "calc_direct",
+            "operator": "%",
+            "token": "self::VISIT_STEP",
+            "line": 55,
+            "role": "step_unit",
+            "domain": "Clinic",
+            "template": "mod_validation_err"
+        },
+        {
+            "file": "app/ClinicPolicies.php",
+            "match_kind": "calc_direct",
+            "operator": "%",
+            "token": "self::MOD_MARK",
+            "line": 113,
+            "role": "unknown",
+            "domain": "Clinic",
+            "template": "ambiguous_mod_flag"
+        },
+        {
+            "file": "app/ClinicPolicies.php",
+            "match_kind": "direct",
+            "operator": "===",
+            "token": "self::CODE_TAG_B",
+            "line": 59,
+            "role": "unknown",
+            "domain": "Clinic",
+            "template": "ambiguous_eq_flag"
+        },
+        {
+            "file": "app/ClinicPolicies.php",
+            "match_kind": "direct",
+            "operator": ">=",
+            "token": "self::SYNC_GUARD",
+            "line": 87,
+            "role": "technical_guard",
+            "domain": "Clinic",
+            "template": "while_usleep_return_false"
+        },
+        {
+            "file": "app/ClinicPolicies.php",
+            "match_kind": "direct",
+            "operator": "===",
+            "token": "self::DIAG_TIME",
+            "line": 98,
+            "role": "technical_guard",
+            "domain": "Clinic",
+            "template": "if_clock_eq_return_null"
+        },
+        {
+            "file": "app/ClinicPolicies.php",
+            "match_kind": "calc_var_hop",
+            "operator": "*",
+            "token": "self::CONSULT_RATE",
+            "line": 70,
+            "role": "unit_rate",
+            "domain": "Clinic",
+            "template": "ceil_div_mul_const_var"
+        },
+        {
+            "file": "app/ClinicPolicies.php",
+            "match_kind": "calc_literal",
+            "operator": "/",
+            "token": "60",
+            "line": 70,
+            "role": "technical_conversion",
+            "domain": "Clinic",
+            "template": "div_minutes_60"
+        },
+        {
+            "file": "app/ClinicPolicies.php",
+            "match_kind": "calc_direct",
+            "operator": "*",
+            "token": "self::AFTER_HOURS_FACTOR",
+            "line": 75,
+            "role": "business_multiplier",
+            "domain": "Clinic",
+            "template": "round_mul_decimal"
+        },
+        {
+            "file": "app/ClinicPolicies.php",
+            "match_kind": "calc_literal",
+            "operator": "/",
+            "token": "3600",
+            "line": 80,
+            "role": "technical_conversion",
+            "domain": "Clinic",
+            "template": "floor_div_seconds"
+        },
+        {
+            "file": "app/ClinicPolicies.php",
+            "match_kind": "calc_literal",
+            "operator": "+",
+            "token": "13",
+            "line": 107,
+            "role": "unknown",
+            "domain": "Clinic",
+            "template": "ambiguous_add"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "direct",
+            "operator": ">=",
+            "token": "self::SEAT_LIMIT",
+            "line": 43,
+            "role": "upper_limit",
+            "domain": "Subscription",
+            "template": "if_count_err_append"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "local_var_hop",
+            "operator": ">=",
+            "token": "self::PROJECT_MAX",
+            "line": 48,
+            "role": "upper_limit",
+            "domain": "Subscription",
+            "template": "var_hop_split_bool"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "direct",
+            "operator": "<",
+            "token": "self::MIN_SEATS",
+            "line": 53,
+            "role": "lower_limit",
+            "domain": "Subscription",
+            "template": "if_count_err_append"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "direct",
+            "operator": "<",
+            "token": "self::RENEWAL_AT",
+            "line": 57,
+            "role": "time_boundary",
+            "domain": "Subscription",
+            "template": "if_clock_lt"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "calc_direct",
+            "operator": "%",
+            "token": "self::CYCLE_UNIT",
+            "line": 61,
+            "role": "step_unit",
+            "domain": "Subscription",
+            "template": "mod_validation_err"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "calc_direct",
+            "operator": "%",
+            "token": "self::CHECKPOINT_EVERY",
+            "line": 143,
+            "role": "technical_guard",
+            "domain": "Subscription",
+            "template": "for_mod_sleep_continue"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "direct",
+            "operator": "===",
+            "token": "self::PLAN_CODE_A",
+            "line": 65,
+            "role": "unknown",
+            "domain": "Subscription",
+            "template": "ambiguous_eq_flag"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "direct",
+            "operator": ">=",
+            "token": "self::RETRY_MAX",
+            "line": 101,
+            "role": "technical_guard",
+            "domain": "Subscription",
+            "template": "while_usleep_return_false"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "literal_direct",
+            "operator": "<",
+            "token": "100",
+            "line": 112,
+            "role": "technical_guard",
+            "domain": "Subscription",
+            "template": "for_loop_cap"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "direct",
+            "operator": ">=",
+            "token": "self::BACKOFF_LIMIT",
+            "line": 114,
+            "role": "technical_guard",
+            "domain": "Subscription",
+            "template": "for_sleep_return_false"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "direct",
+            "operator": "===",
+            "token": "self::HEALTH_AT",
+            "line": 127,
+            "role": "technical_guard",
+            "domain": "Subscription",
+            "template": "if_clock_eq_return_null"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "calc_direct",
+            "operator": "*",
+            "token": "self::SEAT_UNIT_FEE",
+            "line": 74,
+            "role": "unit_rate",
+            "domain": "Subscription",
+            "template": "mul_int_const"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "calc_direct",
+            "operator": "*",
+            "token": "self::TAX_FACTOR",
+            "line": 79,
+            "role": "business_multiplier",
+            "domain": "Subscription",
+            "template": "round_mul_decimal"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "calc_direct",
+            "operator": "*",
+            "token": "self::ANNUAL_COEF",
+            "line": 84,
+            "role": "business_multiplier",
+            "domain": "Subscription",
+            "template": "round_mul_decimal"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "calc_literal",
+            "operator": "/",
+            "token": "60",
+            "line": 89,
+            "role": "technical_conversion",
+            "domain": "Subscription",
+            "template": "floor_div_seconds_60"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "calc_literal",
+            "operator": "/",
+            "token": "24",
+            "line": 94,
+            "role": "technical_conversion",
+            "domain": "Subscription",
+            "template": "round_div_hours_24"
+        },
+        {
+            "file": "app/PlanPolicies.php",
+            "match_kind": "calc_literal",
+            "operator": "+",
+            "token": "7",
+            "line": 136,
+            "role": "unknown",
+            "domain": "Subscription",
+            "template": "ambiguous_add"
+        },
+        {
+            "file": "app/WarehousePolicies.php",
+            "match_kind": "direct",
+            "operator": ">=",
+            "token": "self::BAY_CAP",
+            "line": 45,
+            "role": "upper_limit",
+            "domain": "Warehouse",
+            "template": "if_count_throw"
+        },
+        {
+            "file": "app/WarehousePolicies.php",
+            "match_kind": "direct",
+            "operator": ">",
+            "token": "self::STACK_HEIGHT",
+            "line": 49,
+            "role": "upper_limit",
+            "domain": "Warehouse",
+            "template": "if_err_append"
+        },
+        {
+            "file": "app/WarehousePolicies.php",
+            "match_kind": "direct",
+            "operator": "<",
+            "token": "self::CRATE_FLOOR",
+            "line": 53,
+            "role": "lower_limit",
+            "domain": "Warehouse",
+            "template": "if_count_err_append"
+        },
+        {
+            "file": "app/WarehousePolicies.php",
+            "match_kind": "direct",
+            "operator": "<",
+            "token": "self::WEIGHT_BASE",
+            "line": 57,
+            "role": "lower_limit",
+            "domain": "Warehouse",
+            "template": "if_throw"
+        },
+        {
+            "file": "app/WarehousePolicies.php",
+            "match_kind": "direct",
+            "operator": "<",
+            "token": "self::GATE_OPEN",
+            "line": 61,
+            "role": "time_boundary",
+            "domain": "Warehouse",
+            "template": "if_clock_lt"
+        },
+        {
+            "file": "app/WarehousePolicies.php",
+            "match_kind": "direct",
+            "operator": ">",
+            "token": "self::GATE_CUTOFF",
+            "line": 65,
+            "role": "time_boundary",
+            "domain": "Warehouse",
+            "template": "if_clock_gt"
+        },
+        {
+            "file": "app/WarehousePolicies.php",
+            "match_kind": "calc_direct",
+            "operator": "%",
+            "token": "self::PACK_STEP",
+            "line": 69,
+            "role": "step_unit",
+            "domain": "Warehouse",
+            "template": "mod_validation_err"
+        },
+        {
+            "file": "app/WarehousePolicies.php",
+            "match_kind": "calc_direct",
+            "operator": "%",
+            "token": "self::FLUSH_EVERY",
+            "line": 122,
+            "role": "technical_guard",
+            "domain": "Warehouse",
+            "template": "for_mod_usleep_continue"
+        },
+        {
+            "file": "app/WarehousePolicies.php",
+            "match_kind": "direct",
+            "operator": ">=",
+            "token": "self::POLL_LIMIT",
+            "line": 100,
+            "role": "technical_guard",
+            "domain": "Warehouse",
+            "template": "while_usleep_return_false"
+        },
+        {
+            "file": "app/WarehousePolicies.php",
+            "match_kind": "direct",
+            "operator": "===",
+            "token": "self::MUTE_AT",
+            "line": 111,
+            "role": "technical_guard",
+            "domain": "Warehouse",
+            "template": "if_clock_eq_return_null"
+        },
+        {
+            "file": "app/WarehousePolicies.php",
+            "match_kind": "calc_direct",
+            "operator": "*",
+            "token": "self::STORAGE_RATE",
+            "line": 78,
+            "role": "unit_rate",
+            "domain": "Warehouse",
+            "template": "mul_int_const"
+        },
+        {
+            "file": "app/WarehousePolicies.php",
+            "match_kind": "calc_direct",
+            "operator": "*",
+            "token": "self::HAZARD_MARKUP",
+            "line": 83,
+            "role": "business_multiplier",
+            "domain": "Warehouse",
+            "template": "round_mul_decimal"
+        },
+        {
+            "file": "app/WarehousePolicies.php",
+            "match_kind": "calc_direct",
+            "operator": "*",
+            "token": "self::DISCOUNT_RATE",
+            "line": 88,
+            "role": "business_multiplier",
+            "domain": "Warehouse",
+            "template": "round_mul_decimal"
+        },
+        {
+            "file": "app/WarehousePolicies.php",
+            "match_kind": "calc_literal",
+            "operator": "/",
+            "token": "60",
+            "line": 93,
+            "role": "technical_conversion",
+            "domain": "Warehouse",
+            "template": "floor_div_minutes_60"
+        }
+    ],
+    "eval": [
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "direct",
+            "operator": "<=",
+            "token": "self::PRESS_LOAD_A",
+            "line": 59,
+            "role": "upper_limit",
+            "domain": "Manufacturing",
+            "template": "reversed_le_err_append"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "local_var_hop",
+            "operator": ">=",
+            "token": "self::TANK_LEVEL_B",
+            "line": 64,
+            "role": "upper_limit",
+            "domain": "Manufacturing",
+            "template": "var_hop_split_bool"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "direct",
+            "operator": ">=",
+            "token": "self::STAGE_VAL_C",
+            "line": 69,
+            "role": "upper_limit",
+            "domain": "Manufacturing",
+            "template": "helper_count_throw"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "direct",
+            "operator": ">",
+            "token": "self::LOT_BASE_K",
+            "line": 73,
+            "role": "lower_limit",
+            "domain": "Manufacturing",
+            "template": "reversed_gt_count_err"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "direct",
+            "operator": "<",
+            "token": "self::TEMP_BASE_M",
+            "line": 77,
+            "role": "lower_limit",
+            "domain": "Manufacturing",
+            "template": "if_throw"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "direct",
+            "operator": ">",
+            "token": "self::SHIFT_BELL_A",
+            "line": 81,
+            "role": "time_boundary",
+            "domain": "Manufacturing",
+            "template": "reversed_gt_clock"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "direct",
+            "operator": ">",
+            "token": "self::SHIFT_END_B",
+            "line": 85,
+            "role": "time_boundary",
+            "domain": "Manufacturing",
+            "template": "if_clock_gt"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "calc_direct",
+            "operator": "%",
+            "token": "self::PITCH_SPAN_X",
+            "line": 89,
+            "role": "step_unit",
+            "domain": "Manufacturing",
+            "template": "mod_validation_err"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "calc_direct",
+            "operator": "%",
+            "token": "self::SPLIT_K",
+            "line": 153,
+            "role": "unknown",
+            "domain": "Manufacturing",
+            "template": "ambiguous_mod_flag"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "direct",
+            "operator": "===",
+            "token": "self::MODE_SIG_Q",
+            "line": 93,
+            "role": "unknown",
+            "domain": "Manufacturing",
+            "template": "ambiguous_eq_flag"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "direct",
+            "operator": ">=",
+            "token": "self::FACTOR_Z",
+            "line": 97,
+            "role": "unknown",
+            "domain": "Manufacturing",
+            "template": "unresolved_external_call"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "direct",
+            "operator": ">=",
+            "token": "self::PLC_PULSE_N",
+            "line": 127,
+            "role": "technical_guard",
+            "domain": "Manufacturing",
+            "template": "while_usleep_return_false"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "direct",
+            "operator": "===",
+            "token": "self::SENSOR_MUTE_AT",
+            "line": 138,
+            "role": "technical_guard",
+            "domain": "Manufacturing",
+            "template": "if_clock_eq_return_null"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "calc_var_hop",
+            "operator": "*",
+            "token": "self::UNIT_CHARGE_A",
+            "line": 108,
+            "role": "unit_rate",
+            "domain": "Manufacturing",
+            "template": "ceil_div_mul_const_var"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "calc_literal",
+            "operator": "/",
+            "token": "3600",
+            "line": 108,
+            "role": "technical_conversion",
+            "domain": "Manufacturing",
+            "template": "div_seconds_3600"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "calc_var_hop",
+            "operator": "*",
+            "token": "self::TIER_RATIO_B",
+            "line": 115,
+            "role": "business_multiplier",
+            "domain": "Manufacturing",
+            "template": "round_mul_var_decimal"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "calc_literal",
+            "operator": "/",
+            "token": "60",
+            "line": 120,
+            "role": "technical_conversion",
+            "domain": "Manufacturing",
+            "template": "floor_div_minutes_60"
+        },
+        {
+            "file": "app/KilnOperations.php",
+            "match_kind": "calc_literal",
+            "operator": "+",
+            "token": "9",
+            "line": 147,
+            "role": "unknown",
+            "domain": "Manufacturing",
+            "template": "ambiguous_add"
+        },
+        {
+            "file": "app/TransitRules.php",
+            "match_kind": "direct",
+            "operator": ">=",
+            "token": "self::CAR_LIMIT_V",
+            "line": 35,
+            "role": "upper_limit",
+            "domain": "Transit",
+            "template": "if_err_append"
+        },
+        {
+            "file": "app/TransitRules.php",
+            "match_kind": "direct",
+            "operator": "<",
+            "token": "self::MIN_PASS_W",
+            "line": 39,
+            "role": "lower_limit",
+            "domain": "Transit",
+            "template": "if_count_err_append"
+        },
+        {
+            "file": "app/TransitRules.php",
+            "match_kind": "direct",
+            "operator": "<",
+            "token": "self::FIRST_RUN_T",
+            "line": 43,
+            "role": "time_boundary",
+            "domain": "Transit",
+            "template": "if_clock_lt"
+        },
+        {
+            "file": "app/TransitRules.php",
+            "match_kind": "calc_direct",
+            "operator": "%",
+            "token": "self::HEADWAY_U",
+            "line": 47,
+            "role": "step_unit",
+            "domain": "Transit",
+            "template": "mod_validation_err"
+        },
+        {
+            "file": "app/TransitRules.php",
+            "match_kind": "calc_direct",
+            "operator": "%",
+            "token": "self::REPORT_EVERY",
+            "line": 92,
+            "role": "technical_guard",
+            "domain": "Transit",
+            "template": "for_mod_usleep_continue"
+        },
+        {
+            "file": "app/TransitRules.php",
+            "match_kind": "direct",
+            "operator": "===",
+            "token": "self::STATE_MARK_Z",
+            "line": 51,
+            "role": "unknown",
+            "domain": "Transit",
+            "template": "ambiguous_eq_flag"
+        },
+        {
+            "file": "app/TransitRules.php",
+            "match_kind": "direct",
+            "operator": ">=",
+            "token": "self::LINK_TRY_K",
+            "line": 79,
+            "role": "technical_guard",
+            "domain": "Transit",
+            "template": "while_usleep_return_false"
+        },
+        {
+            "file": "app/TransitRules.php",
+            "match_kind": "calc_literal",
+            "operator": "*",
+            "token": "60",
+            "line": 61,
+            "role": "unit_rate",
+            "domain": "Transit",
+            "template": "round_mul_int_60"
+        },
+        {
+            "file": "app/TransitRules.php",
+            "match_kind": "calc_direct",
+            "operator": "*",
+            "token": "self::PEAK_RATIO_P",
+            "line": 66,
+            "role": "business_multiplier",
+            "domain": "Transit",
+            "template": "round_mul_decimal"
+        },
+        {
+            "file": "app/TransitRules.php",
+            "match_kind": "calc_literal",
+            "operator": "/",
+            "token": "60",
+            "line": 72,
+            "role": "technical_conversion",
+            "domain": "Transit",
+            "template": "floor_div_seconds_60"
+        }
+    ]
+}

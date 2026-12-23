@@ -36,6 +36,7 @@
       "declared_scope": null,
       "evidence_doc_count": 0
     },
+    "role_classifier_meta": null,
     "kari_scan": {
       "status": "not_analyzed",
       "count": null
@@ -58,7 +59,8 @@
       "candidate_duplicate_count": null,
       "g7_rejected_count": null,
       "candidate_by_kind": null,
-      "candidate_by_assessment": null
+      "candidate_by_assessment": null,
+      "candidate_by_predicted_role": null
     },
     "nodes": [],
     "edges": [],

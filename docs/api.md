@@ -27,6 +27,7 @@
 | [`projects/structure-map.json`](../src/resources/api-examples/projects/structure-map.json) | 5-8 プロジェクト全体のコード構造マップ（生成済み `succeeded`） |
 | [`projects/structure-map-not-imported.json`](../src/resources/api-examples/projects/structure-map-not-imported.json) | 5-8 プロジェクト全体のコード構造マップ（未取込み `not_imported`） |
 | [`projects/structure-map-a1-input.json`](../src/resources/api-examples/projects/structure-map-a1-input.json) | 5-9 候補に対する構造化 A1 入力（読取り専用） |
+| [`precedents/index.json`](../src/resources/api-examples/precedents/index.json) | 5-10 確認方法の参考事例一覧 |
 | [`members/store.json`](../src/resources/api-examples/members/store.json) | 5-4 メンバーを足す |
 | [`imports/store.json`](../src/resources/api-examples/imports/store.json) | 5-5 取り込む（受け付けた直後） |
 | [`imports/index.json`](../src/resources/api-examples/imports/index.json) | 5-6 取込みの履歴 |
@@ -230,6 +231,7 @@ K3 で決めたこと（#31）：
 | コード構造グラフ | F4 #17（部品は G5 #39） | `GET /api/karis/{kari}/graph` | G5 #39 |
 | コード構造マップ（全体） | `StructureMapPage.vue` | `GET /api/projects/{project}/structure-map` | PR #218（G3/G5） |
 | 候補の構造化 A1 入力 | — | `GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input` | PR-A（G3統合候補・根拠照合） |
+| 参考事例・役割推定・評価・訂正 | `StructureMapPage.vue` | `GET /api/projects/{project}/precedents`・`GET / POST /api/projects/{project}/structure-map/candidates/{candidate}/precedents`・`PATCH /api/projects/{project}/precedents/{precedent}` | PR-B（構造認識・事例学習） |
 
 ---
 
@@ -404,6 +406,17 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 - 対象候補がこのプロジェクトに属さない場合、または G7 検証未通過の場合は 422（`errors.candidate`）。
 - 返る（200）：[`projects/structure-map-a1-input.json`](../src/resources/api-examples/projects/structure-map-a1-input.json)
 - PR-A 時点では参考事例検索（PR-B）は未接続のため、`reference_precedents.status` は常に `"no_match"` を返す。
+
+### 5-10. 参考事例・役割推定・評価・訂正（PR-B）
+
+確認方法のパターン（`review_precedents`）と評価履歴（`review_precedent_feedbacks`）を扱う。**自動確定・自動除外・他プロジェクトへの無断共有は行わない。**
+
+- `GET /api/projects/{project}/precedents`（`ProjectPolicy::view`）：自プロジェクトの人の事例＋明示共有（`is_shared_pattern: true`）の人の事例を返す。人工初期教師データ（`role_source: "synthetic_pretrain"`）は既定で含めず、`GRAPH_INCLUDE_PRETRAINED_ROLES=true` または `?include_pretrained=1` を明示したときのみ含める。例＝[`precedents/index.json`](../src/resources/api-examples/precedents/index.json)
+- `GET /api/projects/{project}/structure-map/candidates/{candidate}/precedents`（`ProjectPolicy::view`）：指定候補に対する類似事例・`next_checks` を返す（`facts_transferable: false` / `auto_confirmed: false` / `auto_excluded: false`）。
+- `POST /api/projects/{project}/structure-map/candidates/{candidate}/precedents`（`ProjectPolicy::update`）：構造特徴と独立 3 状態（`candidate_disposition` / `spec_decision_status` / `code_reflection_status`）を保存する。人の事例の `is_shared_pattern` は**既定 `false`（プロジェクト専用）**。
+- `PATCH /api/projects/{project}/precedents/{precedent}`（`ProjectPolicy::update`）：
+  - `feedback`（`helpful` / `not_helpful`）：追記専用で評価履歴に保存し、3 状態・正式値には影響しない。
+  - `value_role` 等の本体更新：所有プロジェクトのみ許可（非所有者の共有事例編集は 403、非共有の他プロジェクト事例は 404）。役割変更時は `role_correction_history` に履歴を追記する。
 
 ---
 
@@ -779,3 +792,4 @@ AI を使わずに下書きを作る。
 | 2026-12-21 | A2 #134 で、7-1 の外部の AI に送るコードの 1 行の選び方を決めた。1 つに選べないときは、AI を呼ばずに `invalid_input` で記録して 503 を返す。9章の行は、指紋の話だけにした。API の形は変えない |
 | 2026-12-23 | PR #218 のレビュー対応として、5-8（`GET /api/projects/{project}/structure-map`）と例 JSON（`projects/structure-map.json`・`projects/structure-map-not-imported.json`）を追加。`location_id` 区別、`FUNCTION` 表示、G8 逆方向 `CALLS` 影響可能性（`call_direction` / `impact_direction` 分離）、未リンク比較候補の位置づけ（新規仮置き確定ではない）を実装と同期 |
 | 2026-12-23 | PR-A（G3 統合候補・根拠文書照合）として、5-8 の応答項目（`declared_context`・`counts.candidate_by_kind`・`counts.candidate_by_assessment`・候補の由来/比較/根拠照合フィールド。既定 `scope` は `#218` と同じく `"app/*.php"`、`app/**/*.php` は `GRAPH_ALLOW_NESTED_APP_PHP` でオプトイン）を拡張し、5-9（`GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input`）と例 JSON（`projects/structure-map-a1-input.json`）を追加 |
+| 2026-12-23 | PR-B（構造認識・事例学習）として、5-8 に `role_classifier_meta`・`counts.candidate_by_predicted_role`・候補の `structural_features_json` / `unresolved_relations` / `canonical_form` / `role_prediction` / `precedent_match` を追加し、5-10（`/precedents` 一覧・候補照合・登録・評価・役割訂正）と例 JSON（`precedents/index.json`）を追加。人の事例は既定プロジェクト専用（`is_shared_pattern: false`）、人工初期教師データは既定 OFF のオプトイン |
