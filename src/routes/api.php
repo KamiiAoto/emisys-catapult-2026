@@ -30,6 +30,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // プロジェクト全体のコード構造マップ（読取り専用。既存 /karis/{kari}/graph は維持）
     Route::get('/projects/{project}/structure-map', [ProjectStructureMapController::class, 'show']);
+    Route::get('/projects/{project}/structure-map/candidates/{candidate}/a1-input', [ProjectStructureMapController::class, 'a1Input'])->whereNumber('candidate');
 
     // docs/api.md 6 章（B3 #22・G5 #39）
     Route::get('/projects/{project}/karis', [KariController::class, 'index']);

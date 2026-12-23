@@ -130,6 +130,7 @@ final class PhpProjectGraphExtractor
         array $rejectedEntries = [],
         bool $enumerationFailed = false,
         bool $sample = false,
+        bool $allowNestedAppPhp = false,
     ): PhpGraphExtractionResult {
         ksort($rawFilesByRelativePath, SORT_STRING);
 
@@ -172,8 +173,11 @@ final class PhpProjectGraphExtractor
         foreach ($combinedByPath as $normalizedPath => $sourceItem) {
             $limits->checkpoint();
             $exclusionReason = self::nonPhpExclusionReason($normalizedPath);
-            if ($sample && $exclusionReason === null && ! preg_match('~\Aapp/[^/]*\.php\z~', $normalizedPath)) {
-                $exclusionReason = 'outside_app_php';
+            if ($sample && $exclusionReason === null) {
+                $appPattern = $allowNestedAppPhp ? '~\Aapp/.+\.php\z~' : '~\Aapp/[^/]*\.php\z~';
+                if (! preg_match($appPattern, $normalizedPath)) {
+                    $exclusionReason = 'outside_app_php';
+                }
             }
 
             if ($sourceItem['kind'] === 'rejected') {

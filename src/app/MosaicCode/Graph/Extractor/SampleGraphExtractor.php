@@ -63,7 +63,7 @@ final readonly class SampleGraphExtractor
      *
      * @return array{graph: array<string, mixed>, node_keys_by_raw_id: array<string, string>}
      */
-    public function normalizeWithNodeKeyMap(PhpGraphExtractionResult $result): array
+    public function normalizeWithNodeKeyMap(PhpGraphExtractionResult $result, string $scope = 'app/*.php'): array
     {
         $data = $result->toArray();
         $data['schema_version'] = '0.1';
@@ -72,7 +72,7 @@ final readonly class SampleGraphExtractor
         $data['snapshot']['manifest_sha256'] = null;
 
         $coverage = &$data['coverage'];
-        $coverage['scope'] = 'app/*.php';
+        $coverage['scope'] = $scope;
         $coverage['dvb_verdict'] = $coverage['verdict'];
         unset($coverage['verdict'], $coverage['claimed_status']);
         $coverage['unsupported'] = [];

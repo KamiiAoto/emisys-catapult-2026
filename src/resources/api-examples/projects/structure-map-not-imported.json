@@ -31,6 +31,11 @@
       "truncated": false,
       "diagnostics": []
     },
+    "declared_context": {
+      "declared_version": null,
+      "declared_scope": null,
+      "evidence_doc_count": 0
+    },
     "kari_scan": {
       "status": "not_analyzed",
       "count": null
@@ -51,7 +56,9 @@
       "candidate_new_count": null,
       "candidate_overlap_count": null,
       "candidate_duplicate_count": null,
-      "g7_rejected_count": null
+      "g7_rejected_count": null,
+      "candidate_by_kind": null,
+      "candidate_by_assessment": null
     },
     "nodes": [],
     "edges": [],

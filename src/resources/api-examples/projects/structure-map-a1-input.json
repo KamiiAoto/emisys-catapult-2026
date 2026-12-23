@@ -1,0 +1,93 @@
+{
+  "data": {
+    "schema_version": "a1_candidate_input_v1",
+    "external_ai_called": false,
+    "auto_confirmed": false,
+    "requires_human_confirmation": true,
+    "assessment_status": "insufficient_evidence",
+    "status_label": "根拠不足（保留）",
+    "what_is_undecided": "実装値 60 (= 60) は比較条件で使用されているが、同版・同対象の根拠文書が不足しているため、正式仕様か仮置きかが未確定。",
+    "question_scope": {
+      "mode": "default",
+      "target_origin_symbol": "60",
+      "target_comparison_expression": "$reservation->minutes() / 60",
+      "target_file": "app/PriceCalculator.php",
+      "target_line": 15,
+      "target_offset": 391,
+      "target_version": "aaaaaaaaaaaa",
+      "sibling_candidates_excluded": [],
+      "scope_instruction": "質問対象はこの候補の未決仕様のみに限定し、無関係な周辺条件を根拠なく追加質問しないこと。"
+    },
+    "current_implementation": {
+      "file": "app/PriceCalculator.php",
+      "start_line": 15,
+      "end_line": 15,
+      "start_offset": 391,
+      "end_offset": 393,
+      "match_kind": "calc_literal",
+      "origin_symbol": "60",
+      "origin_value": "60",
+      "origin_status": "inline_literal",
+      "origin_location": {
+        "file": "app/PriceCalculator.php",
+        "start_line": 15,
+        "end_line": 15,
+        "start_offset": 391,
+        "end_offset": 393
+      },
+      "via": null,
+      "comparison_operator": "/",
+      "comparison_side": "right",
+      "comparison_expression": "$reservation->minutes() / 60",
+      "target_version": "aaaaaaaaaaaa",
+      "target_scope": null,
+      "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "import_id": 1,
+      "graph_run_id": 1
+    },
+    "usage": {
+      "enclosing_scope": "method:Sample\\ReservationApp\\PriceCalculator::price",
+      "enclosing_node": "Sample\\ReservationApp\\PriceCalculator::price",
+      "called_by": [],
+      "calls": [
+        "Sample\\ReservationApp\\Reservation::minutes"
+      ],
+      "comparison_snippet": "        return (int) ceil($reservation->minutes() / 60 * $yenPerHour);"
+    },
+    "verification_separation": {
+      "g7_code_verification": {
+        "verified": true,
+        "outcome": "candidate",
+        "classification": "candidate",
+        "scope": "php_code_position_quote_version_only",
+        "note": "G7 は PHP ソース上の位置・引用・版・包含ノードのみを検証し、設定値の意味や業務上の仮置き有無は保証しない。"
+      },
+      "config_origin_verification": {
+        "applicable": false,
+        "status": "not_applicable",
+        "file": null,
+        "line": null,
+        "key": null,
+        "value": null,
+        "sha256": null,
+        "note": "設定経由の候補ではないため対象外。"
+      }
+    },
+    "evidences": [],
+    "excluded_or_mismatched_evidences": [],
+    "missing_information": [
+      "no_same_version_basis_doc",
+      "formal_spec_vs_tentative_unconfirmed",
+      "decision_maker_confirmation_required"
+    ],
+    "reference_precedents": {
+      "status": "no_match",
+      "match_count": 0,
+      "matched_precedents": [],
+      "next_checks": [],
+      "facts_transferable": false,
+      "note": "該当する過去事例なし（正常）。確認方法は今回の根拠から判断してください。"
+    },
+    "input_hash": "13fb6bcf8e91c1c638c88d843b611b36b76ecec9527a8aba718dbdcfc5250d5d"
+  }
+}

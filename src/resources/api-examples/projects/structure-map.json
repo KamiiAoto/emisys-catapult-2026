@@ -56,27 +56,49 @@
       "truncated": false,
       "diagnostics": []
     },
+    "declared_context": {
+      "declared_version": null,
+      "declared_scope": null,
+      "evidence_doc_count": 0
+    },
     "kari_scan": {
       "status": "completed",
       "count": 10
     },
     "candidate_scan": {
       "status": "completed",
-      "count": 4,
-      "new_distinct_count": 1,
-      "overlap_kari_count": 2,
+      "count": 7,
+      "new_distinct_count": 3,
+      "overlap_kari_count": 3,
       "duplicate_same_site_count": 1,
-      "g7_rejected_count": 0
+      "g7_rejected_count": 2
     },
     "counts": {
       "known_kari_total": 10,
       "known_kari_in_scope": 7,
       "known_kari_out_of_scope": 3,
-      "candidate_total": 4,
-      "candidate_new_count": 1,
-      "candidate_overlap_count": 2,
+      "candidate_total": 7,
+      "candidate_new_count": 3,
+      "candidate_overlap_count": 3,
       "candidate_duplicate_count": 1,
-      "g7_rejected_count": 0
+      "g7_rejected_count": 2,
+      "candidate_by_kind": {
+        "direct": 4,
+        "local_var_hop": 0,
+        "config_hop": 0,
+        "literal_direct": 1,
+        "calc_direct": 1,
+        "calc_var_hop": 0,
+        "calc_config_hop": 0,
+        "calc_literal": 1
+      },
+      "candidate_by_assessment": {
+        "undecided": 0,
+        "conflicting_evidence": 0,
+        "formal_agreed": 0,
+        "technical_non_spec": 0,
+        "insufficient_evidence": 7
+      }
     },
     "nodes": [
       {
@@ -291,12 +313,116 @@
     "candidates": [
       {
         "id": "grc:1",
+        "db_id": 1,
+        "file": "app/PriceCalculator.php",
+        "start_line": 15,
+        "end_line": 15,
+        "start_offset": 391,
+        "end_offset": 393,
+        "constant_name": null,
+        "match_kind": "calc_literal",
+        "origin_info": {
+          "kind": "literal_int",
+          "symbol": "60",
+          "value": "60",
+          "status": "inline_literal",
+          "location": {
+            "file": "app/PriceCalculator.php",
+            "start_line": 15,
+            "end_line": 15,
+            "start_offset": 391,
+            "end_offset": 393
+          },
+          "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "via": null,
+        "comparison": {
+          "operator": "/",
+          "side": "right",
+          "expression": "$reservation->minutes() / 60"
+        },
+        "token": "60",
+        "operator": "/",
+        "side": "right",
+        "enclosing_scope": "method:Sample\\ReservationApp\\PriceCalculator::price",
+        "enclosing_node_id": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+        "full_line_quote": "        return (int) ceil($reservation->minutes() / 60 * $yenPerHour);",
+        "context_lines": [
+          {
+            "line": 15,
+            "text": "        return (int) ceil($reservation->minutes() / 60 * $yenPerHour);"
+          }
+        ],
+        "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "status": "review_candidate",
+        "evidence_status": "insufficient",
+        "uncertainty_reason": "inline_literal_role_unconfirmed",
+        "is_candidate_only": true,
+        "confirmed_kari": false,
+        "g7_verified": true,
+        "g7_outcome": "candidate",
+        "g7_classification": "candidate",
+        "g7_request_binding": "5555555555555555555555555555555555555555555555555555555555555555",
+        "overlaps_kari_code": null,
+        "overlap_reason": null,
+        "counts_as_new": true,
+        "site_group_key": "app/PriceCalculator.php:15:60",
+        "origin": "g3-unified-extractor-pr-a",
+        "evidence_note": "G7 参照検証済み（outcome=candidate / calc_literal）の未リンク比較候補（新規仮置き確定ではない）。目印直後の1行のみを既存KARIと照合するため、同じ目印の説明がカバーする関連定数も含まれうる。confirmed_kari=false。",
+        "evidence_match": {
+          "assessment_status": "insufficient_evidence",
+          "status_label": "根拠不足（保留）",
+          "target_version_used": null,
+          "target_scope_used": null,
+          "usable_evidences": [],
+          "excluded_evidences": [],
+          "config_origin_check": {
+            "applicable": false,
+            "status": "not_applicable",
+            "file": null,
+            "line": null,
+            "key": null,
+            "value": null,
+            "sha256": null,
+            "note": "設定経由の候補ではないため対象外。"
+          },
+          "missing_information": [
+            "no_same_version_basis_doc",
+            "formal_spec_vs_tentative_unconfirmed",
+            "decision_maker_confirmation_required"
+          ]
+        }
+      },
+      {
+        "id": "grc:2",
+        "db_id": 2,
         "file": "app/ReservationRules.php",
         "start_line": 42,
         "end_line": 42,
         "start_offset": 1100,
         "end_offset": 1116,
         "constant_name": "OPEN_HOUR",
+        "match_kind": "direct",
+        "origin_info": {
+          "kind": "class_const",
+          "symbol": "self::OPEN_HOUR",
+          "value": "9",
+          "status": "resolved_in_file",
+          "location": {
+            "file": "app/ReservationRules.php",
+            "start_line": 10,
+            "end_line": 10,
+            "start_offset": 200,
+            "end_offset": 225
+          },
+          "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "via": null,
+        "comparison": {
+          "operator": "<",
+          "side": "right",
+          "expression": "$startHour < self::OPEN_HOUR"
+        },
         "token": "self::OPEN_HOUR",
         "operator": "<",
         "side": "right",
@@ -311,6 +437,8 @@
         ],
         "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
         "status": "review_candidate",
+        "evidence_status": "insufficient",
+        "uncertainty_reason": "static_pattern_only_no_basis_doc",
         "is_candidate_only": true,
         "confirmed_kari": false,
         "g7_verified": true,
@@ -320,18 +448,63 @@
         "overlaps_kari_code": "Q-002",
         "overlap_reason": "same_constant_kari_overlap",
         "counts_as_new": false,
-        "site_group_key": "app/ReservationRules.php:42:OPEN_HOUR",
-        "origin": "g3-self-const-extractor-pr201",
-        "evidence_note": "G7 参照検証済み（outcome=candidate）。既知KARI Q-002 と重複（same_constant_kari_overlap）のため新規仮置きとして数えません。"
+        "site_group_key": "app/ReservationRules.php:42:self::OPEN_HOUR",
+        "origin": "g3-unified-extractor-pr-a",
+        "evidence_note": "G7 参照検証済み（outcome=candidate）。既知KARI Q-002 と重複（same_constant_kari_overlap）のため新規仮置きとして数えません。",
+        "evidence_match": {
+          "assessment_status": "insufficient_evidence",
+          "status_label": "根拠不足（保留）",
+          "target_version_used": null,
+          "target_scope_used": null,
+          "usable_evidences": [],
+          "excluded_evidences": [],
+          "config_origin_check": {
+            "applicable": false,
+            "status": "not_applicable",
+            "file": null,
+            "line": null,
+            "key": null,
+            "value": null,
+            "sha256": null,
+            "note": "設定経由の候補ではないため対象外。"
+          },
+          "missing_information": [
+            "no_same_version_basis_doc",
+            "formal_spec_vs_tentative_unconfirmed",
+            "decision_maker_confirmation_required"
+          ]
+        }
       },
       {
-        "id": "grc:2",
+        "id": "grc:3",
+        "db_id": 3,
         "file": "app/ReservationRules.php",
         "start_line": 42,
         "end_line": 42,
         "start_offset": 1132,
         "end_offset": 1148,
         "constant_name": "CLOSE_HOUR",
+        "match_kind": "direct",
+        "origin_info": {
+          "kind": "class_const",
+          "symbol": "self::CLOSE_HOUR",
+          "value": "18",
+          "status": "resolved_in_file",
+          "location": {
+            "file": "app/ReservationRules.php",
+            "start_line": 11,
+            "end_line": 11,
+            "start_offset": 230,
+            "end_offset": 257
+          },
+          "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "via": null,
+        "comparison": {
+          "operator": ">",
+          "side": "right",
+          "expression": "$endHour > self::CLOSE_HOUR"
+        },
         "token": "self::CLOSE_HOUR",
         "operator": ">",
         "side": "right",
@@ -346,6 +519,8 @@
         ],
         "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
         "status": "review_candidate",
+        "evidence_status": "insufficient",
+        "uncertainty_reason": "static_pattern_only_no_basis_doc",
         "is_candidate_only": true,
         "confirmed_kari": false,
         "g7_verified": true,
@@ -355,18 +530,63 @@
         "overlaps_kari_code": null,
         "overlap_reason": null,
         "counts_as_new": true,
-        "site_group_key": "app/ReservationRules.php:42:CLOSE_HOUR",
-        "origin": "g3-self-const-extractor-pr201",
-        "evidence_note": "G7 参照検証済み（outcome=candidate）の未リンク比較候補（新規仮置き確定ではない）。目印直後の1行のみを既存KARIと照合するため、同じ目印の説明がカバーする関連定数も含まれうる。confirmed_kari=false。"
+        "site_group_key": "app/ReservationRules.php:42:self::CLOSE_HOUR",
+        "origin": "g3-unified-extractor-pr-a",
+        "evidence_note": "G7 参照検証済み（outcome=candidate / direct）の未リンク比較候補（新規仮置き確定ではない）。目印直後の1行のみを既存KARIと照合するため、同じ目印の説明がカバーする関連定数も含まれうる。confirmed_kari=false。",
+        "evidence_match": {
+          "assessment_status": "insufficient_evidence",
+          "status_label": "根拠不足（保留）",
+          "target_version_used": null,
+          "target_scope_used": null,
+          "usable_evidences": [],
+          "excluded_evidences": [],
+          "config_origin_check": {
+            "applicable": false,
+            "status": "not_applicable",
+            "file": null,
+            "line": null,
+            "key": null,
+            "value": null,
+            "sha256": null,
+            "note": "設定経由の候補ではないため対象外。"
+          },
+          "missing_information": [
+            "no_same_version_basis_doc",
+            "formal_spec_vs_tentative_unconfirmed",
+            "decision_maker_confirmation_required"
+          ]
+        }
       },
       {
-        "id": "grc:3",
+        "id": "grc:4",
+        "db_id": 4,
         "file": "app/ReservationRules.php",
         "start_line": 42,
         "end_line": 42,
         "start_offset": 1165,
         "end_offset": 1181,
         "constant_name": "CLOSE_HOUR",
+        "match_kind": "direct",
+        "origin_info": {
+          "kind": "class_const",
+          "symbol": "self::CLOSE_HOUR",
+          "value": "18",
+          "status": "resolved_in_file",
+          "location": {
+            "file": "app/ReservationRules.php",
+            "start_line": 11,
+            "end_line": 11,
+            "start_offset": 230,
+            "end_offset": 257
+          },
+          "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "via": null,
+        "comparison": {
+          "operator": "===",
+          "side": "right",
+          "expression": "$endHour === self::CLOSE_HOUR"
+        },
         "token": "self::CLOSE_HOUR",
         "operator": "===",
         "side": "right",
@@ -381,6 +601,8 @@
         ],
         "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
         "status": "review_candidate",
+        "evidence_status": "insufficient",
+        "uncertainty_reason": "static_pattern_only_no_basis_doc",
         "is_candidate_only": true,
         "confirmed_kari": false,
         "g7_verified": true,
@@ -390,9 +612,32 @@
         "overlaps_kari_code": null,
         "overlap_reason": "same_site_duplicate_candidate",
         "counts_as_new": false,
-        "site_group_key": "app/ReservationRules.php:42:CLOSE_HOUR",
-        "origin": "g3-self-const-extractor-pr201",
-        "evidence_note": "G7 参照検証済み（outcome=candidate）。同一ファイル・同一行・同一定数の別比較式のため、新規件数へ二重計上せず出現位置を保持しています。"
+        "site_group_key": "app/ReservationRules.php:42:self::CLOSE_HOUR",
+        "origin": "g3-unified-extractor-pr-a",
+        "evidence_note": "G7 参照検証済み（outcome=candidate）。同一ファイル・同一行・同一由来の別比較式のため、新規件数へ二重計上せず出現位置を保持しています。",
+        "evidence_match": {
+          "assessment_status": "insufficient_evidence",
+          "status_label": "根拠不足（保留）",
+          "target_version_used": null,
+          "target_scope_used": null,
+          "usable_evidences": [],
+          "excluded_evidences": [],
+          "config_origin_check": {
+            "applicable": false,
+            "status": "not_applicable",
+            "file": null,
+            "line": null,
+            "key": null,
+            "value": null,
+            "sha256": null,
+            "note": "設定経由の候補ではないため対象外。"
+          },
+          "missing_information": [
+            "no_same_version_basis_doc",
+            "formal_spec_vs_tentative_unconfirmed",
+            "decision_maker_confirmation_required"
+          ]
+        }
       }
     ]
   }
