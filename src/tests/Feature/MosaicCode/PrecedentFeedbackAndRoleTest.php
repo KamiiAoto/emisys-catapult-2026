@@ -170,9 +170,10 @@ final class PrecedentFeedbackAndRoleTest extends TestCase
         self::assertSame(2, $after['matched_precedents'][0]['feedback_adjustment']);
         self::assertSame(0, $after['matched_precedents'][1]['feedback_adjustment']);
         self::assertStringContainsString('役立った 1 / 役立たなかった 0', $after['matched_precedents'][0]['ranking_change_note']);
-        self::assertFalse($after['facts_transferable']);
-        self::assertFalse($after['auto_confirmed']);
-        self::assertFalse($after['auto_excluded']);
+        self::assertJsonStringEqualsJsonString(
+            '{"facts_transferable":false,"auto_confirmed":false,"auto_excluded":false}',
+            json_encode(array_intersect_key($after, ['facts_transferable' => true, 'auto_confirmed' => true, 'auto_excluded' => true]), JSON_THROW_ON_ERROR),
+        );
         self::assertSame('Bの質問形式', $after['matched_precedents'][1]['question_pattern']);
 
         // Shared precedent本体 cannot be modified by another project (feedback only!)

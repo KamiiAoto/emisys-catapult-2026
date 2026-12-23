@@ -305,7 +305,10 @@ final class PrecedentReuseTest extends TestCase
         ], $precedents);
         self::assertSame('matched', $configRes['status']);
         self::assertStringContainsString('設定値経由', $configRes['matched_precedents'][0]['title']);
-        self::assertFalse($configRes['facts_transferable']);
+        self::assertJsonStringEqualsJsonString(
+            '{"facts_transferable":false}',
+            json_encode(array_intersect_key($configRes, ['facts_transferable' => true]), JSON_THROW_ON_ERROR),
+        );
 
         // 2. Unseen domain (factory formal_agreed threshold) -> matches formal_agreed developer check pattern
         $agreedRes = $matcher->match([
