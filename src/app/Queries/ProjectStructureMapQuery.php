@@ -291,6 +291,16 @@ final class ProjectStructureMapQuery
             $evidenceMatcher = new CandidateEvidenceMatcher;
             $precedentMatcher = new PrecedentMatcher;
             $roleClassifier = new LocalRoleClassifier;
+            $adoptedKariIdByCand = DB::table('karis')
+                ->where('project_id', $project->id)
+                ->whereNotNull('source_candidate_id')
+                ->pluck('id', 'source_candidate_id')
+                ->all();
+            $adoptedKariIdByCode = DB::table('karis')
+                ->where('project_id', $project->id)
+                ->where('source_type', 'candidate_adopted')
+                ->pluck('id', 'code')
+                ->all();
             // Privacy boundary:
             // - Human precedents: own project OR explicitly opted-in shared human patterns (default false).
             // - Synthetic pretrain patterns: ONLY loaded into active classifier/matcher when $includePretrained === true.
@@ -459,6 +469,11 @@ final class ProjectStructureMapQuery
                         'g7_request_binding' => $c->g7_request_binding,
                         'overlaps_kari_code' => $c->overlaps_kari_code,
                         'overlap_reason' => $c->overlap_reason,
+                        'adopted_kari_id' => isset($adoptedKariIdByCand[(int) $c->id])
+                            ? (int) $adoptedKariIdByCand[(int) $c->id]
+                            : (($c->overlap_reason === 'adopted_reconciled' && $c->overlaps_kari_code !== null && isset($adoptedKariIdByCode[(string) $c->overlaps_kari_code]))
+                                ? (int) $adoptedKariIdByCode[(string) $c->overlaps_kari_code]
+                                : null),
                         'counts_as_new' => $countsAsNew,
                         'site_group_key' => $c->file_path.':'.$c->start_line.':'.$originSymbol,
                         'origin' => (string) $c->origin,
@@ -466,7 +481,9 @@ final class ProjectStructureMapQuery
                             ? "G7 参照検証済み（outcome=candidate / {$matchKind}）の未リンク比較候補（新規仮置き確定ではない）。目印直後の1行のみを既存KARIと照合するため、同じ目印の説明がカバーする関連定数も含まれうる。confirmed_kari=false。"
                             : ($c->overlap_reason === 'same_site_duplicate_candidate'
                                 ? 'G7 参照検証済み（outcome=candidate）。同一ファイル・同一行・同一由来の別比較式のため、新規件数へ二重計上せず出現位置を保持しています。'
-                                : "G7 参照検証済み（outcome=candidate）。既知KARI {$c->overlaps_kari_code} と重複（{$c->overlap_reason}）のため新規仮置きとして数えません。"),
+                                : ($c->overlap_reason === 'adopted_reconciled'
+                                    ? "G7 参照検証済み（outcome=candidate）。再取込み照合で採用済み仮置き {$c->overlaps_kari_code} と同一候補（由来・使用位置・比較式・対象版）として対応付けました。"
+                                    : "G7 参照検証済み（outcome=candidate）。既知KARI {$c->overlaps_kari_code} と重複（{$c->overlap_reason}）のため新規仮置きとして数えません。")),
                     ];
                     $evidenceMatch = $evidenceMatcher->match($candEntry, $evidenceDocs, $targetVersion, $targetScope);
                     $candEntry['evidence_match'] = $evidenceMatch;

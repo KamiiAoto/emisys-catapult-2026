@@ -313,6 +313,24 @@ const GENERATE_CONFLICT = {
     changed_during_generation: '作っている間に、下書きか仮置きの情報が変わったので、AI の案は使いませんでした。',
 };
 
+function reconcileLabel(status) {
+    return ({
+        matched: '新版照合済み（変更なし）',
+        changed_matched: '新版照合済み（変更検知）',
+        ambiguous_hold: '対応不明のため保留（複数候補）',
+        not_found_hold: '対応不明のため保留（新版で見つからず）',
+    })[status] ?? status;
+}
+
+function reconcileClass(status) {
+    return ({
+        matched: 'border-emerald-300 bg-emerald-50 text-emerald-900',
+        changed_matched: 'border-sky-300 bg-sky-50 text-sky-950',
+        ambiguous_hold: 'border-amber-300 bg-amber-50 text-amber-950',
+        not_found_hold: 'border-amber-300 bg-amber-50 text-amber-950',
+    })[status] ?? 'border-slate-300 bg-slate-50 text-slate-800';
+}
+
 const createError = ref('');
 const aiFailure = ref('');
 const writingByHand = ref(false);
@@ -542,6 +560,18 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                     <h1 class="font-mono text-2xl font-semibold">
                         {{ kari.code }}
                     </h1>
+                    <span
+                        v-if="kari.source_type === 'candidate_adopted'"
+                        class="rounded border border-violet-300 bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-900"
+                    >
+                        候補採用（目印なし）
+                    </span>
+                    <span
+                        v-else
+                        class="rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700"
+                    >
+                        目印付き
+                    </span>
                     <StatusBadge
                         kind="kari"
                         :value="kari.status"
@@ -607,7 +637,13 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         </p>
                         <pre class="mt-1 overflow-x-auto rounded bg-gray-900 px-3 py-2 text-xs text-gray-100"><code>{{ location.snippet || '（目印の下にコードがありません）' }}</code></pre>
                         <p
-                            v-if="!location.marker_present"
+                            v-if="!location.marker_present && kari.source_type === 'candidate_adopted'"
+                            class="mt-1 text-xs text-violet-900"
+                        >
+                            目印なし候補から開発者が採用した箇所です（コード内に目印コメントはありません）。
+                        </p>
+                        <p
+                            v-else-if="!location.marker_present"
                             class="mt-1 text-xs text-red-800"
                         >
                             目印のコメントが消えています（コードはこの場所にあります）。
@@ -618,7 +654,93 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                     v-if="kari.locations.length"
                     class="text-xs text-gray-500"
                 >
-                    行の番号は、目印のすぐ下のコードの行です。
+                    {{ kari.source_type === 'candidate_adopted' ? '行の番号は、採用・照合された比較条件のコード行です。' : '行の番号は、目印のすぐ下のコードの行です。' }}
+                </p>
+                <div
+                    v-if="kari.reconcile_status"
+                    class="rounded border p-2.5 text-xs"
+                    :class="reconcileClass(kari.reconcile_status)"
+                >
+                    <p class="font-semibold">
+                        再取込み照合：{{ reconcileLabel(kari.reconcile_status) }}
+                    </p>
+                    <p
+                        v-if="kari.reconcile_note"
+                        class="mt-0.5"
+                    >
+                        {{ kari.reconcile_note }}
+                    </p>
+                </div>
+            </section>
+
+            <!-- 回答に基づく影響箇所（コード自動変更なし） -->
+            <section
+                v-if="kari.impact_guide && (kari.status === 'answered' || kari.status === 'fixed' || kari.source_type === 'candidate_adopted')"
+                :class="cardClass"
+                aria-labelledby="kari-impact"
+            >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h2
+                        id="kari-impact"
+                        class="font-semibold"
+                    >
+                        回答に基づく影響箇所（コード自動変更なし）
+                    </h2>
+                    <span class="rounded border border-slate-300 bg-slate-50 px-2 py-0.5 font-mono text-[10.5px] text-slate-700">
+                        auto_code_modified=false
+                    </span>
+                </div>
+                <dl class="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+                    <div v-if="kari.impact_guide.origin_symbol">
+                        <dt class="font-semibold text-gray-500">
+                            確認すべき定数・由来
+                        </dt>
+                        <dd class="font-mono text-gray-900">
+                            {{ kari.impact_guide.origin_symbol }}<span v-if="kari.impact_guide.origin_value !== null"> (= {{ kari.impact_guide.origin_value }})</span>
+                            <span
+                                v-if="kari.impact_guide.origin_location"
+                                class="block text-gray-600"
+                            >{{ kari.impact_guide.origin_location }}</span>
+                        </dd>
+                    </div>
+                    <div>
+                        <dt class="font-semibold text-gray-500">
+                            使用箇所・比較条件
+                        </dt>
+                        <dd class="font-mono text-gray-900">
+                            {{ kari.impact_guide.use_location }}
+                            <span class="block text-gray-700">{{ kari.impact_guide.comparison_expression }}</span>
+                        </dd>
+                    </div>
+                    <div v-if="kari.impact_guide.enclosing_node">
+                        <dt class="font-semibold text-gray-500">
+                            包含ノード
+                        </dt>
+                        <dd class="font-mono text-gray-900">
+                            {{ kari.impact_guide.enclosing_node }}
+                        </dd>
+                    </div>
+                    <div v-if="kari.impact_guide.related_callers?.length || kari.impact_guide.related_callees?.length">
+                        <dt class="font-semibold text-gray-500">
+                            関連処理（呼び出し元 / 先）
+                        </dt>
+                        <dd class="font-mono text-gray-800">
+                            <span v-if="kari.impact_guide.related_callers?.length">元: {{ kari.impact_guide.related_callers.join(', ') }}</span>
+                            <span
+                                v-if="kari.impact_guide.related_callees?.length"
+                                class="block"
+                            >先: {{ kari.impact_guide.related_callees.join(', ') }}</span>
+                        </dd>
+                    </div>
+                </dl>
+                <p
+                    v-if="kari.impact_guide.answer_summary"
+                    class="rounded bg-blue-50 p-2 text-xs text-blue-950"
+                >
+                    <strong>最新の回答内容：</strong>{{ kari.impact_guide.answer_summary }}
+                </p>
+                <p class="text-xs text-gray-500">
+                    {{ kari.impact_guide.note }}
                 </p>
             </section>
 
