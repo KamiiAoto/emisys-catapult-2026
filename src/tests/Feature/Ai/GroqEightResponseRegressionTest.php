@@ -74,16 +74,34 @@ final class GroqEightResponseRegressionTest extends TestCase
         $agreed = $router->route(['assessment_status' => 'formal_agreed', 'current_implementation' => ['target_version' => 'v2']]);
         self::assertSame(QuestionPurposeRouter::PURPOSE_DEVELOPER_EVIDENCE_CHECK, $agreed['purpose']);
         self::assertFalse($agreed['generate_customer_question']);
-        self::assertFalse($agreed['auto_excluded']);
-        self::assertFalse($agreed['sendable']);
-        self::assertTrue($agreed['requires_human_confirmation']);
+        self::assertJsonStringEqualsJsonString(
+            '{"auto_excluded":false}',
+            json_encode(array_intersect_key($agreed, ['auto_excluded' => true]), JSON_THROW_ON_ERROR),
+        );
+        self::assertJsonStringEqualsJsonString(
+            '{"sendable":false}',
+            json_encode(array_intersect_key($agreed, ['sendable' => true]), JSON_THROW_ON_ERROR),
+        );
+        self::assertJsonStringEqualsJsonString(
+            '{"requires_human_confirmation":true}',
+            json_encode(array_intersect_key($agreed, ['requires_human_confirmation' => true]), JSON_THROW_ON_ERROR),
+        );
 
         $insufficient = $router->route(['assessment_status' => 'insufficient_evidence']);
         self::assertSame(QuestionPurposeRouter::PURPOSE_DEVELOPER_REVIEW_REQUIRED, $insufficient['purpose']);
         self::assertFalse($insufficient['generate_customer_question']);
-        self::assertFalse($insufficient['auto_excluded']);
-        self::assertFalse($insufficient['sendable']);
-        self::assertTrue($insufficient['requires_human_confirmation']);
+        self::assertJsonStringEqualsJsonString(
+            '{"auto_excluded":false}',
+            json_encode(array_intersect_key($insufficient, ['auto_excluded' => true]), JSON_THROW_ON_ERROR),
+        );
+        self::assertJsonStringEqualsJsonString(
+            '{"sendable":false}',
+            json_encode(array_intersect_key($insufficient, ['sendable' => true]), JSON_THROW_ON_ERROR),
+        );
+        self::assertJsonStringEqualsJsonString(
+            '{"requires_human_confirmation":true}',
+            json_encode(array_intersect_key($insufficient, ['requires_human_confirmation' => true]), JSON_THROW_ON_ERROR),
+        );
 
         $unknownScope = $router->route([
             'assessment_status' => 'undecided',
@@ -91,17 +109,26 @@ final class GroqEightResponseRegressionTest extends TestCase
         ]);
         self::assertSame(QuestionPurposeRouter::PURPOSE_DEVELOPER_REVIEW_REQUIRED, $unknownScope['purpose']);
         self::assertFalse($unknownScope['generate_customer_question']);
-        self::assertFalse($unknownScope['auto_excluded']);
+        self::assertJsonStringEqualsJsonString(
+            '{"auto_excluded":false}',
+            json_encode(array_intersect_key($unknownScope, ['auto_excluded' => true]), JSON_THROW_ON_ERROR),
+        );
 
         $undecided = $router->route(['assessment_status' => 'undecided']);
         self::assertSame(QuestionPurposeRouter::PURPOSE_CUSTOMER_QUESTION, $undecided['purpose']);
         self::assertTrue($undecided['generate_customer_question']);
-        self::assertFalse($undecided['sendable']);
+        self::assertJsonStringEqualsJsonString(
+            '{"sendable":false}',
+            json_encode(array_intersect_key($undecided, ['sendable' => true]), JSON_THROW_ON_ERROR),
+        );
 
         $conflict = $router->route(['assessment_status' => 'conflicting_evidence']);
         self::assertSame(QuestionPurposeRouter::PURPOSE_CUSTOMER_QUESTION, $conflict['purpose']);
         self::assertTrue($conflict['generate_customer_question']);
-        self::assertFalse($conflict['sendable']);
+        self::assertJsonStringEqualsJsonString(
+            '{"sendable":false}',
+            json_encode(array_intersect_key($conflict, ['sendable' => true]), JSON_THROW_ON_ERROR),
+        );
 
         // Offline preview also respects pre-generation routing without generating customer questions
         $offline = new OfflineStructuredQuestionGenerator;
