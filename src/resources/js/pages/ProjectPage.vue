@@ -303,13 +303,20 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                     <h1 class="text-2xl font-semibold">
                         {{ project.name }}
                     </h1>
-                    <BaseButton
-                        v-if="project.last_imported_at"
-                        class="ml-auto"
-                        :to="{ name: 'karis.index', params: { project: project.id } }"
-                    >
-                        仮置きを見る
-                    </BaseButton>
+                    <div class="ml-auto flex flex-wrap gap-2">
+                        <BaseButton
+                            variant="secondary"
+                            :to="{ name: 'projects.structure-map', params: { project: project.id } }"
+                        >
+                            構造マップを見る
+                        </BaseButton>
+                        <BaseButton
+                            v-if="project.last_imported_at"
+                            :to="{ name: 'karis.index', params: { project: project.id } }"
+                        >
+                            仮置きを見る
+                        </BaseButton>
+                    </div>
                 </div>
                 <p class="text-sm text-gray-700">
                     {{ project.description || '（説明はありません）' }}

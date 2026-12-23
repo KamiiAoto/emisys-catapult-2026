@@ -1,0 +1,473 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Queries;
+
+use App\Enums\ImportStatus;
+use App\Models\GraphRun;
+use App\Models\Import;
+use App\Models\Project;
+use App\Support\Graph\GraphInputException;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * プロジェクト全体のコード構造マップ読取り専用 Query。
+ *
+ * - 保存済みグラフ（graph_runs / graph_nodes / graph_edges / graph_kari_links / graph_review_candidates）のみを読み取り、
+ *   表示ごとにソースファイルを再解析しない（source_parsed_on_read = false）。
+ * - 既存の部分グラフ API（KariGraphQuery / /api/karis/{kari}/graph）は変更せず維持する。
+ * - 処理中・失敗の取込み版や graph_run は fail-closed で空グラフ＋明示状態を返し、旧版を最新版として表示しない。
+ */
+final class ProjectStructureMapQuery
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function get(Project $project, ?int $importId = null): array
+    {
+        return DB::transaction(function () use ($project, $importId): array {
+            $latestImportId = Import::query()
+                ->where('project_id', $project->id)
+                ->orderByDesc('id')
+                ->value('id');
+
+            if ($importId !== null) {
+                $import = Import::query()
+                    ->where('project_id', $project->id)
+                    ->whereKey($importId)
+                    ->first();
+                if ($import === null) {
+                    throw new GraphInputException('import_id', 'このプロジェクトに属する取込み版を指定してください。');
+                }
+            } else {
+                $import = $latestImportId !== null ? Import::query()->find($latestImportId) : null;
+            }
+            $isLatestImport = $import !== null && $latestImportId !== null && (int) $import->id === (int) $latestImportId;
+
+            if ($import === null) {
+                return $this->emptyResponse($project, null, 'not_imported', 'まだ取込みが実行されていません。', true);
+            }
+
+            if ($import->status === ImportStatus::Processing) {
+                return $this->emptyResponse($project, $import, 'processing', '取込み処理中です。完了後に全体マップが表示されます。', $isLatestImport);
+            }
+
+            if ($import->status === ImportStatus::Failed) {
+                return $this->emptyResponse(
+                    $project,
+                    $import,
+                    'failed',
+                    $import->error_message ?: '取込みに失敗しました。旧版を最新版として表示しません。',
+                    $isLatestImport,
+                );
+            }
+
+            $published = GraphRun::latestPublished($import->id);
+            if ($published === null) {
+                $latestRun = GraphRun::query()
+                    ->where('import_id', $import->id)
+                    ->where('extractor_version', '!=', 'legacy')
+                    ->orderByDesc('id')
+                    ->first();
+
+                if ($latestRun === null) {
+                    return $this->emptyResponse($project, $import, 'not_generated', 'この取込み版の構造グラフは未生成です。', $isLatestImport);
+                }
+
+                if ($latestRun->status === 'processing') {
+                    return $this->emptyResponse($project, $import, 'processing', '構造グラフを解析中です。', $isLatestImport, $latestRun);
+                }
+
+                return $this->emptyResponse(
+                    $project,
+                    $import,
+                    'failed',
+                    '構造グラフの生成に失敗したため、旧版を最新版として表示しません。',
+                    $isLatestImport,
+                    $latestRun,
+                );
+            }
+
+            $rawNodes = DB::table('graph_nodes')
+                ->where('graph_run_id', $published->id)
+                ->orderBy('id')
+                ->sharedLock()
+                ->get(['id', 'node_key', 'type', 'name', 'path', 'start_line', 'end_line']);
+
+            $rawEdges = DB::table('graph_edges')
+                ->where('graph_run_id', $published->id)
+                ->orderBy('id')
+                ->sharedLock()
+                ->get(['id', 'edge_key', 'source_node_id', 'target_node_id', 'type', 'status', 'origin', 'site_path', 'site_line']);
+
+            $nodeKeyByDbId = [];
+            $parentByChild = [];
+            foreach ($rawNodes as $n) {
+                $nodeKeyByDbId[(int) $n->id] = (string) $n->node_key;
+            }
+            foreach ($rawEdges as $e) {
+                if ($e->type === 'CONTAINS') {
+                    $srcKey = $nodeKeyByDbId[(int) $e->source_node_id] ?? null;
+                    $dstKey = $nodeKeyByDbId[(int) $e->target_node_id] ?? null;
+                    if ($srcKey !== null && $dstKey !== null) {
+                        $parentByChild[$dstKey] = $srcKey;
+                    }
+                }
+            }
+
+            $nodes = [];
+            foreach ($rawNodes as $n) {
+                $qualified = (string) $n->name;
+                $path = (string) $n->path;
+                $displayName = match ($n->type) {
+                    'FILE' => basename($path),
+                    'CLASS' => $this->shortSegment($qualified, '\\'),
+                    'METHOD' => $this->shortSegment($qualified, '::').'()',
+                    default => $qualified,
+                };
+                $entry = [
+                    'id' => (string) $n->node_key,
+                    'db_id' => (int) $n->id,
+                    'type' => (string) $n->type,
+                    'name' => $qualified,
+                    'displayName' => $displayName,
+                    'path' => $path,
+                    'start_line' => (int) $n->start_line,
+                    'end_line' => (int) $n->end_line,
+                    'group' => $path,
+                    'quote_lines' => [],
+                    'origin' => 'saved-graph-db',
+                ];
+                if (isset($parentByChild[(string) $n->node_key])) {
+                    $entry['parentId'] = $parentByChild[(string) $n->node_key];
+                }
+                $nodes[] = $entry;
+            }
+
+            $edges = [];
+            foreach ($rawEdges as $e) {
+                $src = $nodeKeyByDbId[(int) $e->source_node_id] ?? null;
+                $dst = $nodeKeyByDbId[(int) $e->target_node_id] ?? null;
+                if ($src === null || $dst === null) {
+                    continue;
+                }
+                $edges[] = [
+                    'id' => (string) $e->edge_key,
+                    'db_id' => (int) $e->id,
+                    'source' => $src,
+                    'source_db_id' => (int) $e->source_node_id,
+                    'target' => $dst,
+                    'target_db_id' => (int) $e->target_node_id,
+                    'type' => (string) $e->type,
+                    'status' => (string) $e->status,
+                    'origin' => (string) $e->origin,
+                    'site' => $e->site_path !== null ? [
+                        'path' => (string) $e->site_path,
+                        'line' => (int) $e->site_line,
+                    ] : null,
+                ];
+            }
+
+            // 既知 KARI: kari_locations + graph_kari_links（同一 import / 同一 graph_run のみ）
+            $locations = DB::table('kari_locations')
+                ->join('karis', 'karis.id', '=', 'kari_locations.kari_id')
+                ->leftJoin('graph_kari_links', function ($join) use ($published): void {
+                    $join->on('graph_kari_links.kari_location_id', '=', 'kari_locations.id')
+                        ->where('graph_kari_links.graph_run_id', '=', $published->id);
+                })
+                ->where('kari_locations.import_id', $import->id)
+                ->orderBy('karis.code')
+                ->orderBy('kari_locations.id')
+                ->sharedLock()
+                ->get([
+                    'kari_locations.id as location_id',
+                    'karis.id as kari_id',
+                    'karis.code',
+                    'kari_locations.file_path',
+                    'kari_locations.line',
+                    'kari_locations.snippet',
+                    'kari_locations.snippet_hash',
+                    'kari_locations.description',
+                    'kari_locations.marker_present',
+                    'graph_kari_links.node_id',
+                    'graph_kari_links.status as link_status',
+                    'graph_kari_links.match_level',
+                    'graph_kari_links.precision',
+                    'graph_kari_links.basis',
+                    'graph_kari_links.reason',
+                ]);
+
+            $karis = [];
+            $inScopeCount = 0;
+            $outOfScopeCount = 0;
+            foreach ($locations as $loc) {
+                $linkStatus = $loc->link_status ?? 'pending';
+                if ($linkStatus === 'out_of_scope') {
+                    $outOfScopeCount++;
+                } elseif ($linkStatus === 'linked' || $linkStatus === 'ambiguous') {
+                    $inScopeCount++;
+                }
+                $lineNo = (int) $loc->line;
+                $karis[] = [
+                    'location_id' => (int) $loc->location_id,
+                    'kari_id' => (int) $loc->kari_id,
+                    'code' => (string) $loc->code,
+                    'file' => (string) $loc->file_path,
+                    'line' => $lineNo,
+                    'marker_line' => $loc->marker_present ? max(1, $lineNo - 1) : null,
+                    'snippet' => (string) $loc->snippet,
+                    'snippet_hash' => (string) $loc->snippet_hash,
+                    'description' => (string) $loc->description,
+                    'marker_present' => (bool) $loc->marker_present,
+                    'context_lines' => [['line' => $lineNo, 'text' => (string) $loc->snippet]],
+                    'node_id' => $loc->node_id !== null ? ($nodeKeyByDbId[(int) $loc->node_id] ?? null) : null,
+                    'node_db_id' => $loc->node_id !== null ? (int) $loc->node_id : null,
+                    'link_status' => (string) $linkStatus,
+                    'match_level' => $loc->match_level,
+                    'precision' => $loc->precision,
+                    'basis' => $loc->basis,
+                    'reason' => $loc->reason,
+                    'question_prompt' => null,
+                    'origin' => 'saved-kari-link-db',
+                ];
+            }
+
+            // G3 未確認候補: 別テーブルから読取り（not_analyzed と 0 件を厳密に区別）
+            $candidateScanStatus = $published->candidate_scan_status ?: 'not_analyzed';
+            $candidates = null;
+            $candidateNewCount = null;
+            $candidateOverlapCount = null;
+            $candidateDupCount = null;
+            $g7RejectedCount = null;
+
+            if ($candidateScanStatus !== 'not_analyzed') {
+                $rawCands = DB::table('graph_review_candidates')
+                    ->where('graph_run_id', $published->id)
+                    ->orderBy('file_path')
+                    ->orderBy('start_line')
+                    ->orderBy('start_offset')
+                    ->sharedLock()
+                    ->get();
+
+                $candidates = [];
+                $candidateNewCount = 0;
+                $candidateOverlapCount = 0;
+                $candidateDupCount = 0;
+                $g7RejectedCount = 0;
+                foreach ($rawCands as $c) {
+                    $g7Verified = (bool) $c->g7_verified;
+                    // G7 検証を通過していない候補は表示用 candidates に混ぜず件数だけ分離記録
+                    if (! $g7Verified) {
+                        $g7RejectedCount++;
+
+                        continue;
+                    }
+                    $countsAsNew = (bool) $c->counts_as_new;
+                    if ($countsAsNew) {
+                        $candidateNewCount++;
+                    } elseif ($c->overlap_reason === 'same_site_duplicate_candidate') {
+                        $candidateDupCount++;
+                    } else {
+                        $candidateOverlapCount++;
+                    }
+                    $nodeKey = $c->node_id !== null ? ($nodeKeyByDbId[(int) $c->node_id] ?? null) : null;
+                    $candidates[] = [
+                        'id' => sprintf('grc:%d', $c->id),
+                        'file' => (string) $c->file_path,
+                        'start_line' => (int) $c->start_line,
+                        'end_line' => (int) $c->end_line,
+                        'start_offset' => (int) $c->start_offset,
+                        'end_offset' => (int) $c->end_offset,
+                        'constant_name' => (string) $c->constant_name,
+                        'token' => 'self::'.$c->constant_name,
+                        'operator' => (string) $c->operator,
+                        'side' => (string) $c->side,
+                        'enclosing_scope' => $c->enclosing_scope,
+                        'enclosing_node_id' => $nodeKey,
+                        'full_line_quote' => (string) $c->snippet,
+                        'context_lines' => [['line' => (int) $c->start_line, 'text' => (string) $c->snippet]],
+                        'content_sha256' => (string) $c->content_sha256,
+                        'status' => (string) $c->status,
+                        'is_candidate_only' => (bool) $c->is_candidate_only,
+                        'confirmed_kari' => (bool) $c->confirmed_kari,
+                        'g7_verified' => true,
+                        'g7_outcome' => (string) $c->g7_outcome,
+                        'g7_classification' => $c->g7_classification,
+                        'g7_request_binding' => $c->g7_request_binding,
+                        'overlaps_kari_code' => $c->overlaps_kari_code,
+                        'overlap_reason' => $c->overlap_reason,
+                        'counts_as_new' => $countsAsNew,
+                        'site_group_key' => $c->file_path.':'.$c->start_line.':'.$c->constant_name,
+                        'origin' => (string) $c->origin,
+                        'evidence_note' => $countsAsNew
+                            ? 'G7 参照検証済み（outcome=candidate）の新規未確認候補。元の出現位置を保持しています。confirmed_kari=false。'
+                            : ($c->overlap_reason === 'same_site_duplicate_candidate'
+                                ? 'G7 参照検証済み（outcome=candidate）。同一ファイル・同一行・同一定数の別比較式のため、新規件数へ二重計上せず出現位置を保持しています。'
+                                : "G7 参照検証済み（outcome=candidate）。既知KARI {$c->overlaps_kari_code} と重複（{$c->overlap_reason}）のため新規仮置きとして数えません。"),
+                    ];
+                }
+            }
+
+            $detail = is_array($published->coverage_detail) ? $published->coverage_detail : [];
+
+            return [
+                'id' => "project-{$project->id}-import-{$import->id}",
+                'label' => "Import #{$import->id} ({$import->commit_sha})",
+                'source_parsed_on_read' => false,
+                'is_latest_import' => $isLatestImport,
+                'analysis_status' => 'succeeded',
+                'error_message' => '',
+                'project' => [
+                    'id' => $project->id,
+                    'name' => $project->name,
+                ],
+                'import' => [
+                    'id' => $import->id,
+                    'status' => $import->status->value,
+                    'commit_sha' => $import->commit_sha,
+                    'manifest_sha256' => $import->manifest_sha256,
+                    'warnings' => $import->warnings ?? [],
+                    'error_message' => $import->error_message,
+                    'created_at' => $import->created_at?->toIso8601String(),
+                ],
+                'snapshot' => [
+                    'project_id' => $project->id,
+                    'import_id' => $import->id,
+                    'graph_run_id' => $published->id,
+                    'revision' => substr((string) $import->commit_sha, 0, 12),
+                    'full_revision' => (string) $import->commit_sha,
+                    'manifest_sha256' => $import->manifest_sha256,
+                    'extractor_version' => $published->extractor_version,
+                ],
+                'coverage' => [
+                    'status' => $published->coverage_status ?? 'partial',
+                    'scope' => $detail['scope'] ?? 'app/*.php',
+                    'parsed_paths' => $detail['parsed_paths'] ?? [],
+                    'unsupported' => $detail['unsupported'] ?? [],
+                    'excluded_paths' => $detail['excluded_paths'] ?? [],
+                    'failed_paths' => $detail['failed_paths'] ?? [],
+                    'unresolved_references' => $detail['unresolved_references'] ?? [],
+                    'truncated' => (bool) ($detail['truncated'] ?? false),
+                    'diagnostics' => $detail['diagnostics'] ?? [],
+                ],
+                'kari_scan' => [
+                    'status' => 'completed',
+                    'count' => count($karis),
+                ],
+                'candidate_scan' => [
+                    'status' => $candidateScanStatus,
+                    'count' => $candidates === null ? null : count($candidates),
+                    'new_distinct_count' => $candidateNewCount,
+                    'overlap_kari_count' => $candidateOverlapCount,
+                    'duplicate_same_site_count' => $candidateDupCount,
+                    'g7_rejected_count' => $g7RejectedCount,
+                ],
+                'counts' => [
+                    'known_kari_total' => count($karis),
+                    'known_kari_in_scope' => $inScopeCount,
+                    'known_kari_out_of_scope' => $outOfScopeCount,
+                    'candidate_total' => $candidates === null ? null : count($candidates),
+                    'candidate_new_count' => $candidateNewCount,
+                    'candidate_overlap_count' => $candidateOverlapCount,
+                    'candidate_duplicate_count' => $candidateDupCount,
+                    'g7_rejected_count' => $g7RejectedCount,
+                ],
+                'nodes' => $nodes,
+                'edges' => $edges,
+                'karis' => $karis,
+                'candidates' => $candidates,
+            ];
+        });
+    }
+
+    /**
+     * @param  non-empty-string  $separator
+     */
+    private function shortSegment(string $qualified, string $separator): string
+    {
+        $parts = explode($separator, $qualified);
+        $last = end($parts);
+
+        return $last !== '' ? $last : $qualified;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function emptyResponse(
+        Project $project,
+        ?Import $import,
+        string $status,
+        string $message,
+        bool $isLatestImport,
+        ?GraphRun $run = null,
+    ): array {
+        $detail = $run !== null && is_array($run->coverage_detail) ? $run->coverage_detail : [];
+
+        return [
+            'id' => $import !== null ? "project-{$project->id}-import-{$import->id}" : "project-{$project->id}-none",
+            'label' => $import !== null ? "Import #{$import->id} ({$status})" : '未取込み',
+            'source_parsed_on_read' => false,
+            'is_latest_import' => $isLatestImport,
+            'analysis_status' => $status,
+            'error_message' => $message,
+            'project' => [
+                'id' => $project->id,
+                'name' => $project->name,
+            ],
+            'import' => $import === null ? null : [
+                'id' => $import->id,
+                'status' => $import->status->value,
+                'commit_sha' => $import->commit_sha,
+                'manifest_sha256' => $import->manifest_sha256,
+                'warnings' => $import->warnings ?? [],
+                'error_message' => $import->error_message,
+                'created_at' => $import->created_at?->toIso8601String(),
+            ],
+            'snapshot' => [
+                'project_id' => $project->id,
+                'import_id' => $import?->id,
+                'graph_run_id' => $run?->id,
+                'revision' => $import?->commit_sha ? substr($import->commit_sha, 0, 12) : $status,
+                'full_revision' => $import->commit_sha ?? $status,
+                'manifest_sha256' => $import?->manifest_sha256,
+                'extractor_version' => $run?->extractor_version,
+            ],
+            'coverage' => [
+                'status' => $status === 'processing' ? 'processing' : ($status === 'failed' ? 'failed' : 'not_generated'),
+                'scope' => $detail['scope'] ?? 'app/*.php',
+                'parsed_paths' => $detail['parsed_paths'] ?? [],
+                'unsupported' => $detail['unsupported'] ?? [],
+                'excluded_paths' => $detail['excluded_paths'] ?? [],
+                'failed_paths' => $detail['failed_paths'] ?? [],
+                'unresolved_references' => $detail['unresolved_references'] ?? [],
+                'truncated' => false,
+                'diagnostics' => $detail['diagnostics'] ?? [],
+            ],
+            'kari_scan' => ['status' => 'not_analyzed', 'count' => null],
+            'candidate_scan' => [
+                'status' => 'not_analyzed',
+                'count' => null,
+                'new_distinct_count' => null,
+                'overlap_kari_count' => null,
+                'duplicate_same_site_count' => null,
+                'g7_rejected_count' => null,
+            ],
+            'counts' => [
+                'known_kari_total' => null,
+                'known_kari_in_scope' => null,
+                'known_kari_out_of_scope' => null,
+                'candidate_total' => null,
+                'candidate_new_count' => null,
+                'candidate_overlap_count' => null,
+                'candidate_duplicate_count' => null,
+                'g7_rejected_count' => null,
+            ],
+            'nodes' => [],
+            'edges' => [],
+            'karis' => null,
+            'candidates' => null,
+        ];
+    }
+}

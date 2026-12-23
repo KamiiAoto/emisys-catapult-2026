@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\GraphReviewCandidate;
 use App\Models\GraphRun;
 use App\Models\Import;
 use App\Models\KariLocation;
+use App\MosaicCode\Candidate\SelfConstCandidateG7Adapter;
+use App\MosaicCode\Candidate\SelfConstComparisonExtractor;
 use App\MosaicCode\Graph\Extractor\DirectorySourceLoader;
 use App\MosaicCode\Graph\Extractor\ExtractionLimits;
 use App\MosaicCode\Graph\Extractor\PhpProjectGraphExtractor;
@@ -15,8 +18,11 @@ use App\MosaicCode\Graph\GraphRunPublisher;
 use App\MosaicCode\Graph\Matching\G1GraphKariMatcher;
 use App\MosaicCode\Graph\PathIdentityStatus;
 use App\MosaicCode\Graph\SnapshotId;
+use App\MosaicCode\Verification\CandidateVerificationOutcome;
+use App\MosaicCode\Verification\TrustedVerificationContext;
 use App\Support\ImportManifest;
 use DomainException;
+use Throwable;
 
 /** Use only the temporary root owned by the current K2 job, before cleanup. */
 final readonly class ImportedGraphLinker
@@ -29,7 +35,9 @@ final readonly class ImportedGraphLinker
     public function run(int $importId, string $root): void
     {
         $matches = [];
-        $run = $this->publisher->run($importId, function (Import $import, GraphRun $run) use ($root, &$matches): array {
+        $g3Candidates = [];
+        $g3ScanStatus = 'not_analyzed';
+        $run = $this->publisher->run($importId, function (Import $import, GraphRun $run) use ($root, &$matches, &$g3Candidates, &$g3ScanStatus): array {
             if (! $this->matchesManifest($import, $root)) {
                 return SampleGraphExtractor::failure('import_manifest_mismatch');
             }
@@ -83,9 +91,137 @@ final readonly class ImportedGraphLinker
 
             // Recompute after static analysis, before any graph rows are published.
             $finalManifest = ImportManifest::of($root);
+            if (! hash_equals($import->manifest_sha256 ?? '', $finalManifest)) {
+                return SampleGraphExtractor::failure('import_manifest_mismatch');
+            }
 
-            return hash_equals($import->manifest_sha256 ?? '', $finalManifest)
-                ? $graph : SampleGraphExtractor::failure('import_manifest_mismatch');
+            // 同じ取込み版・同じソースから G3 未確認候補を抽出し、G7 参照検証を通す。
+            // 同じ行・同じ定数でも異なる比較式は元の出現位置 (start_offset..end_offset, operator, side) を全て保存する。
+            $g3Failed = false;
+            $extractedCandidates = [];
+            $knownByFileLine = [];
+            $knownConstByFile = [];
+            $markedLinesByPath = [];
+            $kariCodes = [];
+            foreach ($locations as $loc) {
+                $code = $loc->kari->code;
+                $kariCodes[$code] = true;
+                $knownByFileLine[$loc->file_path][$loc->line] = $code;
+                if ($loc->marker_present) {
+                    $markedLinesByPath[$loc->file_path][] = (int) $loc->line;
+                }
+                if (preg_match('/\bconst\s+([A-Za-z_][A-Za-z0-9_]*)\s*=/', (string) $loc->snippet, $cm) === 1) {
+                    $knownConstByFile[$loc->file_path][$cm[1]] = $code;
+                }
+            }
+
+            $sourceLinesByPath = [];
+            foreach ($input['files'] as $fPath => $fRaw) {
+                $text = str_starts_with($fRaw, "\xEF\xBB\xBF") ? substr($fRaw, 3) : $fRaw;
+                $lines = preg_split("/\r\n|\n|\r/", $text);
+                if (is_array($lines)) {
+                    if ($lines !== [] && end($lines) === '') {
+                        array_pop($lines);
+                    }
+                    $sourceLinesByPath[$fPath] = $lines;
+                }
+            }
+
+            $g3Extractor = new SelfConstComparisonExtractor;
+            $g7Adapter = new SelfConstCandidateG7Adapter;
+            $trustedContext = TrustedVerificationContext::fromGraphScope(
+                graph: $raw->graph,
+                manifest: $raw->manifest,
+                coverageReport: $raw->coverageReport,
+                sourceLinesByPath: $sourceLinesByPath,
+                kariCodes: array_keys($kariCodes),
+                markedLinesByPath: $markedLinesByPath,
+            );
+
+            $seenFileLineConst = [];
+            $parsedPaths = $graph['coverage']['parsed_paths'] ?? [];
+            foreach ($parsedPaths as $phpPath) {
+                $rawSource = $input['files'][$phpPath] ?? null;
+                if (! is_string($rawSource)) {
+                    continue;
+                }
+                try {
+                    $lines = $sourceLinesByPath[$phpPath] ?? [];
+                    $fileCandidates = $g3Extractor->extractFromSource($phpPath, $rawSource, $snapshot);
+                    foreach ($fileCandidates as $cand) {
+                        // 各出現ごとに G7 検証を通す（1 件の異常で他を道連れにせず、個別の g7_outcome を保存）
+                        $g7Verified = false;
+                        $g7Outcome = 'rejected';
+                        $g7Classification = null;
+                        $g7Binding = $trustedContext->contextBinding;
+                        try {
+                            $verified = $g7Adapter->verify([$cand], [$phpPath => $rawSource], $trustedContext);
+                            $g7Result = $verified['result'];
+                            $g7Outcome = $g7Result->outcome->value;
+                            $g7Classification = $g7Result->classification();
+                            $g7Binding = $verified['request_binding'];
+                            $g7Verified = $g7Result->outcome === CandidateVerificationOutcome::Candidate && $g7Result->passed();
+                        } catch (Throwable) {
+                            $g7Outcome = 'rejected';
+                            $g7Classification = 'adapter_error';
+                        }
+
+                        $nodeKey = null;
+                        if ($cand->enclosingScope !== null && isset($keys[$cand->enclosingScope])) {
+                            $nodeKey = $keys[$cand->enclosingScope];
+                        }
+                        $overlapsCode = null;
+                        $overlapReason = null;
+                        $countsAsNew = $g7Verified;
+
+                        if (isset($knownByFileLine[$cand->file][$cand->startLine])) {
+                            $overlapsCode = $knownByFileLine[$cand->file][$cand->startLine];
+                            $overlapReason = 'same_line_kari_overlap';
+                            $countsAsNew = false;
+                        } elseif (isset($knownConstByFile[$cand->file][$cand->constantName])) {
+                            $overlapsCode = $knownConstByFile[$cand->file][$cand->constantName];
+                            $overlapReason = 'same_constant_kari_overlap';
+                            $countsAsNew = false;
+                        } elseif ($g7Verified) {
+                            $siteKey = $cand->file.':'.$cand->startLine.':'.$cand->constantName;
+                            if (isset($seenFileLineConst[$siteKey])) {
+                                $overlapReason = 'same_site_duplicate_candidate';
+                                $countsAsNew = false;
+                            } else {
+                                $seenFileLineConst[$siteKey] = true;
+                            }
+                        }
+
+                        $extractedCandidates[] = [
+                            'node_key' => $nodeKey,
+                            'file_path' => $cand->file,
+                            'start_line' => $cand->startLine,
+                            'end_line' => $cand->endLine,
+                            'start_offset' => $cand->startOffset,
+                            'end_offset' => $cand->endOffset,
+                            'constant_name' => $cand->constantName,
+                            'operator' => $cand->operator,
+                            'side' => $cand->side,
+                            'enclosing_scope' => $cand->enclosingScope,
+                            'snippet' => (string) ($lines[$cand->startLine - 1] ?? ''),
+                            'content_sha256' => $cand->contentSha256,
+                            'g7_verified' => $g7Verified,
+                            'g7_outcome' => $g7Outcome,
+                            'g7_classification' => $g7Classification,
+                            'g7_request_binding' => $g7Binding,
+                            'overlaps_kari_code' => $overlapsCode,
+                            'overlap_reason' => $overlapReason,
+                            'counts_as_new' => $countsAsNew,
+                        ];
+                    }
+                } catch (Throwable) {
+                    $g3Failed = true;
+                }
+            }
+            $g3Candidates = $extractedCandidates;
+            $g3ScanStatus = $g3Failed ? 'partial' : 'completed';
+
+            return $graph;
         }, 'g1-import-1');
 
         if ($run->status !== 'succeeded') {
@@ -102,6 +238,45 @@ final readonly class ImportedGraphLinker
             $rows[] = $match;
         }
         $this->writer->save($importId, $run->id, $rows);
+
+        // G3 候補を confirmed グラフとは別テーブルへ保存し、candidate_scan_status を記録する。
+        $now = now();
+        $candRows = [];
+        foreach ($g3Candidates as $cand) {
+            $candRows[] = [
+                'graph_run_id' => $run->id,
+                'node_id' => $cand['node_key'] !== null ? ($ids[$cand['node_key']] ?? null) : null,
+                'file_path' => $cand['file_path'],
+                'file_path_sha256' => hash('sha256', $cand['file_path']),
+                'start_line' => $cand['start_line'],
+                'end_line' => $cand['end_line'],
+                'start_offset' => $cand['start_offset'],
+                'end_offset' => $cand['end_offset'],
+                'constant_name' => $cand['constant_name'],
+                'operator' => $cand['operator'],
+                'side' => $cand['side'],
+                'enclosing_scope' => $cand['enclosing_scope'],
+                'snippet' => $cand['snippet'],
+                'content_sha256' => $cand['content_sha256'],
+                'status' => 'review_candidate',
+                'is_candidate_only' => true,
+                'confirmed_kari' => false,
+                'g7_verified' => $cand['g7_verified'],
+                'g7_outcome' => $cand['g7_outcome'],
+                'g7_classification' => $cand['g7_classification'],
+                'g7_request_binding' => $cand['g7_request_binding'],
+                'overlaps_kari_code' => $cand['overlaps_kari_code'],
+                'overlap_reason' => $cand['overlap_reason'],
+                'counts_as_new' => $cand['counts_as_new'],
+                'origin' => 'g3-self-const-extractor-pr201',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+        if ($candRows !== []) {
+            GraphReviewCandidate::query()->insert($candRows);
+        }
+        $run->update(['candidate_scan_status' => $g3ScanStatus]);
     }
 
     private function matchesManifest(Import $import, string $root): bool
