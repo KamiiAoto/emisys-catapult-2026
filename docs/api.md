@@ -24,6 +24,8 @@
 | [`projects/index.json`](../src/resources/api-examples/projects/index.json) | 5-1 プロジェクトの一覧 |
 | [`projects/show.json`](../src/resources/api-examples/projects/show.json) | 5-3 詳細（取り込んだ後） |
 | [`projects/show-not-imported.json`](../src/resources/api-examples/projects/show-not-imported.json) | 5-2 作る・5-3 詳細（まだ取り込んでいない） |
+| [`projects/structure-map.json`](../src/resources/api-examples/projects/structure-map.json) | 5-8 プロジェクト全体のコード構造マップ（生成済み `succeeded`） |
+| [`projects/structure-map-not-imported.json`](../src/resources/api-examples/projects/structure-map-not-imported.json) | 5-8 プロジェクト全体のコード構造マップ（未取込み `not_imported`） |
 | [`members/store.json`](../src/resources/api-examples/members/store.json) | 5-4 メンバーを足す |
 | [`imports/store.json`](../src/resources/api-examples/imports/store.json) | 5-5 取り込む（受け付けた直後） |
 | [`imports/index.json`](../src/resources/api-examples/imports/index.json) | 5-6 取込みの履歴 |
@@ -225,6 +227,7 @@ K3 で決めたこと（#31）：
 | 質問詳細 | F5 #18 | `GET /api/questions/{question}`・`POST /api/questions/{question}/close` | B4 #23・B6 #25 |
 | お客様の回答フォーム | F6 #19 | `GET /api/answer/{token}`・`POST /api/answer/{token}` | B5 #24・B6 #25 |
 | コード構造グラフ | F4 #17（部品は G5 #39） | `GET /api/karis/{kari}/graph` | G5 #39 |
+| コード構造マップ（全体） | `StructureMapPage.vue` | `GET /api/projects/{project}/structure-map` | PR #218（G3/G5） |
 
 ---
 
@@ -370,6 +373,25 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 - `marker_count`：その回に見つかった目印の数。`new_kari_count`：その回に初めて見つかった番号（新しく作った仮置き）の数。途中・失敗は 0。
 - `warnings`：読み取りの警告（DB の `imports.warnings`）。形は `docs/marker.md`（PR #54）の「警告」と同じ（`type`・`file`・`line`。`code` は、番号が読めた警告にだけ付く）。並びもそのまま（`file` の順・同じファイルの中は `line` の順）。K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file` と、K2 が足す `removal_unclear`（`code`・`file`・`line` 付き）が入る（DB 設計 §4 の 6）。画面は、プロジェクトの画面に「書式に合わない目印があります」のように出す。
 - `error_message`：失敗した理由（画面にそのまま出す文。DB の `imports.error_message`）。失敗でなければ `""`。
+
+### 5-8. プロジェクト全体のコード構造マップ　`GET /api/projects/{project}/structure-map`
+
+保存済みの構造グラフ（`graph_runs` / `graph_nodes` / `graph_edges` / `graph_kari_links`）と G7 検証済み候補（`graph_review_candidates`）を読み取り専用で返す。表示ごとのソース再解析は行わない（`source_parsed_on_read: false`）。既存の 6-5 部分グラフ API（`GET /api/karis/{kari}/graph`）は変更せず維持する。
+
+- 権限：プロジェクトのメンバーのみ（`ProjectPolicy::view`。未ログインは 401、非メンバーは 403、存在しないプロジェクトは 404）。
+- クエリパラメータ：
+  - `import_id`（任意）：正の整数。過去版を明示的に表示するときだけ指定する。省略時は最新の取込み版を返す。不正な値や他プロジェクトの `import_id` は 422（`errors.import_id`）。
+- 返る（200）：
+  - 生成済み（`analysis_status: "succeeded"`）：[`projects/structure-map.json`](../src/resources/api-examples/projects/structure-map.json)
+  - 未取込み（`analysis_status: "not_imported"`）：[`projects/structure-map-not-imported.json`](../src/resources/api-examples/projects/structure-map-not-imported.json)
+  - 処理中・生成失敗・未生成（`processing` / `failed` / `not_generated`）：いずれも HTTP 200 で `nodes: []`・`edges: []`・`karis: null`・`candidates: null` を返し、旧版を最新版として返さない（fail-closed）。
+- 主な仕様：
+  - **未解析と 0 件の区別**：`candidate_scan.status` が `"not_analyzed"` のとき `candidates` と `counts.candidate_*` は `null`。解析済みで 0 件のときだけ `[]` / `0` を返す。
+  - **出現単位の識別**：既知 KARI は `location_id` で一意に区別する（同一 `code` が複数箇所にあっても別出現として保持）。G3 候補は `start_offset` / `end_offset` / `operator` / `side` ごとに元位置を保持する。
+  - **G7 検証済み候補の扱い**：`g7_verified = true` の候補のみ `candidates` に含め、未通過分は `counts.g7_rejected_count` に分離計上する。`counts_as_new = true` は「既存 KARI の目印直後の 1 行と照合して未リンクの比較候補」を意味し、新規仮置き確定ではない（例：C4 の `CLOSE_HOUR` は `Q-002` の説明「9 時〜18 時」に含まれる関連定数であり、新規仮置きの実例ではない）。
+  - **ノード型**：`FILE` / `CLASS` / `FUNCTION` / `METHOD`。`FUNCTION` の `displayName` は `<関数名>()`。複数クラス・トップレベル関数のみのファイルも全ノードを返す。
+  - **G8 逆方向影響可能性（`backward_impact`）**：各 `nodes[]` と `karis[]` に、既存 `App\MosaicCode\Graph\Traversal\GraphExplorer` を保存済みグラフへ適用した逆方向 `CALLS` 到達性結果を付与する。`call_direction: "caller_to_callee"`（呼出方向：呼出元 → 呼出先）と `impact_direction: "callee_to_caller"`（影響方向：被呼出側変更 → 呼出元）を明示的に分離する。
+  - **`Q-004` → `Q-005`（C4 例）**：`CancellationPolicy::fee()` が `$this->canCancel()` を呼ぶため、`CALLS` 辺は `fee() → canCancel()`。`Q-004`（`canCancel()`）の `backward_impact.impacted_karis` には `Q-005`（`fee()`, `depth: 1`）が含まれる。
 
 ---
 
@@ -743,3 +765,4 @@ AI を使わずに下書きを作る。
 | 2026-12-20 | PR #162 の担当D（ryo-tanaka-phys）の Approve に書かれた補足を入れた。7-5 と 9章の「上下が入れ替わっただけで指紋が変わる」に、変わる条件を書いた。変わるのは、入れ替わった 2 か所のコードの 1 行（`snippet`）が違うとき（補足のとおり）と、入れ替わりでいちばん上の目印が変わり、その説明が前と違うとき（仮置きの説明は、取り込みのたびにいちばん上の目印の説明で上書きされるため）の 2 つ。API の形は変えない |
 | 2026-12-21 | A1 #178 で、7-1 の `ai_status` の 6 つの値を決め、それぞれになる場合を書いた（未決を外した）。9章の「失敗の理由の値」を外した |
 | 2026-12-21 | A2 #134 で、7-1 の外部の AI に送るコードの 1 行の選び方を決めた。1 つに選べないときは、AI を呼ばずに `invalid_input` で記録して 503 を返す。9章の行は、指紋の話だけにした。API の形は変えない |
+| 2026-12-23 | PR #218 のレビュー対応として、5-8（`GET /api/projects/{project}/structure-map`）と例 JSON（`projects/structure-map.json`・`projects/structure-map-not-imported.json`）を追加。`location_id` 区別、`FUNCTION` 表示、G8 逆方向 `CALLS` 影響可能性（`call_direction` / `impact_direction` 分離）、未リンク比較候補の位置づけ（新規仮置き確定ではない）を実装と同期 |

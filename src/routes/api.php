@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\KariController;
 use App\Http\Controllers\Api\KariGraphController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectMemberController;
+use App\Http\Controllers\Api\ProjectStructureMapController;
 use App\Http\Controllers\Api\QuestionController;
 use App\Http\Controllers\Auth\SessionController;
 use Illuminate\Support\Facades\Route;
@@ -26,6 +27,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/projects/{project}/imports', [ImportController::class, 'store']);
     Route::get('/projects/{project}/imports', [ImportController::class, 'index']);
     Route::get('/imports/{import}', [ImportController::class, 'show']);
+
+    // プロジェクト全体のコード構造マップ（読取り専用。既存 /karis/{kari}/graph は維持）
+    Route::get('/projects/{project}/structure-map', [ProjectStructureMapController::class, 'show']);
 
     // docs/api.md 6 章（B3 #22・G5 #39）
     Route::get('/projects/{project}/karis', [KariController::class, 'index']);
