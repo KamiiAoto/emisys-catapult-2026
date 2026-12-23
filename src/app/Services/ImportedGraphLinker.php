@@ -22,11 +22,16 @@ use App\MosaicCode\Verification\CandidateVerificationOutcome;
 use App\MosaicCode\Verification\TrustedVerificationContext;
 use App\Support\ImportManifest;
 use DomainException;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
 use Throwable;
 
 /** Use only the temporary root owned by the current K2 job, before cleanup. */
 final readonly class ImportedGraphLinker
 {
+    /** 27 列 × 30 行 = 810 バインド（SQLite/MySQL の上限内に安全に収める。GraphKariLinkWriter と同水準） */
+    public const CANDIDATE_INSERT_CHUNK_SIZE = 30;
+
     public function __construct(
         private GraphRunPublisher $publisher,
         private GraphKariLinkWriter $writer,
@@ -240,12 +245,23 @@ final readonly class ImportedGraphLinker
         $this->writer->save($importId, $run->id, $rows);
 
         // G3 候補を confirmed グラフとは別テーブルへ保存し、candidate_scan_status を記録する。
+        // snippet は ImportApplier::fitText() で TEXT 列の上限（65,535 バイト）に収める（G7 検証は原文のまま維持）。
+        // チャンク分割＋単一トランザクションで保存し、失敗時に部分保存を成功と誤認しない。
+        $this->saveCandidates($run, $g3Candidates, $ids, $g3ScanStatus);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $g3Candidates
+     * @param  array<string, int>  $nodeIdsByKey
+     */
+    private function saveCandidates(GraphRun $run, array $g3Candidates, array $nodeIdsByKey, string $g3ScanStatus): void
+    {
         $now = now();
         $candRows = [];
         foreach ($g3Candidates as $cand) {
             $candRows[] = [
                 'graph_run_id' => $run->id,
-                'node_id' => $cand['node_key'] !== null ? ($ids[$cand['node_key']] ?? null) : null,
+                'node_id' => $cand['node_key'] !== null ? ($nodeIdsByKey[$cand['node_key']] ?? null) : null,
                 'file_path' => $cand['file_path'],
                 'file_path_sha256' => hash('sha256', $cand['file_path']),
                 'start_line' => $cand['start_line'],
@@ -256,7 +272,7 @@ final readonly class ImportedGraphLinker
                 'operator' => $cand['operator'],
                 'side' => $cand['side'],
                 'enclosing_scope' => $cand['enclosing_scope'],
-                'snippet' => $cand['snippet'],
+                'snippet' => ImportApplier::fitText($cand['snippet']),
                 'content_sha256' => $cand['content_sha256'],
                 'status' => 'review_candidate',
                 'is_candidate_only' => true,
@@ -273,10 +289,27 @@ final readonly class ImportedGraphLinker
                 'updated_at' => $now,
             ];
         }
-        if ($candRows !== []) {
-            GraphReviewCandidate::query()->insert($candRows);
+
+        try {
+            DB::transaction(function () use ($run, $candRows, $g3ScanStatus): void {
+                $lockedRun = GraphRun::query()->lockForUpdate()->findOrFail($run->id);
+                foreach (array_chunk($candRows, self::CANDIDATE_INSERT_CHUNK_SIZE) as $chunk) {
+                    if (! GraphReviewCandidate::query()->insert($chunk)) {
+                        throw new RuntimeException('Candidate insert failed.');
+                    }
+                }
+                if (GraphReviewCandidate::query()->where('graph_run_id', $lockedRun->id)->count() !== count($candRows)) {
+                    throw new RuntimeException('Incomplete candidate set.');
+                }
+                $lockedRun->update(['candidate_scan_status' => $g3ScanStatus]);
+            });
+        } catch (Throwable $e) {
+            // SQLite は COMMIT が BUSY でも PDO の取引が残る場合がある。
+            if (DB::getDriverName() === 'sqlite' && DB::connection()->getPdo()->inTransaction()) {
+                DB::getPdo()->rollBack();
+            }
+            throw $e;
         }
-        $run->update(['candidate_scan_status' => $g3ScanStatus]);
     }
 
     private function matchesManifest(Import $import, string $root): bool

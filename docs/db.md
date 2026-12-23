@@ -188,7 +188,7 @@ erDiagram
     graph_review_candidates {
         bigint id PK
         bigint graph_run_id FK
-        bigint node_id FK "包含ノード（空でもよい）"
+        bigint node_id FK "(graph_run_id, id) で参照・空でもよい"
         string file_path "相対パス（1024 文字まで）"
         char file_path_sha256 "SHA-256（索引・照合用）"
         int start_line
@@ -249,14 +249,14 @@ erDiagram
 | `graph_nodes` | `unique(graph_run_id, node_key)`、`unique(graph_run_id, id)` | 後者は、辺とリンクから組で参照するため |
 | `graph_edges` | `unique(graph_run_id, edge_key)`、外部キー `(graph_run_id, source_node_id)` → `graph_nodes(graph_run_id, id)`（target も同じ） | 別の地図の点と結べない |
 | `graph_kari_links` | `unique(graph_run_id, kari_location_id, node_id)`、外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)` | 「同じ取込みの目印とだけ結ぶ」は外部キーで守れないので、G6 で確かめる。`ambiguous` は候補の点ごとに 1 行 |
-| `graph_review_candidates` | `unique(graph_run_id, file_path_sha256, start_line, start_offset, end_offset, constant_name, operator)`、索引 `(graph_run_id, g7_verified, counts_as_new)`、外部キー `graph_run_id` → `graph_runs(id)`・`node_id` → `graph_nodes(id)`（NULL 可） | 同一行・同一定数の別比較式も `start_offset` / `end_offset` / `operator` で別行として保持する。`confirmed_kari` は `false` 固定で、確定グラフには混ぜない |
+| `graph_review_candidates` | `unique(graph_run_id, file_path_sha256, start_offset, end_offset)`（`grc_run_span_unique`）、外部キー `graph_run_id` → `graph_runs(id)`（`restrictOnDelete`）、複合外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)`（`restrictOnDelete`・`node_id` は NULL 可） | 同一行・同一定数の別比較式も `start_offset` / `end_offset` で別行として保持する。別の run のノードとは結べない。`confirmed_kari` は `false` 固定で、確定グラフには混ぜない |
 
 ### グラフの 4 表の列と、読む側の決まり（G1 #29）
 「空可」と書いたもの以外は必須。
 
 | 表 | 列（文字数） |
 |---|---|
-| `graph_runs` | `extractor_version`(50)、`coverage_status`(40・空可)、`coverage_detail`(JSON・空可)、`candidate_scan_status`(24・既定 `not_analyzed`) |
+| `graph_runs` | `extractor_version`(50)、`coverage_status`(40・空可)、`coverage_detail`(JSON・空可)、`candidate_scan_status`(20・既定 `not_analyzed`) |
 | `graph_nodes` | `type`(20)、`name`・`path`(1024)、`start_line`・`end_line`（1 始まり。両端を含む） |
 | `graph_edges` | `type`・`status`・`origin`(20)、`site_path`(1024・空可)、`site_line`（空可） |
 | `graph_kari_links` | `match_level`・`precision`(20・空可)、`basis`(64)、`reason`(64・空可) |
@@ -409,3 +409,4 @@ stateDiagram-v2
 | 2026-12-16 | §3 に、公開する run の `coverage_detail` が持つ形（`unsupported`・`unresolved_references` の一覧など）を書いた。G5 の読む側（PR #121）がこの形を求め、満たさない run は 500 になるため（#121 のレビュー）。`complete_for_declared_scope` でも `diagnostics` が空とは限らないことも書いた。列は変えない |
 | 2026-12-19 | §4 に 9（X2 #44・PR #158・担当B：回答の後に git の差分で直ったかを判定し、`fixed` にする）を足し、§4 の 8・§5・§6 をそろえた。列は変えない |
 | 2026-12-23 | PR #218 の実装に合わせて、`graph_review_candidates` 表（G3/G7 未確認候補の分離保存）と `graph_runs.candidate_scan_status` 列（`not_analyzed` / `completed` / `partial`）を ER 図・表の役割・制約に追記 |
+| 2026-12-24 | PR #218 レビュー対応として、`docs/db.md` を実マイグレーション（一意制約 4 列 `grc_run_span_unique`、存在しない索引の削除、複合外部キー `(graph_run_id, node_id)`、`candidate_scan_status` 20 文字）に同期 |
