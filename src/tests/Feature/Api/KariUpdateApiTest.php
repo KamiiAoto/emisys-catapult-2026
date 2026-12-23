@@ -32,7 +32,7 @@ class KariUpdateApiTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('data.reason', '新しい理由')
             ->assertJsonPath('data.alternatives', '前の候補');
-        $this->assertMatchesApiExample('karis/show', $response);
+        $this->assertMatchesApiExample(['karis/show', 'karis/show-no-location'], $response);
         $this->assertSame('新しい理由', $kari->refresh()->reason);
     }
 
@@ -126,7 +126,7 @@ class KariUpdateApiTest extends TestCase
         ]);
 
         $response->assertOk()->assertJsonPath('data.status', 'fixed');
-        $this->assertMatchesApiExample('karis/show', $response);
+        $this->assertMatchesApiExample(['karis/show', 'karis/show-no-location'], $response);
         $this->assertSame(
             ['from_status' => 'answered', 'to_status' => 'fixed', 'cause' => 'manual', 'changed_by' => ['id' => $me->id, 'name' => $me->name], 'note' => '15 分刻みに直した'],
             array_intersect_key($response->json('data.history.0'), array_flip(['from_status', 'to_status', 'cause', 'changed_by', 'note'])),

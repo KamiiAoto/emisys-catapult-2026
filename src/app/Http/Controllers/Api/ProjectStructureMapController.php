@@ -2,13 +2,24 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\KariStatus;
+use App\Enums\KariStatusCause;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\KariDetailResource;
 use App\Http\Resources\ProjectStructureMapResource;
+use App\Models\GraphKariLink;
+use App\Models\GraphReviewCandidate;
+use App\Models\Import;
+use App\Models\Kari;
+use App\Models\KariLocation;
 use App\Models\Project;
+use App\Models\User;
+use App\Queries\KariDetails;
 use App\Queries\ProjectStructureMapQuery;
 use App\Support\Graph\GraphInputException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
@@ -61,5 +72,133 @@ class ProjectStructureMapController extends Controller
         } catch (GraphInputException $e) {
             throw ValidationException::withMessages([$e->field => $e->getMessage()]);
         }
+    }
+
+    /**
+     * 開発者が G7 検証済みの目印なし候補を明示的に採用し、既存の仮置き管理・質問作成経路へ引き渡す。
+     * - 自動採用・自動送付は行わない。
+     * - 目印付き（Q-xxx / marker）と目印なし候補採用（C-xxx / candidate_adopted）を区別する。
+     * - G7 の位置・引用ハッシュ・対象版（import_id / commit_sha）照合を維持する。
+     */
+    public function adoptCandidate(Request $request, Project $project, int $candidate): JsonResponse
+    {
+        Gate::authorize('update', $project);
+
+        $data = $request->validate([
+            'description' => ['required', 'string', 'max:2000'],
+            'reason' => ['nullable', 'string', 'max:2000'],
+        ]);
+        /** @var User $user */
+        $user = $request->user();
+
+        $result = DB::transaction(function () use ($project, $candidate, $data, $user): array {
+            $cand = GraphReviewCandidate::query()
+                ->with('graphRun.import')
+                ->whereKey($candidate)
+                ->first();
+
+            if ($cand === null || $cand->graphRun === null || $cand->graphRun->import === null
+                || (int) $cand->graphRun->import->project_id !== (int) $project->id) {
+                throw ValidationException::withMessages(['candidate' => 'このプロジェクトに属する候補を指定してください。']);
+            }
+
+            if (! $cand->g7_verified || $cand->g7_outcome !== 'candidate') {
+                throw ValidationException::withMessages(['candidate' => 'G7 位置検証済みの候補のみ仮置きとして採用できます。']);
+            }
+
+            $import = $cand->graphRun->import;
+            $latestImport = Import::query()
+                ->where('project_id', $project->id)
+                ->where('status', 'succeeded')
+                ->orderByDesc('id')
+                ->first();
+            if ($latestImport === null || (int) $latestImport->id !== (int) $import->id || $latestImport->commit_sha !== $import->commit_sha) {
+                return ['status' => 409, 'message' => '古い取込み版の候補です。最新版の取込みから確認・採用してください。'];
+            }
+
+            // 既に採用済みなら既存の仮置きを返す（冪等）
+            $existing = Kari::query()
+                ->where('project_id', $project->id)
+                ->where('source_candidate_id', $cand->id)
+                ->first();
+            if ($existing !== null) {
+                return ['status' => 200, 'kari' => $existing];
+            }
+
+            $max = 0;
+            foreach ($project->karis()->pluck('code') as $code) {
+                if (preg_match('/^C-(\d{3})$/', $code, $m) === 1) {
+                    $max = max($max, (int) $m[1]);
+                }
+            }
+            $newCode = sprintf('C-%03d', $max + 1);
+
+            $kari = Kari::query()->create([
+                'project_id' => $project->id,
+                'code' => $newCode,
+                'description' => trim($data['description']),
+                'reason' => isset($data['reason']) && trim($data['reason']) !== '' ? trim($data['reason']) : null,
+                'status' => KariStatus::Unasked,
+                'first_import_id' => $import->id,
+                'source_type' => Kari::SOURCE_CANDIDATE_ADOPTED,
+                'source_candidate_id' => $cand->id,
+                'source_import_id' => $import->id,
+                'source_commit_sha' => $import->commit_sha,
+                'adopted_by' => $user->id,
+                'adopted_at' => now(),
+            ]);
+
+            $location = KariLocation::query()->create([
+                'import_id' => $import->id,
+                'kari_id' => $kari->id,
+                'file_path' => $cand->file_path,
+                'line' => $cand->start_line,
+                'snippet' => $cand->snippet,
+                'snippet_hash' => hash('sha256', $cand->snippet),
+                'description' => $kari->description,
+                'marker_present' => false,
+            ]);
+
+            if ($cand->node_id !== null) {
+                GraphKariLink::query()->create([
+                    'graph_run_id' => $cand->graph_run_id,
+                    'kari_location_id' => $location->id,
+                    'node_id' => $cand->node_id,
+                    'status' => 'linked',
+                    'match_level' => 'direct',
+                    'precision' => 'exact',
+                    'basis' => 'candidate_adopted_g7',
+                    'reason' => 'G7検証済み候補から開発者が採用（目印なし）',
+                ]);
+            }
+
+            $cand->fill([
+                'overlaps_kari_code' => $newCode,
+                'overlap_reason' => 'adopted_as_kari',
+                'counts_as_new' => false,
+                'confirmed_kari' => true,
+            ])->save();
+
+            $kari->statusHistories()->create([
+                'from_status' => null,
+                'to_status' => KariStatus::Unasked,
+                'cause' => KariStatusCause::Manual,
+                'changed_by' => $user->id,
+                'note' => "G7検証済み候補 #{$cand->id} から開発者が採用（目印なし）",
+            ]);
+
+            return ['status' => 201, 'kari' => $kari];
+        });
+
+        if ($result['status'] === 409) {
+            return response()->json(['message' => $result['message'], 'reason' => 'version_mismatch'], 409);
+        }
+
+        /** @var Kari $kari */
+        $kari = $result['kari'];
+
+        return (new KariDetailResource(KariDetails::loadInto($kari)))
+            ->response()
+            ->setStatusCode($result['status']);
     }
 }

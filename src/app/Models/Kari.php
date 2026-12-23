@@ -11,15 +11,39 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Carbon;
 
 /**
  * 仮置き。目印の番号 1 つにつき 1 行（docs/db.md §2）。状態を変える処理は B3 #22 で 1 か所にまとめ、そこで必ず履歴を 1 行足す
  *
  * @property KariStatus $status casts() で enum にする（PHPStan がマイグレーションの string と読まないように書く）
+ * @property Carbon|null $adopted_at
  */
-#[Fillable(['project_id', 'code', 'description', 'reason', 'alternatives', 'status', 'first_import_id'])]
+#[Fillable([
+    'project_id',
+    'code',
+    'description',
+    'reason',
+    'alternatives',
+    'status',
+    'first_import_id',
+    'source_type',
+    'source_candidate_id',
+    'source_import_id',
+    'source_commit_sha',
+    'adopted_by',
+    'adopted_at',
+    'reconcile_status',
+    'reconcile_note',
+    'reconcile_import_id',
+    'reconcile_commit_sha',
+])]
 class Kari extends Model
 {
+    public const SOURCE_MARKER = 'marker';
+
+    public const SOURCE_CANDIDATE_ADOPTED = 'candidate_adopted';
+
     /** @use HasFactory<KariFactory> */
     use HasFactory;
 
@@ -30,6 +54,7 @@ class Kari extends Model
     {
         return [
             'status' => KariStatus::class,
+            'adopted_at' => 'datetime',
         ];
     }
 

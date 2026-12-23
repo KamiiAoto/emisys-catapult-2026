@@ -49,6 +49,31 @@ const precedentSaveError = ref('');
 const feedbackSavingId = ref(null);
 const roleCorrectionDrafts = ref({});
 const roleCorrectionSavingId = ref(null);
+const adoptFormOpen = ref(false);
+const adoptSaving = ref(false);
+const adoptError = ref('');
+const adoptForm = ref({ description: '', reason: '' });
+
+async function adoptCandidateAsKari() {
+    const cand = selectedCandidate.value;
+    if (!cand?.db_id || !adoptForm.value.description.trim()) {
+        return;
+    }
+    adoptSaving.value = true;
+    adoptError.value = '';
+    try {
+        await api.post(`/api/projects/${projectId.value}/structure-map/candidates/${cand.db_id}/adopt`, {
+            description: adoptForm.value.description.trim(),
+            reason: adoptForm.value.reason.trim() || null,
+        });
+        adoptFormOpen.value = false;
+        await fetchAll({ keepSelection: true });
+    } catch (e) {
+        adoptError.value = e?.message || '仮置きとしての採用に失敗しました。';
+    } finally {
+        adoptSaving.value = false;
+    }
+}
 const precedentForm = ref({
     title: '',
     value_role: 'unknown',
@@ -76,6 +101,9 @@ async function savePrecedentFromCandidate() {
     precedentSaving.value = true;
     precedentSaveMessage.value = '';
     precedentSaveError.value = '';
+    adoptFormOpen.value = false;
+    adoptError.value = '';
+    adoptForm.value = { description: '', reason: '' };
     try {
         await api.post(`/api/projects/${projectId.value}/structure-map/candidates/${cand.db_id}/precedents`, {
             title: precedentForm.value.title.trim() || `${cand.match_kind || 'direct'} 確認パターン`,
@@ -366,6 +394,9 @@ function selectCandidate(cand) {
     precedentFormOpen.value = false;
     precedentSaveMessage.value = '';
     precedentSaveError.value = '';
+    adoptFormOpen.value = false;
+    adoptError.value = '';
+    adoptForm.value = { description: '', reason: '' };
     const predRole = cand.role_prediction?.predicted_role;
     precedentForm.value = {
         title: '',
@@ -2356,6 +2387,59 @@ function impactOutcomeLabel(outcome) {
                                 <span class="font-mono font-semibold">{{ nodeById.get(selectedCandidate.enclosing_node_id).displayName }}</span>
                                 <span class="text-slate-500">{{ nodeById.get(selectedCandidate.enclosing_node_id).type }}</span>
                             </button>
+                        </div>
+
+                        <div class="space-y-2 rounded border border-orange-200 bg-orange-50/50 p-2.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <span class="text-[11px] font-bold text-orange-950">仮置き管理への引き渡し（明示採用）</span>
+                                <RouterLink
+                                    v-if="selectedCandidate.adopted_kari_id"
+                                    :to="{ name: 'karis.show', params: { kari: selectedCandidate.adopted_kari_id } }"
+                                    class="rounded bg-orange-600 px-2 py-0.5 text-[10.5px] font-semibold text-white hover:bg-orange-700"
+                                >
+                                    採用済み仮置きを開く
+                                </RouterLink>
+                                <button
+                                    v-else
+                                    type="button"
+                                    class="rounded border border-orange-500 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-orange-900 hover:bg-orange-50"
+                                    @click="adoptFormOpen = !adoptFormOpen"
+                                >
+                                    {{ adoptFormOpen ? '閉じる' : '仮置きとして採用' }}
+                                </button>
+                            </div>
+                            <p
+                                v-if="adoptError"
+                                class="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] text-rose-900"
+                            >
+                                {{ adoptError }}
+                            </p>
+                            <form
+                                v-if="adoptFormOpen && !selectedCandidate.adopted_kari_id"
+                                class="space-y-1.5 rounded border border-orange-300 bg-white p-2 text-[11px]"
+                                @submit.prevent="adoptCandidateAsKari"
+                            >
+                                <input
+                                    v-model="adoptForm.description"
+                                    type="text"
+                                    required
+                                    class="w-full rounded border border-slate-300 px-2 py-1"
+                                    placeholder="仮置きの説明（必須）"
+                                >
+                                <input
+                                    v-model="adoptForm.reason"
+                                    type="text"
+                                    class="w-full rounded border border-slate-300 px-2 py-1"
+                                    placeholder="採用理由（任意）"
+                                >
+                                <button
+                                    type="submit"
+                                    class="rounded bg-orange-600 px-3 py-1 font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
+                                    :disabled="adoptSaving"
+                                >
+                                    {{ adoptSaving ? '採用中…' : 'C-xxx として採用' }}
+                                </button>
+                            </form>
                         </div>
 
                         <div

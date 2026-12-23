@@ -70,6 +70,11 @@ final class KariWarnings
             return self::ordered($needsCheck);
         }
 
+        // 目印なしの候補採用仮置きは、元々目印が無いため marker_only_removed / marker_removed を付けない
+        if (($kari->source_type ?? Kari::SOURCE_MARKER) === Kari::SOURCE_CANDIDATE_ADOPTED) {
+            return [];
+        }
+
         // 目印だけ消えた（K2 が前と同じコードを近くに見つけ、marker_present = false で記録した）
         if ($current->contains(fn (KariLocation $l) => ! $l->marker_present)) {
             return ['marker_only_removed'];

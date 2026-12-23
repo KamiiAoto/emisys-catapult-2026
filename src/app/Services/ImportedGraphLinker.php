@@ -8,8 +8,10 @@ use App\Models\GraphReviewCandidate;
 use App\Models\GraphRun;
 use App\Models\Import;
 use App\Models\ImportEvidenceDocument;
+use App\Models\Kari;
 use App\Models\KariLocation;
 use App\MosaicCode\Candidate\CalculationCandidateExtractor;
+use App\MosaicCode\Candidate\ComparisonCandidate;
 use App\MosaicCode\Candidate\ConfigValueCatalog;
 use App\MosaicCode\Candidate\UnifiedCandidateG7Adapter;
 use App\MosaicCode\Candidate\UnifiedComparisonExtractor;
@@ -80,14 +82,43 @@ final readonly class ImportedGraphLinker
                 return $graph;
             }
 
+            $sourceLinesByPath = [];
+            foreach ($input['files'] as $fPath => $fRaw) {
+                $text = str_starts_with($fRaw, "\xEF\xBB\xBF") ? substr($fRaw, 3) : $fRaw;
+                $lines = preg_split("/\r\n|\n|\r/", $text);
+                if (is_array($lines)) {
+                    if ($lines !== [] && end($lines) === '') {
+                        array_pop($lines);
+                    }
+                    $sourceLinesByPath[$fPath] = $lines;
+                }
+            }
+
+            $configSources = $this->loadConfigSources($root);
+            $configCatalog = ConfigValueCatalog::fromSources($configSources);
+
+            $reconciledAdopted = $this->reconcileAdoptedKaris(
+                $import,
+                $snapshot,
+                $input['files'],
+                $sourceLinesByPath,
+                $graph['coverage']['parsed_paths'] ?? [],
+                $configCatalog,
+            );
+            $reconciledScopeKeys = $reconciledAdopted['scope_keys'];
+            $reconciledEntries = $reconciledAdopted['entries'];
+
             $locations = $import->kariLocations()->with('kari')->orderBy('id')->get()->values();
-            $markers = $locations->map(static fn (KariLocation $location): array => [
+            $markerLocations = $locations->filter(
+                static fn (KariLocation $loc): bool => ($loc->kari->source_type ?? Kari::SOURCE_MARKER) !== Kari::SOURCE_CANDIDATE_ADOPTED,
+            )->values();
+            $markers = $markerLocations->map(static fn (KariLocation $location): array => [
                 'code' => $location->kari->code, 'file' => $location->file_path, 'line' => $location->line,
                 'snippet' => $location->snippet, 'snippet_hash' => $location->snippet_hash, 'description' => $location->description,
             ])->all();
             $report = (new G1GraphKariMatcher($raw, $snapshot, $input['files']))
                 ->matchAll(['markers' => $markers, 'warnings' => []], $snapshot, $raw->manifestSha256);
-            if (count($report->results) !== $locations->count() || ! $report->sameVersionDeclaredMatch) {
+            if (count($report->results) !== $markerLocations->count() || ! $report->sameVersionDeclaredMatch) {
                 throw new DomainException('Inconsistent G2 batch.');
             }
             foreach ($report->results as $row) {
@@ -101,10 +132,30 @@ final readonly class ImportedGraphLinker
                     $nodeKeys[] = $keys[$rawId] ?? throw new DomainException('Missing G1 node key.');
                 }
                 $matches[] = [
-                    'kari_location_id' => $locations[$row['input_index']]->id,
+                    'kari_location_id' => $markerLocations[$row['input_index']]->id,
                     'status' => $row['status'], 'node_ids' => $nodeKeys, 'match_level' => $row['match_level'],
                     'precision' => $row['precision'], 'basis' => $row['basis'], 'reason' => $row['reason'],
                 ];
+            }
+
+            // 再取込み照合された目印なし採用候補（candidate_adopted）の新しい場所を包含ノードへ直接リンクする
+            foreach ($locations as $loc) {
+                if (($loc->kari->source_type ?? Kari::SOURCE_MARKER) !== Kari::SOURCE_CANDIDATE_ADOPTED) {
+                    continue;
+                }
+                $scopeKey = $reconciledScopeKeys[$loc->kari->code] ?? null;
+                $nodeKey = $scopeKey !== null ? ($keys[$scopeKey] ?? null) : null;
+                if ($nodeKey !== null) {
+                    $matches[] = [
+                        'kari_location_id' => $loc->id,
+                        'status' => 'linked',
+                        'node_ids' => [$nodeKey],
+                        'match_level' => 'direct',
+                        'precision' => 'exact',
+                        'basis' => 'candidate_adopted_reconciled',
+                        'reason' => '再取込み照合済み（目印なし採用候補）',
+                    ];
+                }
             }
             $budget->checkpoint();
 
@@ -125,29 +176,20 @@ final readonly class ImportedGraphLinker
             foreach ($locations as $loc) {
                 $code = $loc->kari->code;
                 $kariCodes[$code] = true;
-                $knownByFileLine[$loc->file_path][$loc->line] = $code;
                 if ($loc->marker_present) {
                     $markedLinesByPath[$loc->file_path][] = (int) $loc->line;
                 }
+                // 既存の目印付き（marker）KARI のみ行・定数単位の重複判定を維持する。
+                // 目印なし採用済み（candidate_adopted）は候補単位照合でのみ判定し、同一行の別候補を巻き込まない。
+                if (($loc->kari->source_type ?? Kari::SOURCE_MARKER) === Kari::SOURCE_CANDIDATE_ADOPTED) {
+                    continue;
+                }
+                $knownByFileLine[$loc->file_path][$loc->line] = $code;
                 if (preg_match('/\bconst\s+([A-Za-z_][A-Za-z0-9_]*)\s*=/', (string) $loc->snippet, $cm) === 1) {
                     $knownConstByFile[$loc->file_path][$cm[1]] = $code;
                 }
             }
 
-            $sourceLinesByPath = [];
-            foreach ($input['files'] as $fPath => $fRaw) {
-                $text = str_starts_with($fRaw, "\xEF\xBB\xBF") ? substr($fRaw, 3) : $fRaw;
-                $lines = preg_split("/\r\n|\n|\r/", $text);
-                if (is_array($lines)) {
-                    if ($lines !== [] && end($lines) === '') {
-                        array_pop($lines);
-                    }
-                    $sourceLinesByPath[$fPath] = $lines;
-                }
-            }
-
-            $configSources = $this->loadConfigSources($root);
-            $configCatalog = ConfigValueCatalog::fromSources($configSources);
             $evidenceIndexer = new RepoEvidenceIndexer;
             $detectedContext = $evidenceIndexer->detectConfigContext($configSources);
             $evidenceDocs = $evidenceIndexer->collect($root);
@@ -216,6 +258,7 @@ final readonly class ImportedGraphLinker
                         $countsAsNew = $g7Verified;
 
                         $viaStartLine = $cand->viaLocation['start_line'] ?? null;
+                        $reconciledCode = $this->findReconciledAdoptedCode($cand, $reconciledEntries, $import);
                         if (isset($knownByFileLine[$cand->file][$cand->startLine])) {
                             $overlapsCode = $knownByFileLine[$cand->file][$cand->startLine];
                             $overlapReason = 'same_line_kari_overlap';
@@ -227,6 +270,10 @@ final readonly class ImportedGraphLinker
                         } elseif ($cand->constantName !== null && isset($knownConstByFile[$cand->file][$cand->constantName])) {
                             $overlapsCode = $knownConstByFile[$cand->file][$cand->constantName];
                             $overlapReason = 'same_constant_kari_overlap';
+                            $countsAsNew = false;
+                        } elseif ($reconciledCode !== null) {
+                            $overlapsCode = $reconciledCode;
+                            $overlapReason = 'adopted_reconciled';
                             $countsAsNew = false;
                         } elseif ($g7Verified) {
                             $siteKey = $cand->file.':'.$cand->startLine.':'.$cand->matchKind.':'.$cand->originSymbol;
@@ -457,6 +504,237 @@ final readonly class ImportedGraphLinker
         ksort($sources, SORT_STRING);
 
         return $sources;
+    }
+
+    /**
+     * 再取込み時に、過去に採用された目印なし仮置き（candidate_adopted）を新版ソースと照合し、
+     * 一意一致時は新しい KariLocation を登録、複数一致／未発見時は明示的に保留する。
+     *
+     * @param  array<string, string>  $files
+     * @param  array<string, list<string>>  $sourceLinesByPath
+     * @param  list<string>  $parsedPaths
+     * @return array{
+     *   scope_keys: array<string, ?string>,
+     *   entries: list<array{
+     *     code: string,
+     *     file: string,
+     *     start_line: int,
+     *     start_offset: int,
+     *     end_offset: int,
+     *     match_kind: string,
+     *     origin_symbol: string,
+     *     origin_file: ?string,
+     *     origin_start_line: ?int,
+     *     operator: string,
+     *     side: string,
+     *     import_id: int,
+     *     commit_sha: ?string
+     *   }>
+     * }
+     */
+    private function reconcileAdoptedKaris(
+        Import $import,
+        SnapshotId $snapshot,
+        array $files,
+        array $sourceLinesByPath,
+        array $parsedPaths,
+        ConfigValueCatalog $configCatalog,
+    ): array {
+        $adoptedKaris = Kari::query()
+            ->where('project_id', $import->project_id)
+            ->where('source_type', Kari::SOURCE_CANDIDATE_ADOPTED)
+            ->orderBy('id')
+            ->get();
+
+        if ($adoptedKaris->isEmpty()) {
+            return ['scope_keys' => [], 'entries' => []];
+        }
+
+        $parsedSet = array_flip($parsedPaths);
+        $extractor = new UnifiedComparisonExtractor;
+        $calcExtractor = new CalculationCandidateExtractor;
+        $cacheByPath = [];
+        $reconciledCodes = [];
+        $reconciledEntries = [];
+
+        foreach ($adoptedKaris as $kari) {
+            if ($kari->locations()->where('import_id', $import->id)->exists()) {
+                $reconciledCodes[$kari->code] = null;
+
+                continue;
+            }
+
+            $prevLoc = $kari->locations()
+                ->where('import_id', '<', $import->id)
+                ->orderByDesc('import_id')
+                ->orderByDesc('id')
+                ->first();
+            $prevCand = $kari->source_candidate_id !== null
+                ? GraphReviewCandidate::query()->find($kari->source_candidate_id)
+                : null;
+
+            if ($prevLoc === null || $prevCand === null) {
+                $kari->fill([
+                    'reconcile_status' => 'not_found_hold',
+                    'reconcile_note' => '前回の候補情報が不足しているため対応不明として保留しました（旧版の位置を現行コードとはみなしません）。',
+                    'reconcile_import_id' => $import->id,
+                    'reconcile_commit_sha' => $import->commit_sha,
+                ])->save();
+
+                continue;
+            }
+
+            $path = (string) $prevLoc->file_path;
+            if (! isset($parsedSet[$path], $files[$path])) {
+                $kari->fill([
+                    'reconcile_status' => 'not_found_hold',
+                    'reconcile_note' => "新版（{$path}）で対象ファイルが見つからないため保留しました（旧版の位置を現行コードとはみなしません）。",
+                    'reconcile_import_id' => $import->id,
+                    'reconcile_commit_sha' => $import->commit_sha,
+                ])->save();
+
+                continue;
+            }
+
+            if (! array_key_exists($path, $cacheByPath)) {
+                $cacheByPath[$path] = array_merge(
+                    $extractor->extractFromSource(
+                        filePath: $path,
+                        source: $files[$path],
+                        snapshot: $snapshot,
+                        catalog: $configCatalog,
+                    ),
+                    $calcExtractor->extractFromSource(
+                        filePath: $path,
+                        source: $files[$path],
+                        snapshot: $snapshot,
+                        catalog: $configCatalog,
+                    ),
+                );
+            }
+
+            $matches = [];
+            foreach ($cacheByPath[$path] as $cand) {
+                $sameOrigin = $prevCand->origin_symbol !== null && $prevCand->origin_symbol !== ''
+                    ? $cand->originSymbol === $prevCand->origin_symbol
+                    : ($prevCand->constant_name !== null && $cand->constantName === $prevCand->constant_name);
+                $sameOriginFile = ((string) $prevCand->origin_file) === ''
+                    || ($cand->originLocation['file'] ?? null) === $prevCand->origin_file;
+                $sameSide = ((string) $prevCand->side) === ''
+                    || $cand->side === $prevCand->side;
+                if ($sameOrigin && $sameOriginFile && $sameSide && $cand->matchKind === $prevCand->match_kind && $cand->operator === $prevCand->operator) {
+                    $matches[] = $cand;
+                }
+            }
+
+            if (count($matches) === 1) {
+                $m = $matches[0];
+                $lines = $sourceLinesByPath[$path] ?? [];
+                $newSnippet = (string) ($lines[$m->startLine - 1] ?? '');
+                $newHash = hash('sha256', $newSnippet);
+                $changed = ($newHash !== $prevLoc->snippet_hash)
+                    || ((string) ($m->originValue ?? '') !== (string) ($prevCand->origin_value ?? ''));
+
+                KariLocation::query()->create([
+                    'import_id' => $import->id,
+                    'kari_id' => $kari->id,
+                    'file_path' => $m->file,
+                    'line' => $m->startLine,
+                    'snippet' => $newSnippet,
+                    'snippet_hash' => $newHash,
+                    'description' => $kari->description,
+                    'marker_present' => false,
+                ]);
+
+                $kari->fill([
+                    'reconcile_status' => $changed ? 'changed_matched' : 'matched',
+                    'reconcile_note' => $changed
+                        ? "新版で対応箇所を照合し、条件または定数値の変更を検知しました（{$m->file}:{$m->startLine}）。開発者が反映内容を確認してください。"
+                        : "新版で同じ対応箇所を照合しました（{$m->file}:{$m->startLine}・変更なし）。",
+                    'reconcile_import_id' => $import->id,
+                    'reconcile_commit_sha' => $import->commit_sha,
+                ])->save();
+
+                $reconciledCodes[$kari->code] = $m->enclosingScope;
+                $reconciledEntries[] = [
+                    'code' => $kari->code,
+                    'file' => $m->file,
+                    'start_line' => $m->startLine,
+                    'start_offset' => $m->startOffset,
+                    'end_offset' => $m->endOffset,
+                    'match_kind' => $m->matchKind,
+                    'origin_symbol' => $m->originSymbol,
+                    'origin_file' => $m->originLocation['file'] ?? null,
+                    'origin_start_line' => $m->originLocation['start_line'] ?? null,
+                    'operator' => $m->operator,
+                    'side' => $m->side,
+                    'import_id' => (int) $import->id,
+                    'commit_sha' => $import->commit_sha,
+                ];
+            } elseif (count($matches) > 1) {
+                $kari->fill([
+                    'reconcile_status' => 'ambiguous_hold',
+                    'reconcile_note' => '新版に同一由来の候補が '.count($matches).' 件あり一意に特定できないため保留しました（旧版の位置を現行コードとはみなしません）。',
+                    'reconcile_import_id' => $import->id,
+                    'reconcile_commit_sha' => $import->commit_sha,
+                ])->save();
+            } else {
+                $kari->fill([
+                    'reconcile_status' => 'not_found_hold',
+                    'reconcile_note' => '新版で対応する条件が見つからないため保留しました（条件削除または構造変更の可能性。旧版の位置を現行コードとはみなしません）。',
+                    'reconcile_import_id' => $import->id,
+                    'reconcile_commit_sha' => $import->commit_sha,
+                ])->save();
+            }
+        }
+
+        return ['scope_keys' => $reconciledCodes, 'entries' => $reconciledEntries];
+    }
+
+    /**
+     * 候補単位（対象版・由来・定義位置・使用位置・比較式）で再取込み照合済み採用 KARI と一致するかを判定する。
+     *
+     * @param  list<array{
+     *   code: string,
+     *   file: string,
+     *   start_line: int,
+     *   start_offset: int,
+     *   end_offset: int,
+     *   match_kind: string,
+     *   origin_symbol: string,
+     *   origin_file: ?string,
+     *   origin_start_line: ?int,
+     *   operator: string,
+     *   side: string,
+     *   import_id: int,
+     *   commit_sha: ?string
+     * }>  $reconciledEntries
+     */
+    private function findReconciledAdoptedCode(
+        ComparisonCandidate $cand,
+        array $reconciledEntries,
+        Import $import,
+    ): ?string {
+        $originFile = $cand->originLocation['file'] ?? null;
+        $originStartLine = $cand->originLocation['start_line'] ?? null;
+        foreach ($reconciledEntries as $rec) {
+            if ($rec['import_id'] === (int) $import->id
+                && $rec['commit_sha'] === $import->commit_sha
+                && $rec['file'] === $cand->file
+                && $rec['start_line'] === $cand->startLine
+                && $rec['start_offset'] === $cand->startOffset
+                && $rec['end_offset'] === $cand->endOffset
+                && $rec['match_kind'] === $cand->matchKind
+                && $rec['origin_symbol'] === $cand->originSymbol
+                && $rec['origin_file'] === $originFile
+                && $rec['origin_start_line'] === $originStartLine
+                && $rec['operator'] === $cand->operator
+                && $rec['side'] === $cand->side) {
+                return $rec['code'];
+            }
+        }
+
+        return null;
     }
 
     private function matchesManifest(Import $import, string $root): bool

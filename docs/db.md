@@ -80,6 +80,16 @@ erDiagram
         text alternatives "ほかの候補（画面で入力。入れるまで空）"
         string status "unasked／asked／answered／fixed"
         bigint first_import_id FK "初めて見つけた取込み（空にできない）"
+        string source_type "marker（既定）／candidate_adopted（PR-C）"
+        bigint source_candidate_id "採用元 graph_review_candidates.id（PR-C・空可）"
+        bigint source_import_id "採用時の import_id（PR-C・空可）"
+        string source_commit_sha "採用時の commit_sha（PR-C・空可）"
+        bigint adopted_by FK "採用者 users.id（PR-C・空可）"
+        datetime adopted_at "採用日時（PR-C・空可）"
+        string reconcile_status "matched／changed_matched／ambiguous_hold／not_found_hold（PR-C・空可）"
+        text reconcile_note "再取込み照合の説明（PR-C・空可）"
+        bigint reconcile_import_id "直近照合の import_id（PR-C・空可）"
+        string reconcile_commit_sha "直近照合の commit_sha（PR-C・空可）"
     }
     kari_locations {
         bigint id PK
@@ -453,3 +463,4 @@ stateDiagram-v2
 | 2026-12-24 | PR #218 レビュー対応として、`docs/db.md` を実マイグレーション（一意制約 4 列 `grc_run_span_unique`、存在しない索引の削除、複合外部キー `(graph_run_id, node_id)`、`candidate_scan_status` 20 文字）に同期 |
 | 2026-12-23 | PR-A（G3 統合候補・根拠文書照合）として、`graph_review_candidates` の由来・経由変数・比較式・根拠状態列（`000002`）、`imports.declared_version` / `declared_scope` および `import_evidence_documents` 表（`000003`）を ER 図・表の役割・制約に追記 |
 | 2026-12-23 | PR-B（構造認識・事例学習）として、`graph_review_candidates` の構造コンテキスト列（`000009`）、`review_precedents`（`000004` / `000005` / `000008`、`is_shared_pattern` 既定 `false`）と `review_precedent_feedbacks` を追記 |
+| 2026-12-23 | PR-C（候補採用・再取込み照合）として、`karis` に由来列（`000006`: `source_type` 等）と再取込み照合状態列（`000007`: `reconcile_status` 等）を追記 |

@@ -32,6 +32,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // プロジェクト全体のコード構造マップ（読取り専用。既存 /karis/{kari}/graph は維持）
     Route::get('/projects/{project}/structure-map', [ProjectStructureMapController::class, 'show']);
     Route::get('/projects/{project}/structure-map/candidates/{candidate}/a1-input', [ProjectStructureMapController::class, 'a1Input'])->whereNumber('candidate');
+    Route::post('/projects/{project}/structure-map/candidates/{candidate}/adopt', [ProjectStructureMapController::class, 'adoptCandidate'])->whereNumber('candidate');
     Route::get('/projects/{project}/structure-map/candidates/{candidate}/precedents', [ReviewPrecedentController::class, 'matchForCandidate'])->whereNumber('candidate');
     Route::post('/projects/{project}/structure-map/candidates/{candidate}/precedents', [ReviewPrecedentController::class, 'storeFromCandidate'])->whereNumber('candidate');
     Route::get('/projects/{project}/precedents', [ReviewPrecedentController::class, 'index']);

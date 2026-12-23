@@ -436,3 +436,9 @@ Issue #11 の完了条件に従い、**本書の内容について A 担当（DB
 - **役割推定と自動確定の禁止**：`LocalRoleClassifier` が近傍＋特徴量スコアで役割を推定し、低信頼・教師なしは `unknown` を維持する。`auto_confirmed = false` / `confirmed_kari = false` / `requires_human_confirmation = true` を強制し、仮置き認定・除外を自動化しない。
 - **出典分離とオプトイン**：開発者確認済み事例（`role_source = "human"`）と初期人工教師データ（`role_source = "synthetic_pretrain"`、`PretrainedRoleModelSeeder`）を厳密に区別する。人工教師は `config('graph.include_pretrained_roles')`（`GRAPH_INCLUDE_PRETRAINED_ROLES`、既定 `false`）または `?include_pretrained=1` を明示したときのみ補助利用する。
 - **プロジェクト間プライバシー境界**：人の事例は `is_shared_pattern = false`（既定）でプロジェクト専用とし、他プロジェクトへ無断共有しない。明示共有された事例に対しても非所有者は評価記録（`feedback`）のみ可能で、本体編集・役割訂正は所有プロジェクトのみ許可する。
+
+### 7.7 目印なし候補の明示採用と再取込み照合（PR-C 実装同期）
+- **明示採用と由来分離**：`POST /api/projects/{project}/structure-map/candidates/{candidate}/adopt` は G7 検証済みかつ最新成功取込み版の候補のみを採用可能とし（古い版は `409 version_mismatch`、再採用は `200` 冪等）、`source_type = "candidate_adopted"`（`C-xxx`）として目印付き（`Q-xxx` / `marker`）と区別する。
+- **誤警告防止**：`candidate_adopted` は元々目印を持たないため、`KariWarnings` と `KariDetail.vue` は `marker_only_removed` / `marker_removed`（「目印のコメントが消えています」）を表示しない。
+- **候補単位の重複分離と再取込み照合**：再取込み時は `reconcileAdoptedKaris()` が由来・定義ファイル・比較演算子・辺方向で照合し、一意一致なら新 `KariLocation` を追加して `matched` / `changed_matched`、複数一致なら `ambiguous_hold`、未発見なら `not_found_hold` として明示保留する（旧版の位置を現行コードと誤認しない）。同一行にある別候補（例：`OPEN_HOUR` 採用時の `CLOSE_HOUR` / `0`）は独立したまま残る。
+- **仕様確定とコード反映の分離**：顧客回答による `answered` と、開発者が修正・再取込みを確認して明示的に立てる `fixed` は独立して管理する。`impact_guide` は読取り専用（`auto_code_modified = false`）であり、AI によるコード自動変更は行わない。
