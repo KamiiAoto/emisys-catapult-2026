@@ -1,0 +1,61 @@
+{
+  "data": {
+    "id": "project-1-none",
+    "label": "未取込み",
+    "source_parsed_on_read": false,
+    "is_latest_import": true,
+    "analysis_status": "not_imported",
+    "error_message": "まだ取込みが実行されていません。",
+    "project": {
+      "id": 1,
+      "name": "会議室の予約アプリ"
+    },
+    "import": null,
+    "snapshot": {
+      "project_id": 1,
+      "import_id": null,
+      "graph_run_id": null,
+      "revision": "not_imported",
+      "full_revision": "not_imported",
+      "manifest_sha256": null,
+      "extractor_version": null
+    },
+    "coverage": {
+      "status": "not_generated",
+      "scope": "app/*.php",
+      "parsed_paths": [],
+      "unsupported": [],
+      "excluded_paths": [],
+      "failed_paths": [],
+      "unresolved_references": [],
+      "truncated": false,
+      "diagnostics": []
+    },
+    "kari_scan": {
+      "status": "not_analyzed",
+      "count": null
+    },
+    "candidate_scan": {
+      "status": "not_analyzed",
+      "count": null,
+      "new_distinct_count": null,
+      "overlap_kari_count": null,
+      "duplicate_same_site_count": null,
+      "g7_rejected_count": null
+    },
+    "counts": {
+      "known_kari_total": null,
+      "known_kari_in_scope": null,
+      "known_kari_out_of_scope": null,
+      "candidate_total": null,
+      "candidate_new_count": null,
+      "candidate_overlap_count": null,
+      "candidate_duplicate_count": null,
+      "g7_rejected_count": null
+    },
+    "nodes": [],
+    "edges": [],
+    "karis": null,
+    "candidates": null
+  }
+}

@@ -8,8 +8,23 @@ use App\Enums\ImportStatus;
 use App\Models\GraphRun;
 use App\Models\Import;
 use App\Models\Project;
+use App\MosaicCode\Graph\GraphResult;
+use App\MosaicCode\Graph\RelationType;
+use App\MosaicCode\Graph\SnapshotId;
+use App\MosaicCode\Graph\SourceRange;
+use App\MosaicCode\Graph\StructureNode;
+use App\MosaicCode\Graph\StructureRef;
+use App\MosaicCode\Graph\StructureType;
+use App\MosaicCode\Graph\Traversal\GraphExplorer;
+use App\MosaicCode\Graph\Traversal\TraversalInput;
+use App\MosaicCode\Graph\Traversal\TraversalLimits;
+use App\MosaicCode\Graph\Traversal\TraversalQuery;
+use App\MosaicCode\Graph\TypedEdge;
 use App\Support\Graph\GraphInputException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use stdClass;
 
 /**
  * プロジェクト全体のコード構造マップ読取り専用 Query。
@@ -124,6 +139,7 @@ final class ProjectStructureMapQuery
                     'FILE' => basename($path),
                     'CLASS' => $this->shortSegment($qualified, '\\'),
                     'METHOD' => $this->shortSegment($qualified, '::').'()',
+                    'FUNCTION' => $this->shortSegment($qualified, '\\').'()',
                     default => $qualified,
                 };
                 $entry = [
@@ -301,7 +317,7 @@ final class ProjectStructureMapQuery
                         'site_group_key' => $c->file_path.':'.$c->start_line.':'.$c->constant_name,
                         'origin' => (string) $c->origin,
                         'evidence_note' => $countsAsNew
-                            ? 'G7 参照検証済み（outcome=candidate）の新規未確認候補。元の出現位置を保持しています。confirmed_kari=false。'
+                            ? 'G7 参照検証済み（outcome=candidate）の未リンク比較候補（新規仮置き確定ではない）。目印直後の1行のみを既存KARIと照合するため、同じ目印の説明がカバーする関連定数も含まれうる。confirmed_kari=false。'
                             : ($c->overlap_reason === 'same_site_duplicate_candidate'
                                 ? 'G7 参照検証済み（outcome=candidate）。同一ファイル・同一行・同一定数の別比較式のため、新規件数へ二重計上せず出現位置を保持しています。'
                                 : "G7 参照検証済み（outcome=candidate）。既知KARI {$c->overlaps_kari_code} と重複（{$c->overlap_reason}）のため新規仮置きとして数えません。"),
@@ -310,6 +326,33 @@ final class ProjectStructureMapQuery
             }
 
             $detail = is_array($published->coverage_detail) ? $published->coverage_detail : [];
+
+            // 既存 G8（GraphExplorer）を保存済みグラフ（graph_nodes / graph_edges）に対して実行し、
+            // 逆方向 CALLS 到達性による影響可能性を算出する（ソース再解析なし）。
+            $impactByNodeKey = $this->computeBackwardImpacts(
+                projectId: $project->id,
+                importId: $import->id,
+                runId: $published->id,
+                revision: (string) ($import->commit_sha ?: 'import'),
+                rawNodes: $rawNodes,
+                rawEdges: $rawEdges,
+                nodeKeyByDbId: $nodeKeyByDbId,
+                nodes: $nodes,
+                karis: $karis,
+                sourceAnalysisTruncated: (bool) ($detail['truncated'] ?? false),
+                sourceHasUnresolved: ($detail['unresolved_references'] ?? []) !== [],
+            );
+            foreach ($nodes as &$nodeEntry) {
+                $nodeEntry['backward_impact'] = $impactByNodeKey[$nodeEntry['id']];
+            }
+            unset($nodeEntry);
+            foreach ($karis as &$kariEntry) {
+                $linkedKey = $kariEntry['node_id'];
+                $kariEntry['backward_impact'] = $linkedKey !== null && isset($impactByNodeKey[$linkedKey])
+                    ? $impactByNodeKey[$linkedKey]
+                    : $this->emptyBackwardImpact('not_applicable', (bool) ($detail['truncated'] ?? false));
+            }
+            unset($kariEntry);
 
             return [
                 'id' => "project-{$project->id}-import-{$import->id}",
@@ -379,6 +422,214 @@ final class ProjectStructureMapQuery
                 'candidates' => $candidates,
             ];
         });
+    }
+
+    /**
+     * 既存 G8（GraphExplorer）で保存済みグラフの逆方向 CALLS 到達性（影響方向: callee → caller）を算出する。
+     * CALLS 辺の向き（呼出方向: caller → callee）と混同しないよう両方向を明示する。
+     *
+     * @param  Collection<int, stdClass>  $rawNodes
+     * @param  Collection<int, stdClass>  $rawEdges
+     * @param  array<int, string>  $nodeKeyByDbId
+     * @param  list<array<string, mixed>>  $nodes
+     * @param  list<array<string, mixed>>  $karis
+     * @return array<string, array<string, mixed>>
+     */
+    private function computeBackwardImpacts(
+        int $projectId,
+        int $importId,
+        int $runId,
+        string $revision,
+        Collection $rawNodes,
+        Collection $rawEdges,
+        array $nodeKeyByDbId,
+        array $nodes,
+        array $karis,
+        bool $sourceAnalysisTruncated,
+        bool $sourceHasUnresolved,
+    ): array {
+        $resultByKey = [];
+        $nodeMetaByKey = [];
+        foreach ($nodes as $n) {
+            $nodeMetaByKey[$n['id']] = $n;
+        }
+
+        $karisByNodeKey = [];
+        foreach ($karis as $k) {
+            if ($k['node_id'] !== null) {
+                $karisByNodeKey[$k['node_id']][] = $k;
+            }
+        }
+
+        $hasIncomingCalls = [];
+        foreach ($rawEdges as $e) {
+            if ($e->type === 'CALLS') {
+                $dstKey = $nodeKeyByDbId[(int) $e->target_node_id] ?? null;
+                if ($dstKey !== null) {
+                    $hasIncomingCalls[$dstKey] = true;
+                }
+            }
+        }
+
+        $defaultOutcome = ($sourceAnalysisTruncated || $sourceHasUnresolved)
+            ? 'undetermined_due_to_partial_source'
+            : 'not_found_in_observed_graph';
+
+        foreach ($nodes as $n) {
+            $resultByKey[$n['id']] = $this->emptyBackwardImpact($defaultOutcome, $sourceAnalysisTruncated);
+        }
+
+        if ($hasIncomingCalls === []) {
+            return $resultByKey;
+        }
+
+        try {
+            $snapshot = new SnapshotId((string) $projectId, (string) $importId, (string) $runId, $revision, '.');
+            $refsByKey = [];
+            $structureNodes = [];
+            foreach ($rawNodes as $n) {
+                $type = match ((string) $n->type) {
+                    'FILE' => StructureType::File,
+                    'CLASS' => StructureType::ClassDefinition,
+                    'FUNCTION' => StructureType::FunctionDefinition,
+                    'METHOD' => StructureType::Method,
+                    default => null,
+                };
+                if ($type === null) {
+                    return $resultByKey;
+                }
+                $key = (string) $n->node_key;
+                $ref = new StructureRef($snapshot, $key);
+                $refsByKey[$key] = $ref;
+                $startLine = max(1, (int) $n->start_line);
+                $endLine = max($startLine, (int) $n->end_line);
+                $path = (string) $n->path;
+                $sourceRange = $path !== '' ? new SourceRange($snapshot, $path, $startLine, $endLine) : null;
+                $structureNodes[] = new StructureNode($ref, $type, $sourceRange);
+            }
+
+            $typedEdges = [];
+            foreach ($rawEdges as $e) {
+                $relType = match ((string) $e->type) {
+                    'CONTAINS' => RelationType::Contains,
+                    'CALLS' => RelationType::Calls,
+                    default => null,
+                };
+                if ($relType === null) {
+                    continue;
+                }
+                $srcKey = $nodeKeyByDbId[(int) $e->source_node_id] ?? null;
+                $dstKey = $nodeKeyByDbId[(int) $e->target_node_id] ?? null;
+                if ($srcKey === null || $dstKey === null || ! isset($refsByKey[$srcKey], $refsByKey[$dstKey])) {
+                    continue;
+                }
+                $site = null;
+                if ($e->site_path !== null && $e->site_line !== null && (int) $e->site_line >= 1) {
+                    $siteLine = (int) $e->site_line;
+                    $site = new SourceRange($snapshot, (string) $e->site_path, $siteLine, $siteLine);
+                }
+                $typedEdges[] = new TypedEdge((string) $e->edge_key, $refsByKey[$srcKey], $refsByKey[$dstKey], $relType, $site);
+            }
+
+            $graphResult = new GraphResult($snapshot, $structureNodes, $typedEdges);
+            $traversalInput = new TraversalInput(
+                graph: $graphResult,
+                sourceAnalysisTruncated: $sourceAnalysisTruncated,
+            );
+            $explorer = new GraphExplorer;
+            $limits = new TraversalLimits(maxDepth: 5, maxVisitedNodes: 200, maxProcessedEdges: 500, maxResults: 100);
+
+            foreach (array_keys($hasIncomingCalls) as $startKey) {
+                if (! isset($refsByKey[$startKey])) {
+                    continue;
+                }
+                $query = TraversalQuery::backwardReachability($refsByKey[$startKey], [RelationType::Calls], $limits);
+                $traversal = $explorer->explore($traversalInput, $query);
+
+                $depths = $traversal->subgraph->nodeDepths;
+                $impactedNodes = [];
+                $impactedKaris = [];
+                $seenLocationIds = [];
+
+                foreach ($traversal->reachableNodeIds() as $reachedKey) {
+                    if ($reachedKey === $startKey) {
+                        continue;
+                    }
+                    $meta = $nodeMetaByKey[$reachedKey] ?? null;
+                    if ($meta === null) {
+                        continue;
+                    }
+                    $depth = $depths[$reachedKey] ?? 1;
+                    $linkedKaris = $karisByNodeKey[$reachedKey] ?? [];
+                    $kariCodes = [];
+                    $kariLocationIds = [];
+                    foreach ($linkedKaris as $lk) {
+                        $kariCodes[] = (string) $lk['code'];
+                        $kariLocationIds[] = (int) $lk['location_id'];
+                        if (! isset($seenLocationIds[(int) $lk['location_id']])) {
+                            $seenLocationIds[(int) $lk['location_id']] = true;
+                            $impactedKaris[] = [
+                                'location_id' => (int) $lk['location_id'],
+                                'kari_id' => (int) $lk['kari_id'],
+                                'code' => (string) $lk['code'],
+                                'description' => (string) $lk['description'],
+                                'node_id' => $reachedKey,
+                                'display_name' => (string) $meta['displayName'],
+                                'depth' => $depth,
+                                'line' => (int) $lk['line'],
+                            ];
+                        }
+                    }
+
+                    $impactedNodes[] = [
+                        'node_id' => $reachedKey,
+                        'display_name' => (string) $meta['displayName'],
+                        'name' => (string) $meta['name'],
+                        'type' => (string) $meta['type'],
+                        'path' => (string) $meta['path'],
+                        'depth' => $depth,
+                        'kari_codes' => $kariCodes,
+                        'kari_location_ids' => $kariLocationIds,
+                    ];
+                }
+
+                $resultByKey[$startKey] = [
+                    'engine' => 'g8_graph_explorer',
+                    'mode' => 'backward_reachability',
+                    'relation' => 'CALLS',
+                    'call_direction' => 'caller_to_callee',
+                    'impact_direction' => 'callee_to_caller',
+                    'outcome' => $traversal->outcome->value,
+                    'truncated' => $traversal->limitsReport->explorationTruncated,
+                    'impacted_nodes' => $impactedNodes,
+                    'impacted_karis' => $impactedKaris,
+                ];
+            }
+        } catch (InvalidArgumentException) {
+            foreach (array_keys($hasIncomingCalls) as $startKey) {
+                $resultByKey[$startKey] = $this->emptyBackwardImpact('invalid_input', $sourceAnalysisTruncated);
+            }
+        }
+
+        return $resultByKey;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function emptyBackwardImpact(string $outcome, bool $truncated): array
+    {
+        return [
+            'engine' => 'g8_graph_explorer',
+            'mode' => 'backward_reachability',
+            'relation' => 'CALLS',
+            'call_direction' => 'caller_to_callee',
+            'impact_direction' => 'callee_to_caller',
+            'outcome' => $outcome,
+            'truncated' => $truncated,
+            'impacted_nodes' => [],
+            'impacted_karis' => [],
+        ];
     }
 
     /**

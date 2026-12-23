@@ -2,8 +2,8 @@
 
 - タスク：C1（Issue #5）。マイグレーション・モデルは D1（Issue #12）でこの文書どおりに作る。
 - 2026-12-07 のチーム MTG で決めた形（案 v2）に、12/08 に決まったこと（PR #54・#55・#56 でのやりとり、取込みは GitHub の OAuth）を重ねた版。
-- **15 の表**：アプリの本体 10 表＋AI の呼び出し記録 1 表＋コード構造グラフ 4 表。
-- グラフの 4 表の列は G1（#29）で決めた（§3）。AI の候補の表は G3（#38）を作るときに決める。
+- **16 の表**：アプリの本体 10 表＋AI の呼び出し記録 1 表＋コード構造グラフ 4 表＋G3/G7 未確認候補 1 表。
+- グラフの 4 表の列は G1（#29）で決めた（§3）。PR #218 で G3/G7 の未確認候補を確定グラフと分離して保存する `graph_review_candidates` 表と `graph_runs.candidate_scan_status` 列を追加した。
 - 変えたいところがあれば、黙って外さずに、先にこの文書を直す PR を出す（`docs/architecture.md` と同じ）。
 
 ## 1. ER 図
@@ -29,6 +29,8 @@ erDiagram
     graph_runs ||--o{ graph_edges : "辺"
     graph_nodes ||--o{ graph_edges : "両端"
     graph_runs ||--o{ graph_kari_links : ""
+    graph_runs ||--o{ graph_review_candidates : "G3/G7 未確認候補"
+    graph_nodes |o--o{ graph_review_candidates : "包含ノード（任意）"
     kari_locations ||--o{ graph_kari_links : "目印の場所"
     graph_nodes |o--o{ graph_kari_links : "結び付いた点"
 
@@ -148,6 +150,7 @@ erDiagram
         string extractor_version
         string coverage_status "解析が終わるまで空"
         json coverage_detail "解析結果・診断（空でもよい）"
+        string candidate_scan_status "not_analyzed／completed／partial（PR #218）"
     }
     graph_nodes {
         bigint id PK
@@ -182,6 +185,34 @@ erDiagram
         string reason "空でもよい"
         string status "linked／ambiguous／out_of_scope／unmatched（stale は G2 が返すだけで保存しない）"
     }
+    graph_review_candidates {
+        bigint id PK
+        bigint graph_run_id FK
+        bigint node_id FK "包含ノード（空でもよい）"
+        string file_path "相対パス（1024 文字まで）"
+        char file_path_sha256 "SHA-256（索引・照合用）"
+        int start_line
+        int end_line
+        int start_offset "元ソースの開始バイト位置"
+        int end_offset "元ソースの終了バイト位置"
+        string constant_name "self:: 定数名"
+        string operator "比較演算子"
+        string side "left／right"
+        string enclosing_scope "包含スコープID（空でもよい）"
+        text snippet "対象行の引用"
+        char content_sha256 "対象ファイルの SHA-256"
+        string status "review_candidate"
+        boolean is_candidate_only "常に true"
+        boolean confirmed_kari "常に false"
+        boolean g7_verified "G7 参照検証通過"
+        string g7_outcome "candidate／rejected 等"
+        string g7_classification "G7 分類（空でもよい）"
+        char g7_request_binding "G7 要求バインディング（空でもよい）"
+        string overlaps_kari_code "重複する既知KARI番号（空でもよい）"
+        string overlap_reason "重複理由（空でもよい）"
+        boolean counts_as_new "未リンク比較候補として計上するか"
+        string origin "抽出器識別子"
+    }
 ```
 - `created_at`・`updated_at` はどの表にも Laravel が付ける（図には意味のあるものだけ書いた）。
 - グラフの 4 表の文字数と、どの run を読むかは、§3 の「グラフの 4 表の列と、読む側の決まり」に書いた。
@@ -201,6 +232,7 @@ erDiagram
 | `answers` | お客様の回答（選んだ選択肢＋自由記述） | B5 #24 |
 | `ai_requests` | AI を呼んだ記録（古くなった判定・費用の上限） | A1 #28・A2 #32 |
 | `graph_runs`・`graph_nodes`・`graph_edges`・`graph_kari_links` | 取込みごとのコード構造グラフと、目印との結び付き | G1 #29・G6 #63 |
+| `graph_review_candidates` | G3 抽出・G7 参照検証の結果（確定事実 `confirmed` と分離して保存する未確認候補） | PR #218（G3/G5） |
 
 ## 3. 制約（外部キーと一意）
 外部キーは、どれも**消せないようにする**（`restrict`）。MVP ではプロジェクトを消さない（2026-12-07 の決定）。
@@ -217,13 +249,14 @@ erDiagram
 | `graph_nodes` | `unique(graph_run_id, node_key)`、`unique(graph_run_id, id)` | 後者は、辺とリンクから組で参照するため |
 | `graph_edges` | `unique(graph_run_id, edge_key)`、外部キー `(graph_run_id, source_node_id)` → `graph_nodes(graph_run_id, id)`（target も同じ） | 別の地図の点と結べない |
 | `graph_kari_links` | `unique(graph_run_id, kari_location_id, node_id)`、外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)` | 「同じ取込みの目印とだけ結ぶ」は外部キーで守れないので、G6 で確かめる。`ambiguous` は候補の点ごとに 1 行 |
+| `graph_review_candidates` | `unique(graph_run_id, file_path_sha256, start_line, start_offset, end_offset, constant_name, operator)`、索引 `(graph_run_id, g7_verified, counts_as_new)`、外部キー `graph_run_id` → `graph_runs(id)`・`node_id` → `graph_nodes(id)`（NULL 可） | 同一行・同一定数の別比較式も `start_offset` / `end_offset` / `operator` で別行として保持する。`confirmed_kari` は `false` 固定で、確定グラフには混ぜない |
 
 ### グラフの 4 表の列と、読む側の決まり（G1 #29）
 「空可」と書いたもの以外は必須。
 
 | 表 | 列（文字数） |
 |---|---|
-| `graph_runs` | `extractor_version`(50)、`coverage_status`(40・空可)、`coverage_detail`(JSON・空可) |
+| `graph_runs` | `extractor_version`(50)、`coverage_status`(40・空可)、`coverage_detail`(JSON・空可)、`candidate_scan_status`(24・既定 `not_analyzed`) |
 | `graph_nodes` | `type`(20)、`name`・`path`(1024)、`start_line`・`end_line`（1 始まり。両端を含む） |
 | `graph_edges` | `type`・`status`・`origin`(20)、`site_path`(1024・空可)、`site_line`（空可） |
 | `graph_kari_links` | `match_level`・`precision`(20・空可)、`basis`(64)、`reason`(64・空可) |
@@ -375,3 +408,4 @@ stateDiagram-v2
 | 2026-12-15 | レビューでもらった任意の直しを入れた（Issue #94）。メンバーを名前で足すときは `github_login` ではなく `github_id` で探すことを §3・§9 に書いた（PR #92）。§3 の読む側が使う run に `extractor_version` が `legacy` でない条件を足した（PR #112、`GraphRun::latestPublished()` と同じ）。列は変えない |
 | 2026-12-16 | §3 に、公開する run の `coverage_detail` が持つ形（`unsupported`・`unresolved_references` の一覧など）を書いた。G5 の読む側（PR #121）がこの形を求め、満たさない run は 500 になるため（#121 のレビュー）。`complete_for_declared_scope` でも `diagnostics` が空とは限らないことも書いた。列は変えない |
 | 2026-12-19 | §4 に 9（X2 #44・PR #158・担当B：回答の後に git の差分で直ったかを判定し、`fixed` にする）を足し、§4 の 8・§5・§6 をそろえた。列は変えない |
+| 2026-12-23 | PR #218 の実装に合わせて、`graph_review_candidates` 表（G3/G7 未確認候補の分離保存）と `graph_runs.candidate_scan_status` 列（`not_analyzed` / `completed` / `partial`）を ER 図・表の役割・制約に追記 |

@@ -4,7 +4,7 @@
 // - デフォルトは最新版に自動追従し、過去版は表示版セレクタで明示的に選んだ場合のみ表示する。
 // - 処理中（processing）のあいだは IMPORT_POLL_MS 間隔で再取得し、完了後に最新マップへ自動更新する。
 // - G7 検証済み候補（graph_review_candidates）の同一行・同一定数の全出現位置を保持したまま表示する。
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../api/client';
 import { graphLayout } from '../components/graph/graphLayout.mjs';
@@ -24,6 +24,7 @@ const relationMode = ref('CALLS'); // 'CALLS' | 'CONTAINS' | 'BOTH'
 const expandedClasses = ref(new Set());
 const selection = ref(null); // { kind: 'node'|'kari'|'candidate'|'oos', id: string }
 const showG5Modal = ref(false);
+const canvasRef = ref(null);
 
 let pollTimer = null;
 let fetchSeq = 0;
@@ -130,7 +131,7 @@ function selectionStillExists(sel, data) {
         return (data.nodes || []).some((n) => n.id === sel.id);
     }
     if (sel.kind === 'kari') {
-        return (data.karis || []).some((k) => k.code === sel.id);
+        return (data.karis || []).some((k) => String(k.location_id) === sel.id);
     }
     if (sel.kind === 'candidate') {
         return (data.candidates || []).some((c) => c.id === sel.id);
@@ -192,6 +193,19 @@ function resetView() {
     selection.value = null;
 }
 
+function scrollNodeIntoView(nodeId) {
+    if (!nodeId || !canvasRef.value) {
+        return;
+    }
+    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(nodeId)
+        : String(nodeId).replaceAll('"', '\\"');
+    const target = canvasRef.value.querySelector(`[data-node-id="${escaped}"]`);
+    if (target && typeof target.scrollIntoView === 'function') {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+    }
+}
+
 function selectAndRevealNode(nodeId) {
     const n = nodes.value.find((x) => x.id === nodeId);
     if (!n) {
@@ -207,13 +221,24 @@ function selectAndRevealNode(nodeId) {
         expandedClasses.value = next;
     }
     selection.value = { kind: 'node', id: nodeId };
+    nextTick(() => scrollNodeIntoView(nodeId));
 }
 
 function selectKari(kari) {
     if (kari.node_id) {
         selectAndRevealNode(kari.node_id);
     }
-    selection.value = { kind: 'kari', id: kari.code };
+    selection.value = { kind: 'kari', id: String(kari.location_id) };
+    if (kari.node_id) {
+        nextTick(() => scrollNodeIntoView(kari.node_id));
+    }
+}
+
+function selectKariByLocationId(locationId) {
+    const hit = karis.value.find((k) => k.location_id === locationId);
+    if (hit) {
+        selectKari(hit);
+    }
 }
 
 function selectCandidate(cand) {
@@ -221,6 +246,9 @@ function selectCandidate(cand) {
         selectAndRevealNode(cand.enclosing_node_id);
     }
     selection.value = { kind: 'candidate', id: cand.id };
+    if (cand.enclosing_node_id) {
+        nextTick(() => scrollNodeIntoView(cand.enclosing_node_id));
+    }
 }
 
 const nodes = computed(() => mapData.value?.nodes ?? []);
@@ -237,8 +265,12 @@ const isShowingPast = computed(() => !apiError.value && mapData.value !== null &
 const fileNodes = computed(() => nodes.value.filter((n) => n.type === 'FILE'));
 const nodeById = computed(() => new Map(nodes.value.map((n) => [n.id, n])));
 
-function classForFile(fileId) {
-    return nodes.value.find((n) => n.type === 'CLASS' && n.parentId === fileId) ?? null;
+function classesForFile(fileId) {
+    return nodes.value.filter((n) => n.type === 'CLASS' && n.parentId === fileId);
+}
+
+function functionsForFile(fileId) {
+    return nodes.value.filter((n) => n.type === 'FUNCTION' && n.parentId === fileId);
 }
 
 function methodsForClass(classId) {
@@ -254,6 +286,20 @@ function karisInClassTree(classId) {
     return karis.value.filter((k) => k.node_id === classId || mids.has(k.node_id));
 }
 
+function karisInFileTree(fileId) {
+    const idSet = new Set([fileId]);
+    for (const cls of classesForFile(fileId)) {
+        idSet.add(cls.id);
+        for (const m of methodsForClass(cls.id)) {
+            idSet.add(m.id);
+        }
+    }
+    for (const fn of functionsForFile(fileId)) {
+        idSet.add(fn.id);
+    }
+    return karis.value.filter((k) => k.node_id && idSet.has(k.node_id));
+}
+
 function candidatesForNode(nodeId) {
     return candidates.value.filter((c) => c.enclosing_node_id === nodeId);
 }
@@ -261,6 +307,20 @@ function candidatesForNode(nodeId) {
 function candidatesInClassTree(classId) {
     const mids = new Set(methodsForClass(classId).map((m) => m.id));
     return candidates.value.filter((c) => c.enclosing_node_id === classId || mids.has(c.enclosing_node_id));
+}
+
+function candidatesInFileTree(fileId) {
+    const idSet = new Set([fileId]);
+    for (const cls of classesForFile(fileId)) {
+        idSet.add(cls.id);
+        for (const m of methodsForClass(cls.id)) {
+            idSet.add(m.id);
+        }
+    }
+    for (const fn of functionsForFile(fileId)) {
+        idSet.add(fn.id);
+    }
+    return candidates.value.filter((c) => c.enclosing_node_id && idSet.has(c.enclosing_node_id));
 }
 
 const anchorNodeId = computed(() => {
@@ -272,7 +332,7 @@ const anchorNodeId = computed(() => {
         return sel.id;
     }
     if (sel.kind === 'kari') {
-        return karis.value.find((k) => k.code === sel.id)?.node_id ?? null;
+        return karis.value.find((k) => String(k.location_id) === sel.id)?.node_id ?? null;
     }
     if (sel.kind === 'candidate') {
         return candidates.value.find((c) => c.id === sel.id)?.enclosing_node_id ?? null;
@@ -295,10 +355,12 @@ const relatedInfo = computed(() => {
             methodsForClass(anchorNode.id).forEach((m) => callAnchors.add(m.id));
         }
         if (anchorNode.type === 'FILE') {
-            const cls = classForFile(anchorNode.id);
-            if (cls) {
+            for (const cls of classesForFile(anchorNode.id)) {
                 callAnchors.add(cls.id);
                 methodsForClass(cls.id).forEach((m) => callAnchors.add(m.id));
+            }
+            for (const fn of functionsForFile(anchorNode.id)) {
+                callAnchors.add(fn.id);
             }
         }
     }
@@ -343,6 +405,31 @@ function cardStyle(nodeId, isClassLevel) {
     return { ...COLORS.normal, tone: 'normal' };
 }
 
+function fileCardStyle(fileId) {
+    const ks = karisInFileTree(fileId);
+    const cs = candidatesInFileTree(fileId);
+    const rel = relatedInfo.value.related;
+    const childIds = [
+        fileId,
+        ...classesForFile(fileId).flatMap((c) => [c.id, ...methodsForClass(c.id).map((m) => m.id)]),
+        ...functionsForFile(fileId).map((fn) => fn.id),
+    ];
+    const isRelated = childIds.some((id) => rel.has(id)) && !childIds.includes(anchorNodeId.value);
+    if (isRelated) {
+        return { ...COLORS.related, tone: 'related' };
+    }
+    if (ks.length > 0 && cs.length > 0) {
+        return { ...COLORS.kari, tone: 'dual' };
+    }
+    if (ks.length > 0) {
+        return { ...COLORS.kari, tone: 'kari' };
+    }
+    if (cs.length > 0) {
+        return { ...COLORS.cand, tone: 'cand' };
+    }
+    return { ...COLORS.normal, tone: 'normal' };
+}
+
 function getClassSlot(classDisplayName, index) {
     const known = {
         CancellationPolicy: { col: 0, row: 0 },
@@ -360,7 +447,9 @@ function headerPath(width, height, headerH, expanded) {
     return `M 0 11 Q 0 0 11 0 H ${width - 11} Q ${width} 0 ${width} 11 V ${height - 11} Q ${width} ${height} ${width - 11} ${height} H 11 Q 0 ${height} 0 ${height - 11} Z`;
 }
 
-// クラス／ファイル単位レイアウト（CALLS / BOTH モード）
+// ファイル／クラス／関数単位レイアウト（CALLS / BOTH モード）
+// - 単一クラスかつトップレベル関数なしのファイルは従来のコンパクト表示を維持
+// - 複数クラス・トップレベル関数あり／関数のみのファイルはファイルカード内に全クラス・全関数を展開表示
 const callLayout = computed(() => {
     const CARD_W = 376;
     const COL_GAP = 120;
@@ -369,20 +458,18 @@ const callLayout = computed(() => {
     const PAD_Y = 28;
     const HEADER_H = 74;
 
-    const items = fileNodes.value.map((fileNode, idx) => {
-        const cls = classForFile(fileNode.id);
-        const methods = cls ? methodsForClass(cls.id) : [];
-        const expanded = cls ? expandedClasses.value.has(cls.id) : false;
-        const slot = getClassSlot(cls ? cls.displayName : fileNode.displayName, idx);
-        const classDirectKaris = cls ? karisForNode(cls.id) : [];
+    const buildClassBlock = (cls, localY, w) => {
+        const methods = methodsForClass(cls.id);
+        const expanded = expandedClasses.value.has(cls.id);
+        const classDirectKaris = karisForNode(cls.id);
         const methodEntries = [];
-        if (expanded && cls) {
-            let cy = HEADER_H + 10;
-            let directKariBox = null;
+        let directKariBox = null;
+        let cy = localY + 46;
+        if (expanded) {
             if (classDirectKaris.length > 0) {
                 const boxH = 24 + classDirectKaris.length * 24;
                 directKariBox = { y: cy, h: boxH, items: classDirectKaris };
-                cy += boxH + 10;
+                cy += boxH + 8;
             }
             for (const m of methods) {
                 const mk = karisForNode(m.id);
@@ -390,19 +477,147 @@ const callLayout = computed(() => {
                 const mh = 42 + (mk.length > 0 ? 22 : 0) + (mc.length > 0 ? mc.length * 24 + 6 : 0);
                 methodEntries.push({
                     node: m,
-                    localX: 12,
+                    localX: 20,
                     localY: cy,
-                    w: CARD_W - 24,
+                    w: w - 40,
                     h: mh,
                     karis: mk,
                     candidates: mc,
                 });
-                cy += mh + 10;
+                cy += mh + 8;
             }
-            const bodyH = cy - HEADER_H;
-            return { fileNode, cls, methods, expanded, slot, width: CARD_W, height: HEADER_H + bodyH, headerH: HEADER_H, directKariBox, methodEntries };
+            if (methods.length === 0 && !directKariBox) {
+                cy += 4;
+            }
         }
-        return { fileNode, cls, methods, expanded, slot, width: CARD_W, height: HEADER_H, headerH: HEADER_H, directKariBox: null, methodEntries: [] };
+        return {
+            cls,
+            methods,
+            expanded,
+            localX: 12,
+            localY,
+            w: w - 24,
+            h: Math.max(46, cy - localY + (expanded ? 2 : 0)),
+            directKariBox,
+            methodEntries,
+        };
+    };
+
+    const items = fileNodes.value.map((fileNode, idx) => {
+        const classes = classesForFile(fileNode.id);
+        const functions = functionsForFile(fileNode.id);
+        const isSimpleSingleClass = classes.length === 1 && functions.length === 0;
+        const primaryCls = isSimpleSingleClass ? classes[0] : null;
+        const methods = primaryCls ? methodsForClass(primaryCls.id) : [];
+        const expanded = isSimpleSingleClass ? expandedClasses.value.has(primaryCls.id) : true;
+        const slot = getClassSlot(primaryCls ? primaryCls.displayName : fileNode.displayName, idx);
+
+        if (isSimpleSingleClass) {
+            const classDirectKaris = karisForNode(primaryCls.id);
+            const methodEntries = [];
+            let directKariBox = null;
+            if (expanded) {
+                let cy = HEADER_H + 10;
+                if (classDirectKaris.length > 0) {
+                    const boxH = 24 + classDirectKaris.length * 24;
+                    directKariBox = { y: cy, h: boxH, items: classDirectKaris };
+                    cy += boxH + 10;
+                }
+                for (const m of methods) {
+                    const mk = karisForNode(m.id);
+                    const mc = candidatesForNode(m.id);
+                    const mh = 42 + (mk.length > 0 ? 22 : 0) + (mc.length > 0 ? mc.length * 24 + 6 : 0);
+                    methodEntries.push({
+                        node: m,
+                        localX: 12,
+                        localY: cy,
+                        w: CARD_W - 24,
+                        h: mh,
+                        karis: mk,
+                        candidates: mc,
+                    });
+                    cy += mh + 10;
+                }
+                const bodyH = cy - HEADER_H;
+                return {
+                    mode: 'single_class',
+                    fileNode,
+                    cls: primaryCls,
+                    classes,
+                    functions,
+                    methods,
+                    expanded,
+                    slot,
+                    width: CARD_W,
+                    height: HEADER_H + bodyH,
+                    headerH: HEADER_H,
+                    directKariBox,
+                    methodEntries,
+                    classBlocks: [],
+                    functionEntries: [],
+                };
+            }
+            return {
+                mode: 'single_class',
+                fileNode,
+                cls: primaryCls,
+                classes,
+                functions,
+                methods,
+                expanded: false,
+                slot,
+                width: CARD_W,
+                height: HEADER_H,
+                headerH: HEADER_H,
+                directKariBox: null,
+                methodEntries: [],
+                classBlocks: [],
+                functionEntries: [],
+            };
+        }
+
+        // 複数クラス or トップレベル関数を含むファイル / 関数のみのファイル / 空ファイル
+        let cy = HEADER_H + 10;
+        const classBlocks = [];
+        for (const cls of classes) {
+            const blk = buildClassBlock(cls, cy, CARD_W);
+            classBlocks.push(blk);
+            cy += blk.h + 10;
+        }
+        const functionEntries = [];
+        for (const fn of functions) {
+            const fk = karisForNode(fn.id);
+            const fc = candidatesForNode(fn.id);
+            const fh = 42 + (fk.length > 0 ? 22 : 0) + (fc.length > 0 ? fc.length * 24 + 6 : 0);
+            functionEntries.push({
+                node: fn,
+                localX: 12,
+                localY: cy,
+                w: CARD_W - 24,
+                h: fh,
+                karis: fk,
+                candidates: fc,
+            });
+            cy += fh + 10;
+        }
+        const hasBody = classBlocks.length > 0 || functionEntries.length > 0;
+        return {
+            mode: 'file_multi',
+            fileNode,
+            cls: null,
+            classes,
+            functions,
+            methods: [],
+            expanded: hasBody,
+            slot,
+            width: CARD_W,
+            height: hasBody ? cy : HEADER_H,
+            headerH: HEADER_H,
+            directKariBox: null,
+            methodEntries: [],
+            classBlocks,
+            functionEntries,
+        };
     });
 
     const cols = [...new Set(items.map((it) => it.slot.col))].sort((a, b) => a - b);
@@ -418,8 +633,10 @@ const callLayout = computed(() => {
 
     let maxH = 0;
     const cards = [];
+    const fileBoxes = new Map();
     const classBoxes = new Map();
     const methodBoxes = new Map();
+    const functionBoxes = new Map();
     for (const bucket of colBuckets.values()) {
         bucket.sort((a, b) => a.slot.row - b.slot.row);
         let yCursor = PAD_Y;
@@ -428,7 +645,8 @@ const callLayout = computed(() => {
             const y = yCursor;
             const card = { ...it, x, y };
             cards.push(card);
-            if (it.cls) {
+            fileBoxes.set(it.fileNode.id, { id: it.fileNode.id, x, y, width: it.width, height: it.height, cx: x + it.width / 2, cy: y + it.height / 2 });
+            if (it.mode === 'single_class' && it.cls) {
                 classBoxes.set(it.cls.id, { id: it.cls.id, x, y, width: it.width, height: it.height, cx: x + it.width / 2, cy: y + it.height / 2 });
                 for (const me of it.methodEntries) {
                     methodBoxes.set(me.node.id, {
@@ -439,6 +657,40 @@ const callLayout = computed(() => {
                         height: me.h,
                         cx: x + me.localX + me.w / 2,
                         cy: y + me.localY + me.h / 2,
+                    });
+                }
+            } else {
+                for (const blk of it.classBlocks) {
+                    classBoxes.set(blk.cls.id, {
+                        id: blk.cls.id,
+                        x: x + blk.localX,
+                        y: y + blk.localY,
+                        width: blk.w,
+                        height: blk.h,
+                        cx: x + blk.localX + blk.w / 2,
+                        cy: y + blk.localY + blk.h / 2,
+                    });
+                    for (const me of blk.methodEntries) {
+                        methodBoxes.set(me.node.id, {
+                            id: me.node.id,
+                            x: x + me.localX,
+                            y: y + me.localY,
+                            width: me.w,
+                            height: me.h,
+                            cx: x + me.localX + me.w / 2,
+                            cy: y + me.localY + me.h / 2,
+                        });
+                    }
+                }
+                for (const fe of it.functionEntries) {
+                    functionBoxes.set(fe.node.id, {
+                        id: fe.node.id,
+                        x: x + fe.localX,
+                        y: y + fe.localY,
+                        width: fe.w,
+                        height: fe.h,
+                        cx: x + fe.localX + fe.w / 2,
+                        cy: y + fe.localY + fe.h / 2,
                     });
                 }
             }
@@ -454,8 +706,14 @@ const callLayout = computed(() => {
         if (methodBoxes.has(id)) {
             return methodBoxes.get(id);
         }
+        if (functionBoxes.has(id)) {
+            return functionBoxes.get(id);
+        }
         if (classBoxes.has(id)) {
             return classBoxes.get(id);
+        }
+        if (fileBoxes.has(id)) {
+            return fileBoxes.get(id);
         }
         const n = nodeById.value.get(id);
         if (!n) {
@@ -464,11 +722,11 @@ const callLayout = computed(() => {
         if (n.type === 'METHOD' && classBoxes.has(n.parentId)) {
             return classBoxes.get(n.parentId);
         }
-        if (n.type === 'FILE') {
-            const cls = classForFile(n.id);
-            if (cls && classBoxes.has(cls.id)) {
-                return classBoxes.get(cls.id);
-            }
+        if (n.type === 'CLASS' && fileBoxes.has(n.parentId)) {
+            return fileBoxes.get(n.parentId);
+        }
+        if (n.type === 'FUNCTION' && fileBoxes.has(n.parentId)) {
+            return fileBoxes.get(n.parentId);
         }
         return null;
     }
@@ -540,24 +798,37 @@ const containsLayout = computed(() => {
     const pos = new Map();
     const items = [];
     for (const f of fileNodes.value) {
-        const cls = classForFile(f.id);
-        const methods = cls ? methodsForClass(cls.id) : [];
-        const groupH = Math.max(1, methods.length) * NODE_H + (Math.max(1, methods.length) - 1) * ROW_GAP;
-        const midY = y + groupH / 2 - NODE_H / 2;
-        const fp = { node: f, x: PAD_X, y: midY, w: FILE_W, h: NODE_H };
-        pos.set(f.id, fp);
-        items.push(fp);
-        if (cls) {
-            const cp = { node: cls, x: PAD_X + FILE_W + GAP_X, y: midY, w: CLS_W, h: NODE_H };
+        const classes = classesForFile(f.id);
+        const functions = functionsForFile(f.id);
+        const groupStartY = y;
+        let rowY = y;
+        for (const cls of classes) {
+            const methods = methodsForClass(cls.id);
+            const clsRows = Math.max(1, methods.length);
+            const clsH = clsRows * NODE_H + (clsRows - 1) * ROW_GAP;
+            const clsMidY = rowY + clsH / 2 - NODE_H / 2;
+            const cp = { node: cls, x: PAD_X + FILE_W + GAP_X, y: clsMidY, w: CLS_W, h: NODE_H };
             pos.set(cls.id, cp);
             items.push(cp);
+            methods.forEach((m, i) => {
+                const mp = { node: m, x: PAD_X + FILE_W + GAP_X + CLS_W + GAP_X, y: rowY + i * (NODE_H + ROW_GAP), w: MTH_W, h: NODE_H };
+                pos.set(m.id, mp);
+                items.push(mp);
+            });
+            rowY += clsH + ROW_GAP;
         }
-        methods.forEach((m, i) => {
-            const mp = { node: m, x: PAD_X + FILE_W + GAP_X + CLS_W + GAP_X, y: y + i * (NODE_H + ROW_GAP), w: MTH_W, h: NODE_H };
-            pos.set(m.id, mp);
-            items.push(mp);
-        });
-        y += groupH + GROUP_GAP;
+        for (const fn of functions) {
+            const fnp = { node: fn, x: PAD_X + FILE_W + GAP_X, y: rowY, w: CLS_W, h: NODE_H };
+            pos.set(fn.id, fnp);
+            items.push(fnp);
+            rowY += NODE_H + ROW_GAP;
+        }
+        const totalRowsH = rowY > groupStartY ? (rowY - ROW_GAP - groupStartY) : NODE_H;
+        const fileMidY = groupStartY + totalRowsH / 2 - NODE_H / 2;
+        const fp = { node: f, x: PAD_X, y: fileMidY, w: FILE_W, h: NODE_H };
+        pos.set(f.id, fp);
+        items.push(fp);
+        y = groupStartY + totalRowsH + GROUP_GAP;
     }
     const cEdges = [];
     for (const e of edges.value.filter((x) => x.type === 'CONTAINS')) {
@@ -618,9 +889,29 @@ const g5Layout = computed(() => {
 
 // 右側インスペクタ用 computed
 const selectedNode = computed(() => (selection.value?.kind === 'node' ? nodeById.value.get(selection.value.id) ?? null : null));
-const selectedKari = computed(() => (selection.value?.kind === 'kari' ? karis.value.find((k) => k.code === selection.value.id) ?? null : null));
+const selectedKari = computed(() => (selection.value?.kind === 'kari' ? karis.value.find((k) => String(k.location_id) === selection.value.id) ?? null : null));
 const selectedCandidate = computed(() => (selection.value?.kind === 'candidate' ? candidates.value.find((c) => c.id === selection.value.id) ?? null : null));
 const selectedOos = computed(() => (selection.value?.kind === 'oos' ? unsupportedPaths.value.find((u) => u.path === selection.value.id) ?? null : null));
+
+const sameCodeKaris = computed(() => {
+    const k = selectedKari.value;
+    if (!k) {
+        return [];
+    }
+    return karis.value.filter((x) => x.code === k.code);
+});
+
+const kariCodeCounts = computed(() => {
+    const map = new Map();
+    for (const k of karis.value) {
+        map.set(k.code, (map.get(k.code) ?? 0) + 1);
+    }
+    return map;
+});
+
+function hasDuplicateCode(code) {
+    return (kariCodeCounts.value.get(code) ?? 0) > 1;
+}
 
 const sameSiteOccurrences = computed(() => {
     const c = selectedCandidate.value;
@@ -653,12 +944,20 @@ const selectedNodeRelations = computed(() => {
 
 function cardDimmed(card) {
     const anchor = anchorNodeId.value;
-    if (!anchor || !card.cls) {
+    if (!anchor) {
         return false;
     }
     const rel = relatedInfo.value.related;
-    const isAnchor = anchor === card.cls.id || (!card.expanded && card.methods.some((m) => m.id === anchor));
-    return !isAnchor && !rel.has(card.cls.id) && !card.methods.some((m) => m.id === anchor || rel.has(m.id));
+    if (card.mode === 'single_class' && card.cls) {
+        const isAnchor = anchor === card.cls.id || anchor === card.fileNode.id || (!card.expanded && card.methods.some((m) => m.id === anchor));
+        return !isAnchor && !rel.has(card.cls.id) && !rel.has(card.fileNode.id) && !card.methods.some((m) => m.id === anchor || rel.has(m.id));
+    }
+    const allIds = [
+        card.fileNode.id,
+        ...card.classes.flatMap((c) => [c.id, ...methodsForClass(c.id).map((m) => m.id)]),
+        ...card.functions.map((fn) => fn.id),
+    ];
+    return !allIds.some((id) => id === anchor || rel.has(id));
 }
 
 function candidateTag(cand) {
@@ -668,7 +967,19 @@ function candidateTag(cand) {
     if (cand.overlap_reason === 'same_site_duplicate_candidate') {
         return '同行別式';
     }
-    return '新規';
+    return '未リンク候補';
+}
+
+function impactOutcomeLabel(outcome) {
+    const map = {
+        found: '影響可能性あり（CALLS 逆方向到達）',
+        not_found_in_observed_graph: '観測グラフ上に呼出元なし',
+        undetermined_due_to_partial_source: '未解決参照/部分解析のため判定不能',
+        truncated_by_limits: '探索上限により打切り',
+        not_applicable: 'グラフ未紐付のため未探索',
+        invalid_input: '探索入力不整合のため未探索',
+    };
+    return map[outcome] ?? outcome;
 }
 </script>
 
@@ -802,14 +1113,14 @@ function candidateTag(cand) {
                         G7検証済み 未確認候補
                     </div>
                     <div class="text-sm font-bold text-violet-950">
-                        {{ !mapData || mapData.candidates === null ? '未解析' : `新規 ${mapData.counts?.candidate_new_count ?? 0}件` }}
+                        {{ !mapData || mapData.candidates === null ? '未解析' : `未リンク ${mapData.counts?.candidate_new_count ?? 0}件` }}
                     </div>
                     <div class="truncate text-xs text-violet-900/80">
                         <template v-if="!mapData || mapData.candidates === null">
                             {{ isProcessing ? '取込み処理中（0件ではない）' : 'G3 未実行（0件ではない）' }}
                         </template>
                         <template v-else>
-                            検証済 {{ mapData.counts?.candidate_total ?? 0 }}出現 / 重複 {{ mapData.counts?.candidate_overlap_count ?? 0 }} / 同行別式 {{ mapData.counts?.candidate_duplicate_count ?? 0 }}
+                            検証済 {{ mapData.counts?.candidate_total ?? 0 }}出現 / 重複 {{ mapData.counts?.candidate_overlap_count ?? 0 }} / 同行別式 {{ mapData.counts?.candidate_duplicate_count ?? 0 }}（未リンク≠仮置き確定）
                         </template>
                     </div>
                 </button>
@@ -912,7 +1223,8 @@ function candidateTag(cand) {
                 </div>
 
                 <div
-                    class="relative flex min-h-[460px] flex-1 items-center justify-center overflow-auto bg-slate-50 p-3"
+                    ref="canvasRef"
+                    class="relative flex min-h-[460px] flex-1 items-start justify-center overflow-auto bg-slate-50 p-3"
                     style="background-image: radial-gradient(#cbd5e1 0.8px, transparent 0.8px); background-size: 18px 18px;"
                 >
                     <p
@@ -1015,6 +1327,7 @@ function candidateTag(cand) {
                         <g
                             v-for="it in containsLayout.items"
                             :key="it.node.id"
+                            :data-node-id="it.node.id"
                             :transform="`translate(${it.x}, ${it.y})`"
                             :opacity="anchorNodeId && anchorNodeId !== it.node.id && !relatedInfo.related.has(it.node.id) ? 0.55 : 1"
                             class="cursor-pointer"
@@ -1053,11 +1366,12 @@ function candidateTag(cand) {
                     <!-- CALLS / BOTH 全体グラフ -->
                     <svg
                         v-else
-                        class="h-full max-h-[640px] w-full"
+                        class="block w-full min-w-[680px]"
+                        :style="{ height: `${Math.max(460, callLayout.height)}px` }"
                         :viewBox="`0 0 ${callLayout.width} ${callLayout.height}`"
-                        preserveAspectRatio="xMidYMid meet"
+                        preserveAspectRatio="xMidYMin meet"
                         role="img"
-                        aria-label="ファイル・クラス単位のコード構造グラフ"
+                        aria-label="ファイル・クラス・関数単位のコード構造グラフ"
                         @click="selection = null"
                     >
                         <defs>
@@ -1120,16 +1434,17 @@ function candidateTag(cand) {
                             />
                         </g>
 
-                        <!-- クラスカード -->
+                        <!-- ファイル／クラス／関数カード -->
                         <g
                             v-for="card in callLayout.cards"
                             :key="card.fileNode.id"
+                            :data-node-id="card.mode === 'single_class' && card.cls ? card.cls.id : card.fileNode.id"
                             :transform="`translate(${card.x}, ${card.y})`"
                             :opacity="cardDimmed(card) ? 0.6 : 1"
                             class="cursor-pointer"
-                            @click.stop="card.cls ? toggleClass(card.cls.id) : (selection = { kind: 'node', id: card.fileNode.id })"
+                            @click.stop="card.mode === 'single_class' && card.cls ? toggleClass(card.cls.id) : (selection = { kind: 'node', id: card.fileNode.id })"
                         >
-                            <template v-if="card.cls">
+                            <template v-if="card.mode === 'single_class' && card.cls">
                                 <rect
                                     v-if="selection?.kind === 'node' && (selection.id === card.cls.id || selection.id === card.fileNode.id)"
                                     x="-4"
@@ -1279,22 +1594,22 @@ function candidateTag(cand) {
                                         :key="k.location_id"
                                         :transform="`translate(8, ${22 + ki * 24})`"
                                         class="cursor-pointer"
-                                        @click.stop="selection = { kind: 'kari', id: k.code }"
+                                        @click.stop="selectKari(k)"
                                     >
                                         <rect
                                             :width="card.width - 40"
                                             height="20"
                                             rx="5"
-                                            :fill="selection?.kind === 'kari' && selection.id === k.code ? '#ea580c' : '#ffedd5'"
-                                            :stroke="selection?.kind === 'kari' && selection.id === k.code ? '#0f172a' : '#fdba74'"
-                                            :stroke-width="selection?.kind === 'kari' && selection.id === k.code ? 1.8 : 1"
+                                            :fill="selection?.kind === 'kari' && selection.id === String(k.location_id) ? '#ea580c' : '#ffedd5'"
+                                            :stroke="selection?.kind === 'kari' && selection.id === String(k.location_id) ? '#0f172a' : '#fdba74'"
+                                            :stroke-width="selection?.kind === 'kari' && selection.id === String(k.location_id) ? 1.8 : 1"
                                         />
                                         <text
                                             x="8"
                                             y="13.5"
                                             font-size="10"
                                             font-weight="700"
-                                            :fill="selection?.kind === 'kari' && selection.id === k.code ? '#fff' : '#9a3412'"
+                                            :fill="selection?.kind === 'kari' && selection.id === String(k.location_id) ? '#fff' : '#9a3412'"
                                             font-family="ui-monospace, Consolas, monospace"
                                         >
                                             {{ truncate(`${k.code} L${k.line}: ${k.snippet.replace(/^public const\s+/, '').replace(/;$/, '')}`, 44) }}
@@ -1306,6 +1621,7 @@ function candidateTag(cand) {
                                 <g
                                     v-for="me in card.methodEntries"
                                     :key="me.node.id"
+                                    :data-node-id="me.node.id"
                                     :transform="`translate(${me.localX}, ${me.localY})`"
                                     class="cursor-pointer"
                                     @click.stop="selection = { kind: 'node', id: me.node.id }"
@@ -1351,14 +1667,14 @@ function candidateTag(cand) {
                                         v-for="(k, ki) in me.karis"
                                         :key="k.location_id"
                                         :transform="`translate(${10 + ki * 66}, 40)`"
-                                        @click.stop="selection = { kind: 'kari', id: k.code }"
+                                        @click.stop="selectKari(k)"
                                     >
                                         <rect
                                             width="60"
                                             height="18"
                                             rx="9"
-                                            :fill="selection?.kind === 'kari' && selection.id === k.code ? '#ea580c' : '#ffedd5'"
-                                            :stroke="selection?.kind === 'kari' && selection.id === k.code ? '#0f172a' : '#ea580c'"
+                                            :fill="selection?.kind === 'kari' && selection.id === String(k.location_id) ? '#ea580c' : '#ffedd5'"
+                                            :stroke="selection?.kind === 'kari' && selection.id === String(k.location_id) ? '#0f172a' : '#ea580c'"
                                         />
                                         <text
                                             x="30"
@@ -1366,7 +1682,7 @@ function candidateTag(cand) {
                                             text-anchor="middle"
                                             font-size="10"
                                             font-weight="700"
-                                            :fill="selection?.kind === 'kari' && selection.id === k.code ? '#fff' : '#9a3412'"
+                                            :fill="selection?.kind === 'kari' && selection.id === String(k.location_id) ? '#fff' : '#9a3412'"
                                         >
                                             {{ k.code }}
                                         </text>
@@ -1395,6 +1711,337 @@ function candidateTag(cand) {
                                             font-family="ui-monospace, Consolas, monospace"
                                         >
                                             {{ truncate(`L${cand.start_line} ${cand.constant_name} ${cand.operator} @${cand.start_offset} [${candidateTag(cand)}]`, 50) }}
+                                        </text>
+                                    </g>
+                                </g>
+                            </template>
+
+                            <!-- 複数クラス / トップレベル関数を含むファイル / 関数のみのファイル -->
+                            <template v-else>
+                                <rect
+                                    v-if="selection?.kind === 'node' && selection.id === card.fileNode.id"
+                                    x="-4"
+                                    y="-4"
+                                    :width="card.width + 8"
+                                    :height="card.height + 8"
+                                    rx="14"
+                                    fill="none"
+                                    :stroke="COLORS.selectedRing"
+                                    stroke-width="2.5"
+                                />
+                                <rect
+                                    :width="card.width"
+                                    :height="card.height"
+                                    rx="11"
+                                    :fill="fileCardStyle(card.fileNode.id).fill"
+                                    :stroke="fileCardStyle(card.fileNode.id).stroke"
+                                    :stroke-width="fileCardStyle(card.fileNode.id).tone !== 'normal' ? 2 : 1.5"
+                                />
+                                <path
+                                    :d="headerPath(card.width, card.height, card.headerH, card.expanded)"
+                                    :fill="fileCardStyle(card.fileNode.id).header"
+                                />
+                                <text
+                                    x="14"
+                                    y="20"
+                                    font-size="10.5"
+                                    fill="#475569"
+                                    font-family="ui-monospace, Consolas, monospace"
+                                >
+                                    {{ truncate(card.fileNode.path, 38) }}
+                                </text>
+                                <text
+                                    x="14"
+                                    y="42"
+                                    font-size="14"
+                                    font-weight="700"
+                                    :fill="fileCardStyle(card.fileNode.id).text"
+                                >
+                                    {{ truncate(card.fileNode.displayName, 26) }}
+                                </text>
+                                <text
+                                    :x="card.width - 14"
+                                    y="42"
+                                    text-anchor="end"
+                                    font-size="10"
+                                    fill="#64748b"
+                                    font-family="ui-monospace, Consolas, monospace"
+                                >
+                                    L{{ card.fileNode.start_line }}–{{ card.fileNode.end_line }}
+                                </text>
+                                <text
+                                    x="14"
+                                    y="62"
+                                    font-size="10.5"
+                                    fill="#475569"
+                                >
+                                    FILE · {{ card.classes.length }} class / {{ card.functions.length }} function
+                                </text>
+
+                                <!-- ファイル内クラス（複数クラス対応・個別に折畳/展開） -->
+                                <g
+                                    v-for="blk in card.classBlocks"
+                                    :key="blk.cls.id"
+                                    :data-node-id="blk.cls.id"
+                                    :transform="`translate(${blk.localX}, ${blk.localY})`"
+                                    class="cursor-pointer"
+                                    @click.stop="toggleClass(blk.cls.id)"
+                                >
+                                    <rect
+                                        :width="blk.w"
+                                        :height="blk.h"
+                                        rx="8"
+                                        :fill="cardStyle(blk.cls.id, true).fill"
+                                        :stroke="selection?.kind === 'node' && selection.id === blk.cls.id ? COLORS.selectedRing : cardStyle(blk.cls.id, true).stroke"
+                                        :stroke-width="selection?.kind === 'node' && selection.id === blk.cls.id ? 2.4 : 1.5"
+                                    />
+                                    <text
+                                        x="10"
+                                        y="19"
+                                        font-size="12.5"
+                                        font-weight="700"
+                                        :fill="cardStyle(blk.cls.id, true).text"
+                                    >
+                                        {{ truncate(blk.cls.displayName, 26) }}
+                                    </text>
+                                    <text
+                                        x="10"
+                                        y="35"
+                                        font-size="10"
+                                        fill="#64748b"
+                                        font-family="ui-monospace, Consolas, monospace"
+                                    >
+                                        CLASS · L{{ blk.cls.start_line }}–{{ blk.cls.end_line }}
+                                    </text>
+                                    <g :transform="`translate(${blk.w - 88}, 10)`">
+                                        <rect
+                                            width="80"
+                                            height="22"
+                                            rx="11"
+                                            fill="#fff"
+                                            stroke="#cbd5e1"
+                                        />
+                                        <text
+                                            x="40"
+                                            y="14.5"
+                                            text-anchor="middle"
+                                            font-size="9.5"
+                                            font-weight="700"
+                                            fill="#334155"
+                                        >
+                                            {{ blk.expanded ? '▼ 折畳' : `▶ ${blk.methods.length} method` }}
+                                        </text>
+                                    </g>
+
+                                    <g
+                                        v-if="blk.directKariBox"
+                                        :transform="`translate(8, ${blk.directKariBox.y - blk.localY})`"
+                                    >
+                                        <rect
+                                            :width="blk.w - 16"
+                                            :height="blk.directKariBox.h"
+                                            rx="6"
+                                            fill="#fff7ed"
+                                            stroke="#fdba74"
+                                            stroke-dasharray="4 3"
+                                        />
+                                        <text
+                                            x="8"
+                                            y="15"
+                                            font-size="9.5"
+                                            font-weight="700"
+                                            fill="#9a3412"
+                                        >
+                                            クラス定数 KARI
+                                        </text>
+                                        <g
+                                            v-for="(k, ki) in blk.directKariBox.items"
+                                            :key="k.location_id"
+                                            :transform="`translate(6, ${22 + ki * 24})`"
+                                            @click.stop="selectKari(k)"
+                                        >
+                                            <rect
+                                                :width="blk.w - 28"
+                                                height="20"
+                                                rx="5"
+                                                :fill="selection?.kind === 'kari' && selection.id === String(k.location_id) ? '#ea580c' : '#ffedd5'"
+                                                :stroke="selection?.kind === 'kari' && selection.id === String(k.location_id) ? '#0f172a' : '#fdba74'"
+                                            />
+                                            <text
+                                                x="8"
+                                                y="13.5"
+                                                font-size="9.5"
+                                                font-weight="700"
+                                                :fill="selection?.kind === 'kari' && selection.id === String(k.location_id) ? '#fff' : '#9a3412'"
+                                                font-family="ui-monospace, Consolas, monospace"
+                                            >
+                                                {{ truncate(`${k.code} L${k.line} (#${k.location_id})`, 36) }}
+                                            </text>
+                                        </g>
+                                    </g>
+
+                                    <g
+                                        v-for="me in blk.methodEntries"
+                                        :key="me.node.id"
+                                        :data-node-id="me.node.id"
+                                        :transform="`translate(${me.localX - blk.localX}, ${me.localY - blk.localY})`"
+                                        class="cursor-pointer"
+                                        @click.stop="selection = { kind: 'node', id: me.node.id }"
+                                    >
+                                        <rect
+                                            :width="me.w"
+                                            :height="me.h"
+                                            rx="7"
+                                            :fill="cardStyle(me.node.id, false).fill"
+                                            :stroke="selection?.kind === 'node' && selection.id === me.node.id ? COLORS.selectedRing : cardStyle(me.node.id, false).stroke"
+                                            :stroke-width="selection?.kind === 'node' && selection.id === me.node.id ? 2.2 : 1.3"
+                                        />
+                                        <text
+                                            x="10"
+                                            y="18"
+                                            font-size="11.5"
+                                            font-weight="700"
+                                            :fill="cardStyle(me.node.id, false).text"
+                                            font-family="ui-monospace, Consolas, monospace"
+                                        >
+                                            {{ truncate(me.node.displayName, 26) }}
+                                        </text>
+                                        <text
+                                            :x="me.w - 10"
+                                            y="18"
+                                            text-anchor="end"
+                                            font-size="9.5"
+                                            fill="#64748b"
+                                            font-family="ui-monospace, Consolas, monospace"
+                                        >
+                                            L{{ me.node.start_line }}–{{ me.node.end_line }}
+                                        </text>
+                                        <text
+                                            x="10"
+                                            y="34"
+                                            font-size="9.5"
+                                            fill="#64748b"
+                                        >
+                                            METHOD · {{ me.karis.length ? `KARI ${me.karis.length}` : (me.candidates.length ? `G7候補 ${me.candidates.length}出現` : '通常') }}
+                                        </text>
+                                        <g
+                                            v-for="(k, ki) in me.karis"
+                                            :key="k.location_id"
+                                            :transform="`translate(${10 + ki * 66}, 40)`"
+                                            @click.stop="selectKari(k)"
+                                        >
+                                            <rect
+                                                width="60"
+                                                height="18"
+                                                rx="9"
+                                                :fill="selection?.kind === 'kari' && selection.id === String(k.location_id) ? '#ea580c' : '#ffedd5'"
+                                                :stroke="selection?.kind === 'kari' && selection.id === String(k.location_id) ? '#0f172a' : '#ea580c'"
+                                            />
+                                            <text
+                                                x="30"
+                                                y="12.5"
+                                                text-anchor="middle"
+                                                font-size="9.5"
+                                                font-weight="700"
+                                                :fill="selection?.kind === 'kari' && selection.id === String(k.location_id) ? '#fff' : '#9a3412'"
+                                            >
+                                                {{ k.code }}
+                                            </text>
+                                        </g>
+                                        <g
+                                            v-for="(cand, ci) in me.candidates"
+                                            :key="cand.id"
+                                            :transform="`translate(8, ${(me.karis.length ? 62 : 40) + ci * 24})`"
+                                            @click.stop="selection = { kind: 'candidate', id: cand.id }"
+                                        >
+                                            <rect
+                                                :width="me.w - 16"
+                                                height="20"
+                                                rx="5"
+                                                :fill="selection?.kind === 'candidate' && selection.id === cand.id ? '#7c3aed' : '#ede9fe'"
+                                                :stroke="selection?.kind === 'candidate' && selection.id === cand.id ? '#0f172a' : '#7c3aed'"
+                                            />
+                                            <text
+                                                x="8"
+                                                y="13.5"
+                                                font-size="9"
+                                                font-weight="700"
+                                                :fill="selection?.kind === 'candidate' && selection.id === cand.id ? '#fff' : '#5b21b6'"
+                                                font-family="ui-monospace, Consolas, monospace"
+                                            >
+                                                {{ truncate(`L${cand.start_line} ${cand.constant_name} ${cand.operator} [${candidateTag(cand)}]`, 44) }}
+                                            </text>
+                                        </g>
+                                    </g>
+                                </g>
+
+                                <!-- ファイル直下トップレベル関数 -->
+                                <g
+                                    v-for="fe in card.functionEntries"
+                                    :key="fe.node.id"
+                                    :data-node-id="fe.node.id"
+                                    :transform="`translate(${fe.localX}, ${fe.localY})`"
+                                    class="cursor-pointer"
+                                    @click.stop="selection = { kind: 'node', id: fe.node.id }"
+                                >
+                                    <rect
+                                        :width="fe.w"
+                                        :height="fe.h"
+                                        rx="8"
+                                        :fill="cardStyle(fe.node.id, false).fill"
+                                        :stroke="selection?.kind === 'node' && selection.id === fe.node.id ? COLORS.selectedRing : cardStyle(fe.node.id, false).stroke"
+                                        :stroke-width="selection?.kind === 'node' && selection.id === fe.node.id ? 2.4 : 1.5"
+                                    />
+                                    <text
+                                        x="10"
+                                        y="18"
+                                        font-size="12"
+                                        font-weight="700"
+                                        :fill="cardStyle(fe.node.id, false).text"
+                                        font-family="ui-monospace, Consolas, monospace"
+                                    >
+                                        {{ truncate(fe.node.displayName, 26) }}
+                                    </text>
+                                    <text
+                                        :x="fe.w - 10"
+                                        y="18"
+                                        text-anchor="end"
+                                        font-size="10"
+                                        fill="#64748b"
+                                        font-family="ui-monospace, Consolas, monospace"
+                                    >
+                                        L{{ fe.node.start_line }}–{{ fe.node.end_line }}
+                                    </text>
+                                    <text
+                                        x="10"
+                                        y="34"
+                                        font-size="10"
+                                        fill="#64748b"
+                                    >
+                                        FUNCTION · {{ fe.karis.length ? `KARI ${fe.karis.length}` : (fe.candidates.length ? `G7候補 ${fe.candidates.length}出現` : '通常') }}
+                                    </text>
+                                    <g
+                                        v-for="(k, ki) in fe.karis"
+                                        :key="k.location_id"
+                                        :transform="`translate(${10 + ki * 66}, 40)`"
+                                        @click.stop="selectKari(k)"
+                                    >
+                                        <rect
+                                            width="60"
+                                            height="18"
+                                            rx="9"
+                                            :fill="selection?.kind === 'kari' && selection.id === String(k.location_id) ? '#ea580c' : '#ffedd5'"
+                                            :stroke="selection?.kind === 'kari' && selection.id === String(k.location_id) ? '#0f172a' : '#ea580c'"
+                                        />
+                                        <text
+                                            x="30"
+                                            y="12.5"
+                                            text-anchor="middle"
+                                            font-size="10"
+                                            font-weight="700"
+                                            :fill="selection?.kind === 'kari' && selection.id === String(k.location_id) ? '#fff' : '#9a3412'"
+                                        >
+                                            {{ k.code }}
                                         </text>
                                     </g>
                                 </g>
@@ -1444,7 +2091,7 @@ function candidateTag(cand) {
                         :class="karis.some((k) => k.file === u.path) ? 'border-orange-300 bg-orange-50 text-orange-900' : 'border-slate-300 bg-slate-50 text-slate-700'"
                         @click="() => {
                             const hit = karis.find((k) => k.file === u.path);
-                            selection = hit ? { kind: 'kari', id: hit.code } : { kind: 'oos', id: u.path };
+                            selection = hit ? { kind: 'kari', id: String(hit.location_id) } : { kind: 'oos', id: u.path };
                         }"
                     >
                         {{ u.path }}<template v-if="karis.find((k) => k.file === u.path)">
@@ -1478,7 +2125,7 @@ function candidateTag(cand) {
                             <span class="rounded border border-violet-300 bg-violet-50 px-1.5 py-0.5 font-bold text-violet-900">未確認候補</span>
                             <span class="rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 font-bold text-emerald-900">G7: {{ selectedCandidate.g7_outcome }}</span>
                             <span class="rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 font-bold text-slate-700">
-                                {{ selectedCandidate.counts_as_new ? '新規カウント' : (selectedCandidate.overlaps_kari_code ? `重複:${selectedCandidate.overlaps_kari_code}` : '同行別式・二重計上なし') }}
+                                {{ selectedCandidate.counts_as_new ? '未リンク候補（仮置き未確定）' : (selectedCandidate.overlaps_kari_code ? `重複:${selectedCandidate.overlaps_kari_code}` : '同行別式・二重計上なし') }}
                             </span>
                         </div>
                         <h2 class="font-mono text-sm font-bold text-slate-900">
@@ -1586,6 +2233,12 @@ function candidateTag(cand) {
                     <div class="mt-3 space-y-3">
                         <dl class="grid grid-cols-[78px_minmax(0,1fr)] gap-1.5 rounded border border-slate-200 bg-slate-50 p-2.5">
                             <dt class="font-semibold text-slate-500">
+                                出現ID
+                            </dt>
+                            <dd class="font-mono">
+                                location_id #{{ selectedKari.location_id }}
+                            </dd>
+                            <dt class="font-semibold text-slate-500">
                                 ファイル
                             </dt>
                             <dd class="break-all font-mono">
@@ -1608,6 +2261,26 @@ function candidateTag(cand) {
                                 {{ selectedKari.basis || selectedKari.reason || '—' }}
                             </dd>
                         </dl>
+
+                        <div
+                            v-if="sameCodeKaris.length > 1"
+                            class="space-y-1.5 rounded border border-orange-200 bg-orange-50/70 p-2.5"
+                        >
+                            <h3 class="font-bold text-orange-950">
+                                同じ番号 {{ selectedKari.code }} の全出現 ({{ sameCodeKaris.length }}箇所 / location_id で区別)
+                            </h3>
+                            <button
+                                v-for="occ in sameCodeKaris"
+                                :key="occ.location_id"
+                                type="button"
+                                class="flex w-full items-center justify-between gap-2 rounded border px-2 py-1.5 text-left font-mono text-[11px]"
+                                :class="occ.location_id === selectedKari.location_id ? 'border-slate-900 bg-orange-200 font-bold text-orange-950' : 'border-orange-300 bg-white text-slate-800 hover:bg-orange-100'"
+                                @click="selectKari(occ)"
+                            >
+                                <span class="truncate">{{ occ.file }}:{{ occ.line }}</span>
+                                <span class="shrink-0">#{{ occ.location_id }}</span>
+                            </button>
+                        </div>
 
                         <div>
                             <h3 class="mb-1 font-bold text-slate-500">
@@ -1633,8 +2306,87 @@ function candidateTag(cand) {
                             </button>
                         </div>
 
+                        <div
+                            v-if="selectedKari.backward_impact"
+                            class="space-y-2 rounded border p-2.5"
+                            :class="selectedKari.backward_impact.impacted_nodes?.length ? 'border-blue-300 bg-blue-50/70' : 'border-slate-200 bg-slate-50'"
+                        >
+                            <div class="flex flex-wrap items-center justify-between gap-1">
+                                <h3 class="font-bold text-slate-800">
+                                    影響可能性（G8 逆方向 CALLS）
+                                </h3>
+                                <span class="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
+                                    {{ selectedKari.backward_impact.engine }}
+                                </span>
+                            </div>
+                            <dl class="grid grid-cols-[88px_minmax(0,1fr)] gap-1 text-[11px] text-slate-700">
+                                <dt class="font-semibold text-slate-500">
+                                    呼出方向
+                                </dt>
+                                <dd class="font-mono">
+                                    呼出元 → 呼出先（CALLS 辺）
+                                </dd>
+                                <dt class="font-semibold text-slate-500">
+                                    影響方向
+                                </dt>
+                                <dd class="font-mono">
+                                    被呼出側 → 呼出元（逆方向探索）
+                                </dd>
+                                <dt class="font-semibold text-slate-500">
+                                    探索結果
+                                </dt>
+                                <dd>{{ impactOutcomeLabel(selectedKari.backward_impact.outcome) }}</dd>
+                            </dl>
+
+                            <div
+                                v-if="selectedKari.backward_impact.impacted_karis?.length"
+                                class="space-y-1"
+                            >
+                                <div class="text-[11px] font-bold text-blue-950">
+                                    影響可能性がある既知KARI ({{ selectedKari.backward_impact.impacted_karis.length }})
+                                </div>
+                                <button
+                                    v-for="ik in selectedKari.backward_impact.impacted_karis"
+                                    :key="ik.location_id"
+                                    type="button"
+                                    class="flex w-full items-center justify-between gap-2 rounded border border-orange-300 bg-orange-50 px-2 py-1.5 text-left hover:bg-orange-100"
+                                    @click="selectKariByLocationId(ik.location_id)"
+                                >
+                                    <span class="truncate font-semibold text-orange-950">{{ ik.code }}: {{ ik.display_name }}</span>
+                                    <span class="shrink-0 font-mono text-[10px] text-orange-800">depth {{ ik.depth }}</span>
+                                </button>
+                            </div>
+
+                            <div
+                                v-if="selectedKari.backward_impact.impacted_nodes?.length"
+                                class="space-y-1"
+                            >
+                                <div class="text-[11px] font-bold text-slate-700">
+                                    逆方向到達ノード ({{ selectedKari.backward_impact.impacted_nodes.length }})
+                                </div>
+                                <button
+                                    v-for="inNode in selectedKari.backward_impact.impacted_nodes"
+                                    :key="inNode.node_id"
+                                    type="button"
+                                    class="flex w-full items-center justify-between gap-2 rounded border border-blue-200 bg-white px-2 py-1.5 text-left hover:bg-blue-100"
+                                    @click="selectAndRevealNode(inNode.node_id)"
+                                >
+                                    <span class="truncate font-mono font-semibold text-blue-950">{{ inNode.display_name }}</span>
+                                    <span class="shrink-0 font-mono text-[10px] text-slate-600">
+                                        depth {{ inNode.depth }}<template v-if="inNode.kari_codes?.length"> · {{ inNode.kari_codes.join(',') }}</template>
+                                    </span>
+                                </button>
+                            </div>
+                            <p
+                                v-else-if="selectedKari.match_level === 'enclosing_fallback'"
+                                class="text-[11px] text-slate-600"
+                            >
+                                ※ クラス定数は包含クラス（CLASS）へ粗粒度接続しているため、メソッド単位の CALLS 辺は直接付いていません。
+                            </p>
+                        </div>
+
                         <RouterLink
-                            :to="{ name: 'karis.show', params: { kari: selectedKari.kari_id } }"
+                            :to="{ name: 'karis.show', params: { kari: selectedKari.kari_id }, query: { location_id: String(selectedKari.location_id) } }"
                             class="inline-block rounded border border-blue-300 bg-blue-50 px-3 py-1.5 font-semibold text-blue-800 hover:bg-blue-100"
                         >
                             仮置き詳細画面（部分グラフ含む）を開く →
@@ -1696,11 +2448,42 @@ function candidateTag(cand) {
                         </div>
 
                         <div
+                            v-if="selectedNode.backward_impact"
+                            class="space-y-2 rounded border p-2.5"
+                            :class="selectedNode.backward_impact.impacted_nodes?.length ? 'border-blue-300 bg-blue-50/70' : 'border-slate-200 bg-slate-50'"
+                        >
+                            <h3 class="font-bold text-slate-800">
+                                影響可能性（G8 逆方向 CALLS）
+                            </h3>
+                            <p class="text-[11px] text-slate-700">
+                                呼出方向: <code>呼出元 → 呼出先</code> ／ 影響方向: <code>被呼出側 → 呼出元</code><br>
+                                結果: {{ impactOutcomeLabel(selectedNode.backward_impact.outcome) }}
+                            </p>
+                            <div
+                                v-if="selectedNode.backward_impact.impacted_nodes?.length"
+                                class="space-y-1"
+                            >
+                                <button
+                                    v-for="inNode in selectedNode.backward_impact.impacted_nodes"
+                                    :key="inNode.node_id"
+                                    type="button"
+                                    class="flex w-full items-center justify-between gap-2 rounded border border-blue-200 bg-white px-2 py-1.5 text-left hover:bg-blue-100"
+                                    @click="selectAndRevealNode(inNode.node_id)"
+                                >
+                                    <span class="truncate font-mono font-semibold text-blue-950">{{ inNode.display_name }}</span>
+                                    <span class="shrink-0 font-mono text-[10px] text-slate-600">
+                                        depth {{ inNode.depth }}<template v-if="inNode.kari_codes?.length"> · {{ inNode.kari_codes.join(',') }}</template>
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div
                             v-if="selectedNodeRelations.outgoing.length"
                             class="space-y-1"
                         >
                             <h3 class="font-bold text-slate-500">
-                                出力辺 ({{ selectedNodeRelations.outgoing.length }})
+                                出力辺 / 呼出先・包含子 ({{ selectedNodeRelations.outgoing.length }})
                             </h3>
                             <button
                                 v-for="rel in selectedNodeRelations.outgoing"
@@ -1719,7 +2502,7 @@ function candidateTag(cand) {
                             class="space-y-1"
                         >
                             <h3 class="font-bold text-slate-500">
-                                入力辺 ({{ selectedNodeRelations.incoming.length }})
+                                入力辺 / 呼出元・包含親 ({{ selectedNodeRelations.incoming.length }})
                             </h3>
                             <button
                                 v-for="rel in selectedNodeRelations.incoming"
@@ -1790,13 +2573,13 @@ function candidateTag(cand) {
                                 @click="selectKari(k)"
                             >
                                 <span class="truncate font-semibold text-orange-950">{{ k.code }}: {{ k.description }}</span>
-                                <span class="ml-2 shrink-0 font-mono text-[10.5px] text-orange-800">{{ k.link_status === 'out_of_scope' ? '対象外' : `L${k.line}` }}</span>
+                                <span class="ml-2 shrink-0 font-mono text-[10.5px] text-orange-800">{{ k.link_status === 'out_of_scope' ? '対象外' : `L${k.line}` }}<template v-if="hasDuplicateCode(k.code)"> #{{ k.location_id }}</template></span>
                             </button>
                         </div>
 
                         <div class="space-y-1.5">
                             <h3 class="font-bold text-slate-500">
-                                G7検証済み 未確認候補 ({{ !mapData || mapData.candidates === null ? '未解析' : `${candidates.length}出現 / 新規 ${mapData.counts?.candidate_new_count ?? 0}` }})
+                                G7検証済み 未確認候補 ({{ !mapData || mapData.candidates === null ? '未解析' : `${candidates.length}出現 / 未リンク ${mapData.counts?.candidate_new_count ?? 0}` }})
                             </h3>
                             <p
                                 v-if="!mapData || mapData.candidates === null"

@@ -14,10 +14,12 @@ use App\Models\User;
 use App\Services\GithubRepository;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\File;
+use Tests\Concerns\AssertsApiExample;
 use Tests\TestCase;
 
 final class ProjectStructureMapApiTest extends TestCase
 {
+    use AssertsApiExample;
     use DatabaseMigrations;
 
     private function runImportFromDirectory(Import $import, string $sourceDir, string $sha): Import
@@ -45,13 +47,14 @@ final class ProjectStructureMapApiTest extends TestCase
 
         $this->getJson("/api/projects/{$project->id}/structure-map")->assertUnauthorized();
         $this->actingAs($outsider)->getJson("/api/projects/{$project->id}/structure-map")->assertForbidden();
-        $this->actingAs($member)
+        $notImported = $this->actingAs($member)
             ->getJson("/api/projects/{$project->id}/structure-map")
             ->assertOk()
             ->assertJsonPath('data.analysis_status', 'not_imported')
             ->assertJsonPath('data.source_parsed_on_read', false)
             ->assertJsonPath('data.karis', null)
             ->assertJsonPath('data.candidates', null);
+        $this->assertMatchesApiExample('projects/structure-map-not-imported', $notImported);
     }
 
     public function test_c4_import_preserves_g7_candidates_and_updates_on_reimport(): void
@@ -71,6 +74,7 @@ final class ProjectStructureMapApiTest extends TestCase
         $res1 = $this->actingAs($member)
             ->getJson("/api/projects/{$project->id}/structure-map")
             ->assertOk();
+        $this->assertMatchesApiExample('projects/structure-map', $res1);
 
         $res1->assertJsonPath('data.analysis_status', 'succeeded')
             ->assertJsonPath('data.is_latest_import', true)
@@ -92,7 +96,9 @@ final class ProjectStructureMapApiTest extends TestCase
         $offsets1 = array_column($candidates1, 'start_offset');
         self::assertCount(4, array_unique($offsets1));
 
-        // 同一行・同一定数の 2 出現 (CLOSE_HOUR: > と ===) が両方保持され、1 件のみ新規計上されること
+        // 同一行・同一定数の 2 出現 (CLOSE_HOUR: > と ===) が両方保持されること。
+        // 注: CLOSE_HOUR は Q-002 のコメント（「9 時〜18 時」）がカバーする関連定数であり、新規仮置きの実例ではない。
+        // 目印直後の 1 行（OPEN_HOUR）のみ重複判定に乗るため、未リンク比較候補（counts_as_new=true）が 1 件計上される。
         $closeHourLine = array_values(array_filter(
             $candidates1,
             static fn (array $c): bool => $c['constant_name'] === 'CLOSE_HOUR',
@@ -100,6 +106,32 @@ final class ProjectStructureMapApiTest extends TestCase
         self::assertCount(2, $closeHourLine);
         self::assertEqualsCanonicalizing(['>', '==='], array_column($closeHourLine, 'operator'));
         self::assertSame(1, count(array_filter($closeHourLine, static fn (array $c): bool => $c['counts_as_new'] === true)));
+
+        // G8 逆方向 CALLS 探索: CancellationPolicy::fee() が canCancel() を呼ぶ（呼出方向: fee -> canCancel）。
+        // Q-004 (canCancel) の backward_impact には Q-005 (fee) への影響可能性が depth=1 で現れること。
+        /** @var array<int, array<string, mixed>> $karis1 */
+        $karis1 = $res1->json('data.karis');
+        $q004 = current(array_filter($karis1, static fn (array $k): bool => $k['code'] === 'Q-004'));
+        $q005 = current(array_filter($karis1, static fn (array $k): bool => $k['code'] === 'Q-005'));
+        self::assertIsArray($q004);
+        self::assertIsArray($q005);
+        self::assertSame('g8_graph_explorer', $q004['backward_impact']['engine']);
+        self::assertSame('caller_to_callee', $q004['backward_impact']['call_direction']);
+        self::assertSame('callee_to_caller', $q004['backward_impact']['impact_direction']);
+        self::assertSame('found', $q004['backward_impact']['outcome']);
+        self::assertSame(['Q-005'], array_column($q004['backward_impact']['impacted_karis'], 'code'));
+        self::assertSame([$q005['location_id']], array_column($q004['backward_impact']['impacted_karis'], 'location_id'));
+        self::assertSame(1, $q004['backward_impact']['impacted_karis'][0]['depth']);
+
+        /** @var array<int, array<string, mixed>> $edges1 */
+        $edges1 = $res1->json('data.edges');
+        $feeToCanCancel = array_filter(
+            $edges1,
+            static fn (array $e): bool => $e['type'] === 'CALLS'
+                && $e['source'] === $q005['node_id']
+                && $e['target'] === $q004['node_id'],
+        );
+        self::assertNotEmpty($feeToCanCancel);
 
         // G7 未検証レコードは表示用 candidates から除外され g7_rejected_count へ計上されること
         $run1 = GraphRun::latestPublished($import1->id);
@@ -238,5 +270,93 @@ final class ProjectStructureMapApiTest extends TestCase
         $this->actingAs($member)
             ->getJson("/api/projects/{$project->id}/structure-map?import_id={$otherImport->id}")
             ->assertUnprocessable();
+    }
+
+    public function test_duplicate_kari_locations_multi_class_and_function_only_files_are_preserved(): void
+    {
+        $member = User::factory()->create();
+        $project = Project::factory()->create();
+        $project->members()->attach($member->id);
+
+        $tempDir = sys_get_temp_dir().'/emisys-smap-multi-fn-'.uniqid();
+        File::ensureDirectoryExists($tempDir.'/app');
+        try {
+            File::put($tempDir.'/app/MultiClasses.php', <<<'PHP'
+<?php
+namespace Sample\Multi;
+
+class Alpha
+{
+    public function first(): int
+    {
+        // KARI(Q-006): 1つ目の仮値
+        return 1000;
+    }
+}
+
+class Beta
+{
+    public function second(): int
+    {
+        // KARI(Q-006): 2つ目の仮値
+        return 2000;
+    }
+}
+PHP);
+            File::put($tempDir.'/app/helpers.php', <<<'PHP'
+<?php
+namespace Sample\Multi;
+
+function format_minutes(int $minutes): string
+{
+    return $minutes.'m';
+}
+
+function call_helper(int $minutes): string
+{
+    return format_minutes($minutes);
+}
+PHP);
+
+            $import = $this->runImportFromDirectory(
+                Import::factory()->create(['project_id' => $project->id, 'status' => ImportStatus::Processing]),
+                $tempDir,
+                str_repeat('f', 40),
+            );
+            self::assertSame(ImportStatus::Succeeded, $import->status);
+        } finally {
+            File::deleteDirectory($tempDir);
+        }
+
+        $res = $this->actingAs($member)
+            ->getJson("/api/projects/{$project->id}/structure-map")
+            ->assertOk()
+            ->assertJsonPath('data.analysis_status', 'succeeded');
+
+        /** @var array<int, array<string, mixed>> $karis */
+        $karis = $res->json('data.karis');
+        $q006s = array_values(array_filter($karis, static fn (array $k): bool => $k['code'] === 'Q-006'));
+        self::assertCount(2, $q006s);
+        self::assertCount(2, array_unique(array_column($q006s, 'location_id')));
+        self::assertCount(2, array_unique(array_column($q006s, 'node_id')));
+
+        /** @var array<int, array<string, mixed>> $nodes */
+        $nodes = $res->json('data.nodes');
+        $classNames = array_values(array_map(
+            static fn (array $n): string => $n['displayName'],
+            array_filter($nodes, static fn (array $n): bool => $n['type'] === 'CLASS'),
+        ));
+        self::assertEqualsCanonicalizing(['Alpha', 'Beta'], $classNames);
+
+        $fnNames = array_values(array_map(
+            static fn (array $n): string => $n['displayName'],
+            array_filter($nodes, static fn (array $n): bool => $n['type'] === 'FUNCTION'),
+        ));
+        self::assertEqualsCanonicalizing(['format_minutes()', 'call_helper()'], $fnNames);
+
+        $fnTarget = current(array_filter($nodes, static fn (array $n): bool => $n['displayName'] === 'format_minutes()'));
+        self::assertIsArray($fnTarget);
+        self::assertSame('found', $fnTarget['backward_impact']['outcome']);
+        self::assertSame(['call_helper()'], array_column($fnTarget['backward_impact']['impacted_nodes'], 'display_name'));
     }
 }
