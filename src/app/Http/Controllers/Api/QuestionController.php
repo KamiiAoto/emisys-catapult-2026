@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Ai\GeneratedQuestion;
+use App\Ai\QuestionGenerationInput;
 use App\Ai\QuestionGenerator;
 use App\Enums\AiRequestStatus;
 use App\Enums\KariStatus;
@@ -20,6 +21,7 @@ use App\Models\User;
 use App\Queries\DraftState;
 use App\Queries\KariInput;
 use App\Queries\KariInputHash;
+use App\Queries\KariStructuredInputResolver;
 use App\Support\AnswerLink;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
@@ -54,8 +56,28 @@ class QuestionController extends Controller
     public function generate(Request $request, Kari $kari, QuestionGenerator $generator): JsonResponse
     {
         $this->authorizeMember($kari, 'update');
-        // 1. 画面が見ていた下書きの draft_version（下書きが出ていないときは送らない）
-        $seen = $request->validate(['draft_version' => ['sometimes', 'required', 'string']])['draft_version'] ?? null;
+        // 1. 画面が見ていた下書きの draft_version と、開発者が編集した決定事項（任意）
+        $validatedReq = $request->validate([
+            'draft_version' => ['sometimes', 'required', 'string'],
+            'decision_overrides' => ['sometimes', 'array'],
+            'decision_overrides.subject' => ['sometimes', 'nullable', 'string', 'max:200'],
+            'decision_overrides.decision_item' => ['sometimes', 'nullable', 'string', 'max:200'],
+            'decision_overrides.unit' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'decision_overrides.scope' => ['sometimes', 'array', 'max:10'],
+            'decision_overrides.scope.*' => ['string', 'max:100'],
+        ]);
+        $seen = $validatedReq['draft_version'] ?? null;
+        $decisionOverrides = [];
+        if (isset($validatedReq['decision_overrides']) && is_array($validatedReq['decision_overrides'])) {
+            foreach (['subject', 'decision_item', 'unit'] as $field) {
+                if (array_key_exists($field, $validatedReq['decision_overrides']) && is_string($validatedReq['decision_overrides'][$field])) {
+                    $decisionOverrides[$field] = $validatedReq['decision_overrides'][$field];
+                }
+            }
+            if (isset($validatedReq['decision_overrides']['scope']) && is_array($validatedReq['decision_overrides']['scope'])) {
+                $decisionOverrides['scope'] = array_values($validatedReq['decision_overrides']['scope']);
+            }
+        }
         /** @var User $user */
         $user = $request->user();
 
@@ -70,10 +92,35 @@ class QuestionController extends Controller
         }
 
         // 4. AI を呼ぶ（通信している間は、ロックを持たない）。送る 1 行を 1 つに選べないときは呼ばない
-        $result = $input->toAi === null
-            ? new GeneratedQuestion(AiRequestStatus::InvalidInput)
-            : $generator->generate($input->toAi, $kari->project_id);
+        if ($input->toAi === null) {
+            $result = new GeneratedQuestion(AiRequestStatus::InvalidInput);
+        } else {
+            $aiInput = $input->toAi;
+            if (config('ai.prompt_mode', 'v1') === 'structured') {
+                $aiInput = new QuestionGenerationInput(
+                    $input->toAi->description,
+                    $input->toAi->snippet,
+                    KariStructuredInputResolver::resolve($kari, $input->toAi),
+                    $decisionOverrides,
+                );
+            }
+            $result = $generator->generate($aiInput, $kari->project_id);
+        }
         $aiRequest = $this->record($kari, $user, $draft, $before['kari_hash'], $result);
+
+        if ($aiRequest->status === AiRequestStatus::NoQuestion) {
+            return response()->json([
+                'message' => '確認すべき未決事項が確認できないため、顧客への質問は生成しませんでした。',
+                'ai_status' => AiRequestStatus::NoQuestion->value,
+                'purpose' => $result->response['purpose'] ?? null,
+                'no_question_reason' => $result->noQuestionReason,
+                'warnings' => $result->warnings,
+                'decision_spec' => $result->response['decision_spec'] ?? null,
+                'generation_source' => $result->response['generation_source'] ?? 'suppressed',
+                'external_ai_called' => (bool) ($result->response['external_ai_called'] ?? false),
+                'requires_human_confirmation' => true,
+            ], 200);
+        }
 
         if ($aiRequest->status !== AiRequestStatus::Candidate) {
             return response()->json([
@@ -364,6 +411,13 @@ class QuestionController extends Controller
         $response = $result->response;
         if ($status === AiRequestStatus::Candidate) {
             $response = [...($response ?? []), 'warnings' => $result->warnings];
+        } elseif ($status === AiRequestStatus::NoQuestion) {
+            $response = [
+                ...($response ?? []),
+                'outcome' => AiRequestStatus::NoQuestion->value,
+                'no_question_reason' => $result->noQuestionReason,
+                'warnings' => $result->warnings,
+            ];
         }
 
         return $kari->aiRequests()->create([

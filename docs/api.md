@@ -697,6 +697,12 @@ AI を使わずに下書きを作る。
   - 番号ではないので、大小は比べない。前と同じ中身に戻れば、前と同じ値に戻る。DB に列は足さない（返すたびに中身から作る）。
   - 画面は、仮置きの情報を直した（6-3）後と、取り込み直した後に、7-5 を呼び直す（AI の案の下書きは、値が変わるため）。
 - 回答用のリンクそのものは返さない（7-4）。
+- **PR-D 拡張（`AI_PROMPT_MODE=structured` 時のみオプトイン。既定は `v1`）**：
+  - 7-1 `POST /api/karis/{kari}/questions/generate` は任意の `decision_overrides`（`subject` / `decision_item` / `unit` / `scope`）を受け付ける。
+  - `AI_PROMPT_MODE=v1`（既定）の外部送信範囲（`description`・`snippet` の 2 項目）および月次上限は変更しない。
+  - `AI_PROMPT_MODE=structured` では Decision Spec を構築し、単純な未決事項（単位あり）は直接生成（`generation_source: "decision_direct_template"`・`external_ai_called: false`・月次上限非消費）、複雑・相反・単位不明（`unit === ""`）は軽量 AI `v3.1`（`ai_v3_1`）、根拠不足（`insufficient_evidence`）・正式合意済み（`formal_agreed`）・技術パラメータ（`technical_non_spec`）は顧客質問を作らず `200` / `ai_status: "no_question"`（開発者確認）を返す。
+  - 既存の AI 下書きがある仮置きに対して後続で `no_question` が返った場合、再確認前の送信を `ai_stale: true`（7-4 で `409 ai_stale`）として抑止する。手書き下書き（`manual`）の `ai_stale` は常に `false` のまま維持する。
+  - 7-5 の応答に `generation_source`（`manual` / `decision_direct_template` / `ai_v1` / `ai_v2` / `ai_v3_1`）・`external_ai_called`・`generation_provider`・`generation_prompt_version`・`decision_spec` を追加（API 契約拡張）。
 
 ### 7-6. 質問を取り下げる　`POST /api/questions/{question}/close`
 
@@ -811,3 +817,4 @@ AI を使わずに下書きを作る。
 | 2026-12-23 | PR-A（G3 統合候補・根拠文書照合）として、5-8 の応答項目（`declared_context`・`counts.candidate_by_kind`・`counts.candidate_by_assessment`・候補の由来/比較/根拠照合フィールド。既定 `scope` は `#218` と同じく `"app/*.php"`、`app/**/*.php` は `GRAPH_ALLOW_NESTED_APP_PHP` でオプトイン）を拡張し、5-9（`GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input`）と例 JSON（`projects/structure-map-a1-input.json`）を追加 |
 | 2026-12-23 | PR-B（構造認識・事例学習）として、5-8 に `role_classifier_meta`・`counts.candidate_by_predicted_role`・候補の `structural_features_json` / `unresolved_relations` / `canonical_form` / `role_prediction` / `precedent_match` を追加し、5-10（`/precedents` 一覧・候補照合・登録・評価・役割訂正）と例 JSON（`precedents/index.json`）を追加。人の事例は既定プロジェクト専用（`is_shared_pattern: false`）、人工初期教師データは既定 OFF のオプトイン |
 | 2026-12-23 | PR-C（候補採用・再取込み照合）として、5-11（`POST /api/projects/{project}/structure-map/candidates/{candidate}/adopt`）、5-8 の `adopted_kari_id`、6-1 / 6-2 の `source_*`・`reconcile_*`・`impact_guide` を追加 |
+| 2026-12-24 | PR-D（Decision Spec・軽量生成 v3.1）として、7-1 の `decision_overrides`・`no_question` 応答と、7-5 の `generation_source` / `external_ai_called` / `generation_provider` / `generation_prompt_version` / `decision_spec` を追記（`AI_PROMPT_MODE=v1` が既定、`structured` は明示オプトイン） |

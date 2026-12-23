@@ -333,6 +333,7 @@ function reconcileClass(status) {
 
 const createError = ref('');
 const aiFailure = ref('');
+const aiNoQuestion = ref(null); // { reason, warnings, decision_spec } | null
 const writingByHand = ref(false);
 // AI で作った・作り直した回数。下書きの欄（QuestionDraftEditor）は、これが変わると、入力欄を AI の案に置き換える。
 // 前と同じ案が返っても置き換える（確認の文のとおり＝PR #73 のレビュー C）
@@ -340,20 +341,37 @@ const aiRevision = ref(0);
 // いま AI の案が入ったばかりの下書きの ID。知らせを出すのに使い、保存する・もう一度作ると消す
 const aiFilledId = ref(null);
 
-async function generate() {
+async function generate(decisionOverrides = null) {
     if (pending.generating || waitingOther.value) {
         return;
     }
     createError.value = '';
     aiFailure.value = '';
+    aiNoQuestion.value = null;
     aiFilledId.value = null;
     await withKariPending(pending, 'generating', owner, async () => {
         try {
-            // 下書きが出ているときだけ、その draft_version を送る（7-1。見ていない下書きを AI の案で上書きしないため）
+            // 下書きが出ているときだけ、その draft_version を送る（7-1。見ていない下書きを案で上書きしないため）
+            const body = {
+                ...(draft.value ? { draft_version: draft.value.draft_version } : {}),
+                ...(decisionOverrides ? { decision_overrides: decisionOverrides } : {}),
+            };
             const res = await api.post(
                 `/api/karis/${kari.value.id}/questions/generate`,
-                draft.value ? { draft_version: draft.value.draft_version } : {},
+                body,
             );
+            if (res?.ai_status === 'no_question') {
+                // 「質問なし」は生成失敗（503）と区別し、下書きは作らない・書き換えない
+                aiNoQuestion.value = {
+                    reason: res.no_question_reason || res.message,
+                    warnings: Array.isArray(res.warnings) ? res.warnings : [],
+                    decision_spec: res.decision_spec ?? null,
+                };
+                if (draft.value) {
+                    await loadDraft();
+                }
+                return;
+            }
             draftLoad++;
             draft.value = res.data;
             aiRevision.value++;
@@ -381,12 +399,13 @@ async function generate() {
     });
 }
 
-function regenerate() {
-    const ok = window.confirm(
-        'AI で作り直しますか？\n今の「お客様に送る文」と選択肢は、新しい案に置き換わります（開発者のメモは、保存していない分も残ります）。',
-    );
+function regenerate(decisionOverrides = null) {
+    const label = decisionOverrides
+        ? '修正した決定事項を反映して質問案を作り直しますか？\n今の「お客様に送る文」と選択肢は、新しい案に置き換わります（開発者のメモは残ります）。'
+        : 'AI で作り直しますか？\n今の「お客様に送る文」と選択肢は、新しい案に置き換わります（開発者のメモは、保存していない分も残ります）。';
+    const ok = window.confirm(label);
     if (ok) {
-        generate();
+        generate(decisionOverrides);
     }
 }
 
@@ -882,7 +901,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         <BaseButton
                             :loading="generating"
                             :disabled="waitingOther"
-                            @click="generate"
+                            @click="() => generate()"
                         >
                             {{ generating ? 'AI が作っています…' : 'AI で質問を作る' }}
                         </BaseButton>
@@ -896,6 +915,18 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                     </div>
                 </template>
 
+                <div
+                    v-if="aiNoQuestion"
+                    class="rounded bg-slate-50 p-3 text-sm text-slate-900 ring-1 ring-slate-300"
+                    role="status"
+                >
+                    <p class="font-semibold">
+                        顧客への質問は生成されませんでした（質問なし／開発者確認）
+                    </p>
+                    <p class="mt-1 text-xs text-slate-700">
+                        {{ aiNoQuestion.reason }}
+                    </p>
+                </div>
                 <p
                     v-if="aiFailure"
                     class="rounded bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-300"

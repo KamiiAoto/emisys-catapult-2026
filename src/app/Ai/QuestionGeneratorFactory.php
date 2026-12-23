@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Ai;
 
+use App\Ai\Structured\StructuredQuestionPromptBuilder;
+
 /**
  * config/ai.php の設定から、使う QuestionGenerator を選ぶ。
  * 設定がそろっていなければ NotConfiguredQuestionGenerator（外へは送らない）
@@ -16,18 +18,22 @@ final class QuestionGeneratorFactory
         $provider = self::text($config['provider'] ?? null);
         $model = self::text($config['model'] ?? null);
         $apiKey = self::text($config['api_key'] ?? null);
+        $promptMode = self::text($config['prompt_mode'] ?? 'v1') ?: 'v1';
 
         // 改行などの制御文字が混ざったキーは使えない（送るときに例外になり、その引数にキーが入る）
         if ($provider !== 'groq' || $model === '' || $apiKey === '' || preg_match('/[\x00-\x1F\x7F]/', $apiKey) === 1) {
             return new NotConfiguredQuestionGenerator;
         }
 
+        $structured = $promptMode === 'structured';
+
         return new ValidatedQuestionGenerator(
             new GroqQuestionDraftTransport($apiKey, $model, max(1, (int) ($config['timeout_seconds'] ?? 30))),
             (int) ($config['monthly_limit'] ?? 0),
             $provider,
             $model,
-            QuestionPromptBuilder::PROMPT_VERSION,
+            $structured ? StructuredQuestionPromptBuilder::PROMPT_VERSION : QuestionPromptBuilder::PROMPT_VERSION,
+            structuredMode: $structured,
         );
     }
 
