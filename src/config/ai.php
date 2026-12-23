@@ -8,6 +8,8 @@
 return [
     // いま使えるのは groq だけ
     'provider' => env('AI_PROVIDER', ''),
+    // 質問生成方式：既定は v1（従来の2項目契約）。structured（Decision Spec + 軽量 v3.1）は明示オプトイン
+    'prompt_mode' => env('AI_PROMPT_MODE', 'v1'),
     // 例：openai/gpt-oss-120b（#56 で決めたモデル）
     'model' => env('AI_MODEL', ''),
     'api_key' => env('AI_API_KEY', ''),

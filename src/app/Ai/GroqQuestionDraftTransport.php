@@ -35,8 +35,15 @@ final readonly class GroqQuestionDraftTransport implements QuestionDraftTranspor
 
     public function request(array $input): QuestionDraftReply
     {
-        $payload = $this->builder->build($input['description'], $input['snippet'])
-            ->toChatCompletionsPayload($this->model);
+        return $this->requestPrompt($this->builder->build($input['description'], $input['snippet']));
+    }
+
+    /**
+     * 組み立て済みの QuestionPrompt（従来 v1.0 / 構造化 v2.0 共通）を同じ接続・制限で送信する。
+     */
+    public function requestPrompt(QuestionPrompt $prompt): QuestionDraftReply
+    {
+        $payload = $prompt->toChatCompletionsPayload($this->model);
 
         try {
             $response = $this->post($payload);

@@ -47,6 +47,13 @@ class QuestionResource extends JsonResource
             'ai_warnings' => self::aiWarnings($question),
             'ai_stale' => $draft->aiStale,
             'draft_version' => $draft->version,
+            'generation_source' => self::generationSource($question),
+            'external_ai_called' => (bool) ($question->aiRequest?->response['external_ai_called'] ?? ($question->ai_request_id !== null && $question->aiRequest?->provider !== 'decision-direct-template')),
+            'generation_provider' => (string) ($question->aiRequest->provider ?? ''),
+            'generation_prompt_version' => (string) ($question->aiRequest->prompt_version ?? ''),
+            'decision_spec' => is_array($question->aiRequest?->response['decision_spec'] ?? null)
+                ? $question->aiRequest->response['decision_spec']
+                : null,
             'created_by' => [
                 'id' => $question->creator->id,
                 'name' => $question->creator->name,
@@ -73,5 +80,28 @@ class QuestionResource extends JsonResource
         $warnings = $question->aiRequest?->response['warnings'] ?? [];
 
         return is_array($warnings) ? array_values(array_filter($warnings, is_string(...))) : [];
+    }
+
+    private static function generationSource(Question $question): string
+    {
+        if ($question->ai_request_id === null || $question->aiRequest === null) {
+            return 'manual';
+        }
+        $explicit = $question->aiRequest->response['generation_source'] ?? null;
+        if (is_string($explicit) && $explicit !== '') {
+            return $explicit;
+        }
+        if ($question->aiRequest->provider === 'decision-direct-template') {
+            return 'decision_direct_template';
+        }
+        $pv = (string) ($question->aiRequest->prompt_version ?? '');
+        if (str_contains($pv, 'v3.1')) {
+            return 'ai_v3_1';
+        }
+        if (str_contains($pv, 'v2.0')) {
+            return 'ai_v2';
+        }
+
+        return 'ai_v1';
     }
 }

@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace App\Ai;
 
+use App\Ai\Structured\CompactV31QuestionPromptBuilder;
+use App\Ai\Structured\DecisionQuestionComposer;
+use App\Ai\Structured\DecisionSpecBuilder;
+use App\Ai\Structured\QuestionPurposeRouter;
+use App\Ai\Structured\StructuredQuestionPromptBuilder;
+use App\Ai\Structured\StructuredQuestionValidator;
 use App\Enums\AiRequestStatus;
 use App\Http\Requests\StoreQuestionRequest;
 use App\Models\AiRequest;
@@ -30,10 +36,23 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
         private string $provider,
         private string $model,
         private string $promptVersion,
-    ) {}
+        private bool $structuredMode = false,
+        ?StructuredQuestionPromptBuilder $structuredPromptBuilder = null,
+        private StructuredQuestionValidator $structuredValidator = new StructuredQuestionValidator,
+        private QuestionPurposeRouter $purposeRouter = new QuestionPurposeRouter,
+        private CompactV31QuestionPromptBuilder $compactV31PromptBuilder = new CompactV31QuestionPromptBuilder,
+        private DecisionSpecBuilder $decisionSpecBuilder = new DecisionSpecBuilder,
+        private DecisionQuestionComposer $decisionComposer = new DecisionQuestionComposer,
+    ) {
+        unset($structuredPromptBuilder);
+    }
 
     public function generate(QuestionGenerationInput $input, int $projectId): GeneratedQuestion
     {
+        if ($this->structuredMode) {
+            return $this->generateStructured($input, $projectId);
+        }
+
         // どの場所の 1 行を送るかは、呼ぶ前に決まっている（App\Queries\KariInput）。ここでは文だけを確かめる
         if (! $this->nonBlank($input->description)
             || ! $this->nonBlank($input->snippet) || preg_match('/\R/u', $input->snippet) !== 0) {
@@ -123,6 +142,187 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
     }
 
     /**
+     * 構造化方式：Decision Spec 構築 → 経路振り分け:
+     * - developer_only（合意済み・根拠不足・技術値）→ 外部 AI なし・上限消費なし・no_question
+     * - direct_template（単純な決定事項）          → 外部 AI なし・上限消費なし・直接質問案組み立て
+     * - use_ai（複雑・相反）                       → 月次上限確認 → v3.1（識別子非露出）で AI 生成
+     */
+    private function generateStructured(QuestionGenerationInput $input, int $projectId): GeneratedQuestion
+    {
+        if ($input->structuredInput === null) {
+            return new GeneratedQuestion(
+                AiRequestStatus::NoQuestion,
+                warnings: ['構造または根拠文書が取得できないため、AI による顧客質問の自動生成を行いませんでした。人の確認のうえ、必要に応じて手で下書きを作成してください。'],
+                provider: $this->provider,
+                model: $this->model,
+                promptVersion: $this->promptVersion,
+                response: [
+                    'outcome' => 'no_question',
+                    'purpose' => QuestionPurposeRouter::PURPOSE_DEVELOPER_REVIEW_REQUIRED,
+                    'generation_source' => 'suppressed',
+                    'external_ai_called' => false,
+                    'auto_excluded' => false,
+                    'requires_human_confirmation' => true,
+                ],
+                noQuestionReason: '構造または根拠が取得できないため、開発者の確認事項として留めました（自動除外なし）。必要に応じて既存の手書き経路で質問を作成してください。',
+            );
+        }
+
+        $predictedRole = isset($input->structuredInput['predicted_role']) && is_string($input->structuredInput['predicted_role'])
+            ? $input->structuredInput['predicted_role']
+            : null;
+        $decisionSpec = $this->decisionSpecBuilder->build($input->structuredInput, $predictedRole, $input->decisionOverrides);
+
+        if ($decisionSpec['route_mode'] === 'developer_only') {
+            $routing = $this->purposeRouter->route($input->structuredInput);
+            $warnings = $routing['warning'] !== null ? [$routing['warning']] : [];
+
+            return new GeneratedQuestion(
+                AiRequestStatus::NoQuestion,
+                warnings: $warnings,
+                provider: $this->provider,
+                model: $this->model,
+                promptVersion: $this->promptVersion,
+                response: [
+                    'outcome' => 'no_question',
+                    'purpose' => $routing['purpose'],
+                    'generation_source' => 'suppressed',
+                    'external_ai_called' => false,
+                    'decision_spec' => $decisionSpec,
+                    'auto_excluded' => false,
+                    'requires_human_confirmation' => true,
+                ],
+                noQuestionReason: $routing['reason'],
+            );
+        }
+
+        // 単純な決定事項は外部 AI を呼ばず、利用枠も消費せずに直接質問案を組み立てる
+        if ($decisionSpec['route_mode'] === 'direct_template') {
+            $direct = $this->decisionComposer->composeDirect($decisionSpec, $input->structuredInput);
+            if ($direct->outcome !== 'question_needed') {
+                return new GeneratedQuestion(
+                    AiRequestStatus::InvalidOutput,
+                    warnings: $direct->warnings,
+                    provider: DecisionQuestionComposer::DIRECT_PROVIDER,
+                    model: DecisionQuestionComposer::DIRECT_MODEL,
+                    promptVersion: DecisionQuestionComposer::DIRECT_PROMPT_VERSION,
+                    response: [
+                        ...$direct->toArray(),
+                        'generation_source' => 'decision_direct_template',
+                        'external_ai_called' => false,
+                        'decision_spec' => $decisionSpec,
+                    ],
+                );
+            }
+            $options = array_map(static fn (array $opt): string => $opt['label'], $direct->suggestedOptions);
+
+            return new GeneratedQuestion(
+                AiRequestStatus::Candidate,
+                body: $direct->draftQuestion,
+                options: $options,
+                warnings: $direct->warnings,
+                provider: DecisionQuestionComposer::DIRECT_PROVIDER,
+                model: DecisionQuestionComposer::DIRECT_MODEL,
+                promptVersion: DecisionQuestionComposer::DIRECT_PROMPT_VERSION,
+                inputTokens: null,
+                outputTokens: null,
+                response: [
+                    ...$direct->toArray(),
+                    'generation_source' => 'decision_direct_template',
+                    'external_ai_called' => false,
+                    'decision_spec' => $decisionSpec,
+                ],
+            );
+        }
+
+        // 複雑・相反ケースのみ外部 AI 利用枠を消費し、軽量・識別子非露出版 v3.1 で生成する
+        if (! $this->reserve($projectId)) {
+            return new GeneratedQuestion(AiRequestStatus::BudgetExceeded);
+        }
+
+        $usedPromptVersion = CompactV31QuestionPromptBuilder::PROMPT_VERSION;
+        try {
+            $prompt = $this->compactV31PromptBuilder->build($input->structuredInput, $predictedRole);
+            $reply = $this->transport instanceof GroqQuestionDraftTransport
+                ? $this->transport->requestPrompt($prompt)
+                : $this->transport->request(['description' => $input->description, 'snippet' => $input->snippet]);
+        } catch (JsonException) {
+            $this->release($projectId);
+
+            return new GeneratedQuestion(AiRequestStatus::InvalidInput);
+        } catch (QuestionDraftTimeout) {
+            return $this->result(AiRequestStatus::Timeout);
+        } catch (QuestionDraftOversized) {
+            return $this->result(AiRequestStatus::InvalidOutput);
+        } catch (RuntimeException $e) {
+            Log::warning('AI の質問案の生成に失敗しました', [
+                'provider' => $this->provider, 'model' => $this->model,
+                'project_id' => $projectId, 'reason' => $e->getMessage(),
+            ]);
+
+            return $this->result(AiRequestStatus::ProviderError);
+        }
+
+        $validated = $this->structuredValidator->validate(
+            rawJson: $reply->content,
+            structuredInput: $input->structuredInput,
+            provider: $this->provider,
+            model: $this->model,
+            promptVersion: $usedPromptVersion,
+            externalAiCalled: true,
+        );
+
+        $meta = [
+            ...$validated->toArray(),
+            'generation_source' => 'ai_v3_1',
+            'external_ai_called' => true,
+            'decision_spec' => $decisionSpec,
+        ];
+
+        if ($validated->outcome === 'no_question') {
+            return new GeneratedQuestion(
+                AiRequestStatus::NoQuestion,
+                warnings: $validated->warnings,
+                provider: $this->provider,
+                model: $this->model,
+                promptVersion: $usedPromptVersion,
+                inputTokens: $reply->inputTokens,
+                outputTokens: $reply->outputTokens,
+                response: $meta,
+                noQuestionReason: $validated->noQuestionReason,
+            );
+        }
+
+        if ($validated->outcome === 'generation_failed') {
+            return new GeneratedQuestion(
+                AiRequestStatus::InvalidOutput,
+                warnings: $validated->warnings,
+                provider: $this->provider,
+                model: $this->model,
+                promptVersion: $usedPromptVersion,
+                inputTokens: $reply->inputTokens,
+                outputTokens: $reply->outputTokens,
+                response: $meta,
+            );
+        }
+
+        $options = array_map(static fn (array $opt): string => $opt['label'], $validated->suggestedOptions);
+
+        return new GeneratedQuestion(
+            AiRequestStatus::Candidate,
+            body: $validated->draftQuestion,
+            options: $options,
+            warnings: $validated->warnings,
+            provider: $this->provider,
+            model: $this->model,
+            promptVersion: $usedPromptVersion,
+            inputTokens: $reply->inputTokens,
+            outputTokens: $reply->outputTokens,
+            response: $meta,
+        );
+    }
+
+    /**
      * 月の上限の枠を 1 つ取る。取れなければ false（budget_exceeded）。
      * 数える行（ai_requests）は返事の後にしか書かれないので、返事を待っている間の分はキャッシュの数で数える。
      * 数は、その月の行の数から始め、AI を呼ぶたびに 1 足す（減らすのは、送らずに終わったときだけ）
@@ -143,6 +343,17 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
                 AiRequestStatus::InvalidInput->value,
                 AiRequestStatus::BudgetExceeded->value,
             ])
+            ->where(function ($query): void {
+                // 直接生成（外部 AI 不使用）は月次 API 利用枠を消費しない
+                $query->whereNull('provider')
+                    ->orWhere('provider', '!=', DecisionQuestionComposer::DIRECT_PROVIDER);
+            })
+            ->where(function ($query): void {
+                // 事前判定で AI を呼ばずに返した no_question は月次上限に数えない
+                $query->where('status', '!=', AiRequestStatus::NoQuestion->value)
+                    ->orWhereNotNull('input_tokens')
+                    ->orWhereNotNull('output_tokens');
+            })
             ->count();
         if ($rows >= $this->monthlyLimit) {
             return false;
