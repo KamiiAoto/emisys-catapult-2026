@@ -430,3 +430,9 @@ Issue #11 の完了条件に従い、**本書の内容について A 担当（DB
 - **階層付き PHP 解析の既定範囲維持（オプトイン）**：`#218` で解析範囲を協議中のため、**既定の解析範囲は `app/*.php` を維持**する（`config/graph.php` の `allow_nested_app_php` = 既定 `false`）。`GRAPH_ALLOW_NESTED_APP_PHP=true` を明示した場合のみ `app/**/*.php` を解析し、`coverage.scope` に実際の適用範囲を記録する。
 - **根拠文書照合と G7 の分離**：同一取込み版から抽出した仕様書・README・PR/Issue/議事メモを `import_evidence_documents` に保存し、シンボル／クラス／設定パスで照合する（数値のみでの誤照合を防ぐ）。対象版・対象スコープの不一致文書は `excluded_evidences` に分離する。設定ファイルの由来確認（`config_origin_check`）は G7 の PHP コード位置検証とは独立して保持する。
 - **読取り専用 `a1-input`**：`GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input` は構造化入力 JSON のみを返し、外部 AI API は呼び出さず（`external_ai_called: false`）、候補の自動確定も行わない（`auto_confirmed: false`）。PR-A 時点では参考事例検索（PR-B）は未接続のため `reference_precedents.status` は `"no_match"` を返す。
+
+### 7.6 構造特徴・役割推定・参考事例再利用（PR-B 実装同期）
+- **AST 構造特徴**：取込み時に `StructuralContextAnalyzer` が `structural_features_json` / `unresolved_relations_json` / `canonical_form` を `graph_review_candidates`（`000009`）へ保存する。業務名・具体値に過度に依存せず、演算・比較構造・値形状・計算役割などの特徴を保持する。
+- **役割推定と自動確定の禁止**：`LocalRoleClassifier` が近傍＋特徴量スコアで役割を推定し、低信頼・教師なしは `unknown` を維持する。`auto_confirmed = false` / `confirmed_kari = false` / `requires_human_confirmation = true` を強制し、仮置き認定・除外を自動化しない。
+- **出典分離とオプトイン**：開発者確認済み事例（`role_source = "human"`）と初期人工教師データ（`role_source = "synthetic_pretrain"`、`PretrainedRoleModelSeeder`）を厳密に区別する。人工教師は `config('graph.include_pretrained_roles')`（`GRAPH_INCLUDE_PRETRAINED_ROLES`、既定 `false`）または `?include_pretrained=1` を明示したときのみ補助利用する。
+- **プロジェクト間プライバシー境界**：人の事例は `is_shared_pattern = false`（既定）でプロジェクト専用とし、他プロジェクトへ無断共有しない。明示共有された事例に対しても非所有者は評価記録（`feedback`）のみ可能で、本体編集・役割訂正は所有プロジェクトのみ許可する。

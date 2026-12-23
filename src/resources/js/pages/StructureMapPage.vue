@@ -21,10 +21,124 @@ const loading = ref(true);
 const apiError = ref(null); // { status, message }
 
 const relationMode = ref('CALLS'); // 'CALLS' | 'CONTAINS' | 'BOTH'
+const includePretrained = ref(false); // 人工初期教師データは明示オプトイン（既定 OFF）
 const expandedClasses = ref(new Set());
 const selection = ref(null); // { kind: 'node'|'kari'|'candidate'|'oos', id: string }
 const showG5Modal = ref(false);
 const canvasRef = ref(null);
+
+const ROLE_LABELS = {
+    upper_limit: '上限値',
+    lower_limit: '下限値',
+    time_boundary: '時刻境界',
+    technical_guard: '技術的ガード',
+    step_unit: '刻み・単位',
+    unit_rate: '料金単価',
+    business_multiplier: '業務倍率',
+    technical_conversion: '技術的換算',
+    unknown: '不明（保留）',
+};
+const DISPOSITION_LABELS = { pending: '未判定', accepted_as_kari: '仮置き採用', rejected_not_kari: '仮置き除外', deferred: '保留' };
+const SPEC_LABELS = { undecided: '未決', confirmed: '確定', conflicting: '相反', needs_developer_check: '要開発者確認', not_applicable: '対象外' };
+const REFLECTION_LABELS = { not_reflected: '未反映', reflected: '反映済み', not_needed: '不要', pending_review: '確認待ち' };
+
+const precedentFormOpen = ref(false);
+const precedentSaving = ref(false);
+const precedentSaveMessage = ref('');
+const precedentSaveError = ref('');
+const feedbackSavingId = ref(null);
+const roleCorrectionDrafts = ref({});
+const roleCorrectionSavingId = ref(null);
+const precedentForm = ref({
+    title: '',
+    value_role: 'unknown',
+    candidate_disposition: 'deferred',
+    spec_decision_status: 'undecided',
+    code_reflection_status: 'not_reflected',
+    effective_evidence_types: '',
+    conditions_to_verify: '',
+    question_pattern: '',
+    is_shared_pattern: false,
+});
+
+function splitLines(text) {
+    return String(text ?? '')
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter((s) => s !== '');
+}
+
+async function savePrecedentFromCandidate() {
+    const cand = selectedCandidate.value;
+    if (!cand || !cand.db_id) {
+        return;
+    }
+    precedentSaving.value = true;
+    precedentSaveMessage.value = '';
+    precedentSaveError.value = '';
+    try {
+        await api.post(`/api/projects/${projectId.value}/structure-map/candidates/${cand.db_id}/precedents`, {
+            title: precedentForm.value.title.trim() || `${cand.match_kind || 'direct'} 確認パターン`,
+            value_role: precedentForm.value.value_role || 'unknown',
+            candidate_disposition: precedentForm.value.candidate_disposition,
+            spec_decision_status: precedentForm.value.spec_decision_status,
+            code_reflection_status: precedentForm.value.code_reflection_status,
+            effective_evidence_types: splitLines(precedentForm.value.effective_evidence_types),
+            conditions_to_verify: splitLines(precedentForm.value.conditions_to_verify),
+            question_pattern: precedentForm.value.question_pattern.trim() || null,
+            is_shared_pattern: Boolean(precedentForm.value.is_shared_pattern),
+        });
+        precedentSaveMessage.value = '確認方法の参考事例を保存しました（既定はプロジェクト専用・3状態独立記録）。';
+        precedentFormOpen.value = false;
+        await fetchAll({ keepSelection: true });
+    } catch (e) {
+        precedentSaveError.value = e?.message || '参考事例の保存に失敗しました。';
+    } finally {
+        precedentSaving.value = false;
+    }
+}
+
+async function submitPrecedentFeedback(precedentId, verdict) {
+    const cand = selectedCandidate.value;
+    feedbackSavingId.value = precedentId;
+    try {
+        await api.patch(`/api/projects/${projectId.value}/precedents/${precedentId}`, {
+            include_pretrained: includePretrained.value,
+            feedback: {
+                verdict,
+                source_candidate_id: cand?.db_id ?? null,
+            },
+        });
+        await fetchAll({ keepSelection: true });
+    } catch (e) {
+        precedentSaveError.value = e?.message || '評価の保存に失敗しました。';
+    } finally {
+        feedbackSavingId.value = null;
+    }
+}
+
+async function correctPrecedentRole(precedentId) {
+    const newRole = roleCorrectionDrafts.value[precedentId];
+    if (!newRole) {
+        return;
+    }
+    roleCorrectionSavingId.value = precedentId;
+    try {
+        await api.patch(`/api/projects/${projectId.value}/precedents/${precedentId}`, {
+            value_role: newRole,
+        });
+        await fetchAll({ keepSelection: true });
+    } catch (e) {
+        precedentSaveError.value = e?.message || '役割訂正の保存に失敗しました。';
+    } finally {
+        roleCorrectionSavingId.value = null;
+    }
+}
+
+function togglePretrained() {
+    includePretrained.value = !includePretrained.value;
+    fetchAll({ keepSelection: true });
+}
 
 let pollTimer = null;
 let fetchSeq = 0;
@@ -78,9 +192,12 @@ async function fetchAll({ keepSelection = false } = {}) {
     apiError.value = null;
 
     try {
-        const mapPath = targetImport === 'latest'
-            ? `/api/projects/${targetProjectId}/structure-map`
-            : `/api/projects/${targetProjectId}/structure-map?import_id=${encodeURIComponent(targetImport)}`;
+        const params = [];
+        if (targetImport !== 'latest') {
+            params.push(`import_id=${encodeURIComponent(targetImport)}`);
+        }
+        params.push(`include_pretrained=${includePretrained.value ? '1' : '0'}`);
+        const mapPath = `/api/projects/${targetProjectId}/structure-map?${params.join('&')}`;
         const [importsRes, mapRes] = await Promise.all([
             api.get(`/api/projects/${targetProjectId}/imports`),
             api.get(mapPath),
@@ -246,6 +363,21 @@ function selectCandidate(cand) {
         selectAndRevealNode(cand.enclosing_node_id);
     }
     selection.value = { kind: 'candidate', id: cand.id };
+    precedentFormOpen.value = false;
+    precedentSaveMessage.value = '';
+    precedentSaveError.value = '';
+    const predRole = cand.role_prediction?.predicted_role;
+    precedentForm.value = {
+        title: '',
+        value_role: predRole && predRole !== 'unknown' ? predRole : 'unknown',
+        candidate_disposition: 'deferred',
+        spec_decision_status: 'undecided',
+        code_reflection_status: 'not_reflected',
+        effective_evidence_types: '',
+        conditions_to_verify: '',
+        question_pattern: '',
+        is_shared_pattern: false,
+    };
     if (cand.enclosing_node_id) {
         nextTick(() => scrollNodeIntoView(cand.enclosing_node_id));
     }
@@ -1123,6 +1255,25 @@ function impactOutcomeLabel(outcome) {
                             検証済 {{ mapData.counts?.candidate_total ?? 0 }}出現 / 重複 {{ mapData.counts?.candidate_overlap_count ?? 0 }} / 同行別式 {{ mapData.counts?.candidate_duplicate_count ?? 0 }}（未リンク≠仮置き確定）
                         </template>
                     </div>
+                </button>
+            </div>
+
+            <div
+                v-if="mapData?.role_classifier_meta"
+                class="flex flex-wrap items-center justify-between gap-2 rounded border border-indigo-200 bg-indigo-50/70 px-3 py-1.5 text-xs text-indigo-950"
+            >
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-bold">役割推定・参考事例</span>
+                    <span>人の事例: {{ mapData.role_classifier_meta.human_training_count }}件</span>
+                    <span>人工教師（オプトイン）: {{ mapData.role_classifier_meta.include_pretrained ? `${mapData.role_classifier_meta.synthetic_training_count}件有効` : 'OFF' }}</span>
+                </div>
+                <button
+                    type="button"
+                    class="rounded border px-2.5 py-0.5 text-[11px] font-semibold transition"
+                    :class="includePretrained ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-indigo-300 bg-white text-indigo-900 hover:bg-indigo-100'"
+                    @click="togglePretrained"
+                >
+                    人工初期教師データ: {{ includePretrained ? 'ON' : 'OFF' }}
                 </button>
             </div>
 
@@ -2205,6 +2356,236 @@ function impactOutcomeLabel(outcome) {
                                 <span class="font-mono font-semibold">{{ nodeById.get(selectedCandidate.enclosing_node_id).displayName }}</span>
                                 <span class="text-slate-500">{{ nodeById.get(selectedCandidate.enclosing_node_id).type }}</span>
                             </button>
+                        </div>
+
+                        <div
+                            v-if="selectedCandidate.role_prediction"
+                            class="space-y-2 rounded border border-indigo-200 bg-indigo-50/60 p-2.5"
+                        >
+                            <div class="flex flex-wrap items-center justify-between gap-1">
+                                <h3 class="font-bold text-indigo-950">
+                                    推定役割（自動確定・除外なし）
+                                </h3>
+                                <span
+                                    class="rounded px-1.5 py-0.5 text-[10px] font-bold"
+                                    :class="selectedCandidate.role_prediction.contains_synthetic_source ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-900'"
+                                >
+                                    {{ selectedCandidate.role_prediction.contains_synthetic_source ? '人工教師＋人の事例' : '人の事例のみ' }}
+                                </span>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                                <span class="rounded border border-indigo-300 bg-white px-2 py-0.5 font-bold text-indigo-950">
+                                    {{ selectedCandidate.role_prediction.role_label || ROLE_LABELS[selectedCandidate.role_prediction.predicted_role] || '不明' }}
+                                </span>
+                                <span class="font-mono text-[11px] text-indigo-900/80">
+                                    {{ selectedCandidate.role_prediction.confidence_status }}
+                                </span>
+                            </div>
+                            <div
+                                v-if="selectedCandidate.canonical_form"
+                                class="font-mono text-[10px] text-indigo-900/80"
+                            >
+                                抽象構造: {{ selectedCandidate.canonical_form }}
+                            </div>
+                            <p class="text-[11px] leading-relaxed text-indigo-950/90">
+                                {{ selectedCandidate.role_prediction.reason }}
+                            </p>
+                            <ul
+                                v-if="selectedCandidate.unresolved_relations?.length"
+                                class="list-disc space-y-0.5 pl-4 text-[10px] text-amber-900"
+                            >
+                                <li
+                                    v-for="ur in selectedCandidate.unresolved_relations"
+                                    :key="ur"
+                                >
+                                    未解析: {{ ur }}
+                                </li>
+                            </ul>
+                        </div>
+
+                        <div class="space-y-2 rounded border border-slate-200 bg-white p-2.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <h3 class="font-bold text-slate-700">
+                                    参考事例・判断履歴
+                                </h3>
+                                <button
+                                    type="button"
+                                    class="rounded border border-indigo-300 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-900 hover:bg-indigo-100"
+                                    @click="precedentFormOpen = !precedentFormOpen"
+                                >
+                                    {{ precedentFormOpen ? '閉じる' : '判断を事例保存' }}
+                                </button>
+                            </div>
+                            <p
+                                v-if="precedentSaveMessage"
+                                class="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] text-emerald-900"
+                            >
+                                {{ precedentSaveMessage }}
+                            </p>
+                            <p
+                                v-if="precedentSaveError"
+                                class="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] text-rose-900"
+                            >
+                                {{ precedentSaveError }}
+                            </p>
+                            <form
+                                v-if="precedentFormOpen"
+                                class="space-y-2 rounded border border-indigo-200 bg-indigo-50/40 p-2 text-[11px]"
+                                @submit.prevent="savePrecedentFromCandidate"
+                            >
+                                <input
+                                    v-model="precedentForm.title"
+                                    type="text"
+                                    class="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                                    placeholder="事例タイトル"
+                                >
+                                <select
+                                    v-model="precedentForm.value_role"
+                                    class="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                                >
+                                    <option
+                                        v-for="(label, key) in ROLE_LABELS"
+                                        :key="key"
+                                        :value="key"
+                                    >
+                                        役割: {{ label }}
+                                    </option>
+                                </select>
+                                <div class="grid grid-cols-3 gap-1">
+                                    <select
+                                        v-model="precedentForm.candidate_disposition"
+                                        class="rounded border border-slate-300 bg-white px-1 py-1"
+                                    >
+                                        <option
+                                            v-for="(label, key) in DISPOSITION_LABELS"
+                                            :key="key"
+                                            :value="key"
+                                        >
+                                            {{ label }}
+                                        </option>
+                                    </select>
+                                    <select
+                                        v-model="precedentForm.spec_decision_status"
+                                        class="rounded border border-slate-300 bg-white px-1 py-1"
+                                    >
+                                        <option
+                                            v-for="(label, key) in SPEC_LABELS"
+                                            :key="key"
+                                            :value="key"
+                                        >
+                                            {{ label }}
+                                        </option>
+                                    </select>
+                                    <select
+                                        v-model="precedentForm.code_reflection_status"
+                                        class="rounded border border-slate-300 bg-white px-1 py-1"
+                                    >
+                                        <option
+                                            v-for="(label, key) in REFLECTION_LABELS"
+                                            :key="key"
+                                            :value="key"
+                                        >
+                                            {{ label }}
+                                        </option>
+                                    </select>
+                                </div>
+                                <textarea
+                                    v-model="precedentForm.effective_evidence_types"
+                                    rows="2"
+                                    class="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                                    placeholder="有効だった根拠種別（1行1件）"
+                                />
+                                <textarea
+                                    v-model="precedentForm.conditions_to_verify"
+                                    rows="2"
+                                    class="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                                    placeholder="確認すべき条件（1行1件）"
+                                />
+                                <label class="flex items-center gap-1.5 text-slate-700">
+                                    <input
+                                        v-model="precedentForm.is_shared_pattern"
+                                        type="checkbox"
+                                    >
+                                    他プロジェクトへ共有する（既定はプロジェクト専用）
+                                </label>
+                                <button
+                                    type="submit"
+                                    class="rounded bg-indigo-600 px-3 py-1 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                                    :disabled="precedentSaving"
+                                >
+                                    {{ precedentSaving ? '保存中…' : '参考事例として保存' }}
+                                </button>
+                            </form>
+
+                            <template v-if="selectedCandidate.precedent_match?.status === 'matched'">
+                                <div
+                                    v-for="pr in selectedCandidate.precedent_match.matched_precedents"
+                                    :key="pr.id"
+                                    class="space-y-1.5 rounded border border-slate-200 bg-slate-50 p-2 text-[11px]"
+                                >
+                                    <div class="flex flex-wrap items-center justify-between gap-1">
+                                        <span class="font-bold text-slate-900">{{ pr.title }}</span>
+                                        <span
+                                            class="rounded px-1.5 py-0.5 text-[10px] font-bold"
+                                            :class="pr.role_source === 'synthetic_pretrain' ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-900'"
+                                        >
+                                            {{ pr.role_source === 'synthetic_pretrain' ? '人工教師' : '開発者確認済み' }}
+                                        </span>
+                                    </div>
+                                    <div class="flex flex-wrap gap-1 text-[10px] text-slate-700">
+                                        <span class="rounded bg-white px-1.5 py-0.5">採否: {{ DISPOSITION_LABELS[pr.candidate_disposition] || pr.candidate_disposition }}</span>
+                                        <span class="rounded bg-white px-1.5 py-0.5">仕様: {{ SPEC_LABELS[pr.spec_decision_status] || pr.spec_decision_status }}</span>
+                                        <span class="rounded bg-white px-1.5 py-0.5">反映: {{ REFLECTION_LABELS[pr.code_reflection_status] || pr.code_reflection_status }}</span>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <button
+                                            type="button"
+                                            class="rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
+                                            :disabled="feedbackSavingId === pr.id"
+                                            @click="submitPrecedentFeedback(pr.id, 'helpful')"
+                                        >
+                                            役立った
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="rounded border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-900 hover:bg-rose-100 disabled:opacity-50"
+                                            :disabled="feedbackSavingId === pr.id"
+                                            @click="submitPrecedentFeedback(pr.id, 'not_helpful')"
+                                        >
+                                            役立たなかった
+                                        </button>
+                                        <select
+                                            v-model="roleCorrectionDrafts[pr.id]"
+                                            class="rounded border border-slate-300 bg-white px-1 py-0.5 text-[10px]"
+                                        >
+                                            <option value="">
+                                                役割を訂正…
+                                            </option>
+                                            <option
+                                                v-for="(label, key) in ROLE_LABELS"
+                                                :key="key"
+                                                :value="key"
+                                            >
+                                                {{ label }}
+                                            </option>
+                                        </select>
+                                        <button
+                                            type="button"
+                                            class="rounded border border-indigo-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50"
+                                            :disabled="roleCorrectionSavingId === pr.id || !roleCorrectionDrafts[pr.id]"
+                                            @click="correctPrecedentRole(pr.id)"
+                                        >
+                                            訂正保存
+                                        </button>
+                                    </div>
+                                </div>
+                            </template>
+                            <p
+                                v-else
+                                class="text-[11px] text-slate-500"
+                            >
+                                該当する過去事例なし（正常）。
+                            </p>
                         </div>
 
                         <p class="rounded border border-dashed border-slate-300 bg-slate-50 p-2 text-[11px] text-slate-600">

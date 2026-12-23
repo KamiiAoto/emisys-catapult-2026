@@ -22,6 +22,7 @@ use App\MosaicCode\Graph\GraphRunPublisher;
 use App\MosaicCode\Graph\Matching\G1GraphKariMatcher;
 use App\MosaicCode\Graph\PathIdentityStatus;
 use App\MosaicCode\Graph\SnapshotId;
+use App\MosaicCode\Precedents\StructuralContextAnalyzer;
 use App\MosaicCode\Verification\CandidateVerificationOutcome;
 use App\MosaicCode\Verification\TrustedVerificationContext;
 use App\Support\ImportManifest;
@@ -154,6 +155,7 @@ final readonly class ImportedGraphLinker
             $g3Extractor = new UnifiedComparisonExtractor;
             $calcExtractor = new CalculationCandidateExtractor;
             $g7Adapter = new UnifiedCandidateG7Adapter;
+            $contextAnalyzer = new StructuralContextAnalyzer;
             $trustedContext = TrustedVerificationContext::fromGraphScope(
                 graph: $raw->graph,
                 manifest: $raw->manifest,
@@ -185,7 +187,9 @@ final readonly class ImportedGraphLinker
                         catalog: $configCatalog,
                     );
                     $fileCandidates = array_merge($compCandidates, $calcCandidates);
-                    foreach ($fileCandidates as $cand) {
+                    $astContexts = $contextAnalyzer->analyzeSource($rawSource, $fileCandidates);
+                    foreach ($fileCandidates as $candIdx => $cand) {
+                        $astCtx = $astContexts[$candIdx] ?? ['features' => [], 'unresolved_relations' => [], 'canonical_form' => null];
                         // 各出現ごとに G7 検証を通す（1 件の異常で他を道連れにせず、個別の g7_outcome を保存）
                         $g7Verified = false;
                         $g7Outcome = 'rejected';
@@ -259,6 +263,9 @@ final readonly class ImportedGraphLinker
                             'content_sha256' => $cand->contentSha256,
                             'evidence_status' => $cand->evidenceStatus,
                             'uncertainty_reason' => $cand->uncertaintyReason,
+                            'structural_features_json' => $astCtx['features'],
+                            'unresolved_relations_json' => $astCtx['unresolved_relations'],
+                            'canonical_form' => $astCtx['canonical_form'],
                             'g7_verified' => $g7Verified,
                             'g7_outcome' => $g7Outcome,
                             'g7_classification' => $g7Classification,
@@ -375,6 +382,9 @@ final readonly class ImportedGraphLinker
                 'status' => 'review_candidate',
                 'evidence_status' => $cand['evidence_status'],
                 'uncertainty_reason' => $cand['uncertainty_reason'],
+                'structural_features_json' => json_encode($cand['structural_features_json'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'unresolved_relations_json' => json_encode($cand['unresolved_relations_json'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'canonical_form' => $cand['canonical_form'],
                 'is_candidate_only' => true,
                 'confirmed_kari' => false,
                 'g7_verified' => $cand['g7_verified'],

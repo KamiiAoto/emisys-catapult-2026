@@ -26,6 +26,7 @@ class ProjectStructureMapResource extends JsonResource
             'snapshot',
             'coverage',
             'declared_context',
+            'role_classifier_meta',
             'kari_scan',
             'candidate_scan',
             'counts',

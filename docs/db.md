@@ -2,8 +2,8 @@
 
 - タスク：C1（Issue #5）。マイグレーション・モデルは D1（Issue #12）でこの文書どおりに作る。
 - 2026-12-07 のチーム MTG で決めた形（案 v2）に、12/08 に決まったこと（PR #54・#55・#56 でのやりとり、取込みは GitHub の OAuth）を重ねた版。
-- **17 の表**：アプリの本体 10 表＋AI の呼び出し記録 1 表＋コード構造グラフ 4 表＋G3/G7 未確認候補 1 表＋根拠文書索引 1 表。
-- グラフの 4 表の列は G1（#29）で決めた（§3）。PR #218 で G3/G7 の未確認候補を確定グラフと分離して保存する `graph_review_candidates` 表と `graph_runs.candidate_scan_status` 列を追加し、PR-A で由来・経由変数・比較式・根拠状態列と `import_evidence_documents` 表（および `imports.declared_version` / `declared_scope`）を追加した。
+- **19 の表**：アプリの本体 10 表＋AI の呼び出し記録 1 表＋コード構造グラフ 4 表＋G3/G7 未確認候補 1 表＋根拠文書索引 1 表＋参考事例 2 表。
+- グラフの 4 表の列は G1（#29）で決めた（§3）。PR #218 で G3/G7 の未確認候補を確定グラフと分離して保存する `graph_review_candidates` 表と `graph_runs.candidate_scan_status` 列を追加し、PR-A で由来・経由変数・比較式・根拠状態列と `import_evidence_documents` 表を追加し、PR-B で構造特徴列（`000009`）と `review_precedents` / `review_precedent_feedbacks` 表（`000004` / `000005` / `000008`）を追加した。
 - 変えたいところがあれば、黙って外さずに、先にこの文書を直す PR を出す（`docs/architecture.md` と同じ）。
 
 ## 1. ER 図
@@ -269,6 +269,8 @@ erDiagram
 | `graph_runs`・`graph_nodes`・`graph_edges`・`graph_kari_links` | 取込みごとのコード構造グラフと、目印との結び付き | G1 #29・G6 #63 |
 | `graph_review_candidates` | G3 抽出・G7 参照検証の結果（確定事実 `confirmed` と分離して保存する未確認候補） | PR #218（G3/G5）・PR-A |
 | `import_evidence_documents` | 同一取込み版から抽出した仕様書・README・PR/Issue 記録等の根拠文書索引 | PR-A |
+| `review_precedents` | 構造認識・確認方法の参考事例（人の事例は既定プロジェクト専用、人工教師とは `role_source` で分離） | PR-B |
+| `review_precedent_feedbacks` | 参考事例への評価履歴（`helpful` / `not_helpful`、追記専用） | PR-B |
 
 ## 3. 制約（外部キーと一意）
 外部キーは、どれも**消せないようにする**（`restrict`）。MVP ではプロジェクトを消さない（2026-12-07 の決定）。
@@ -287,6 +289,8 @@ erDiagram
 | `graph_kari_links` | `unique(graph_run_id, kari_location_id, node_id)`、外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)` | 「同じ取込みの目印とだけ結ぶ」は外部キーで守れないので、G6 で確かめる。`ambiguous` は候補の点ごとに 1 行 |
 | `graph_review_candidates` | `unique(graph_run_id, file_path_sha256, start_offset, end_offset)`（`grc_run_span_unique`）、外部キー `graph_run_id` → `graph_runs(id)`（`restrictOnDelete`）、複合外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)`（`restrictOnDelete`・`node_id` は NULL 可） | 同一行・同一定数の別比較式も `start_offset` / `end_offset` で別行として保持する。別の run のノードとは結べない。`confirmed_kari` は `false` 固定で、確定グラフには混ぜない |
 | `import_evidence_documents` | `unique(import_id, path_sha256)`、外部キー `import_id` → `imports(id)`（`cascadeOnDelete`） | 同一取込み版ごとの根拠文書を保存し、表示時のディスク再スキャンを不要にする |
+| `review_precedents` | 索引 `(match_kind, usage_shape, evidence_pattern)`・`(project_id, is_shared_pattern)`・`(value_role, usage_shape)` | `is_shared_pattern` の既定値は `false`（人の事例の無断他案件共有を防ぐ）。`role_source` で `human` と `synthetic_pretrain` を区別 |
+| `review_precedent_feedbacks` | 索引 `(review_precedent_id, verdict)`、外部キー `review_precedent_id` → `review_precedents(id)`（`cascadeOnDelete`） | 追記専用（`updated_at` なし）。3 状態や正式値と独立 |
 
 ### グラフの 4 表の列と、読む側の決まり（G1 #29）
 「空可」と書いたもの以外は必須。
@@ -448,3 +452,4 @@ stateDiagram-v2
 | 2026-12-23 | PR #218 の実装に合わせて、`graph_review_candidates` 表（G3/G7 未確認候補の分離保存）と `graph_runs.candidate_scan_status` 列（`not_analyzed` / `completed` / `partial`）を ER 図・表の役割・制約に追記 |
 | 2026-12-24 | PR #218 レビュー対応として、`docs/db.md` を実マイグレーション（一意制約 4 列 `grc_run_span_unique`、存在しない索引の削除、複合外部キー `(graph_run_id, node_id)`、`candidate_scan_status` 20 文字）に同期 |
 | 2026-12-23 | PR-A（G3 統合候補・根拠文書照合）として、`graph_review_candidates` の由来・経由変数・比較式・根拠状態列（`000002`）、`imports.declared_version` / `declared_scope` および `import_evidence_documents` 表（`000003`）を ER 図・表の役割・制約に追記 |
+| 2026-12-23 | PR-B（構造認識・事例学習）として、`graph_review_candidates` の構造コンテキスト列（`000009`）、`review_precedents`（`000004` / `000005` / `000008`、`is_shared_pattern` 既定 `false`）と `review_precedent_feedbacks` を追記 |

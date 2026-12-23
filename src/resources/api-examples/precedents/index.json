@@ -1,0 +1,42 @@
+{
+  "data": [
+    {
+      "id": 1,
+      "project_id": 1,
+      "source_candidate_id": 1,
+      "created_by": 1,
+      "title": "上限値の確認パターン（プロジェクト専用）",
+      "is_shared_pattern": false,
+      "is_synthetic": false,
+      "origin_kind": "class_const",
+      "match_kind": "direct",
+      "operator_family": "lt_family",
+      "value_kind": "integer",
+      "usage_shape": "generic_comparison",
+      "value_role": "upper_limit",
+      "structural_features_json": {
+        "match_kind:direct": 0.25
+      },
+      "role_source": "human",
+      "role_correction_history": null,
+      "evidence_pattern": "insufficient_evidence",
+      "version_relation": "version_unspecified",
+      "target_version": null,
+      "target_scope": null,
+      "candidate_disposition": "deferred",
+      "spec_decision_status": "undecided",
+      "code_reflection_status": "not_reflected",
+      "effective_evidence_types": [
+        "同版仕様書"
+      ],
+      "conditions_to_verify": [
+        "正式な上限値と単位を確認する"
+      ],
+      "question_pattern": null,
+      "developer_note": null,
+      "feedbacks": [],
+      "created_at": "2026-12-23T19:00:00+09:00",
+      "updated_at": "2026-12-23T19:00:00+09:00"
+    }
+  ]
+}
