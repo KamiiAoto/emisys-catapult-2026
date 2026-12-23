@@ -1,0 +1,341 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\MosaicCode\Evidence;
+
+/**
+ * Matches a candidate's value origin, use site, and target version/scope against
+ * evidence documents indexed from the SAME imported repository snapshot.
+ *
+ * Safeguards:
+ * - Never matches bare numbers/values alone (prevents unrelated numeric collisions).
+ * - Never conflates G7 code-position verification with config origin verification
+ *   or documentation evidence.
+ * - Flags version mismatches (e.g. v1 doc vs v2 repo) and scope mismatches explicitly
+ *   so old/other-scope records are NEVER silently treated as current basis.
+ * - Never auto-confirms a candidate as KARI (`confirmed_kari` remains false).
+ */
+final class CandidateEvidenceMatcher
+{
+    /**
+     * @param  array<string, mixed>  $candidate
+     * @param  list<array{
+     *     path: string,
+     *     doc_kind: string,
+     *     title: string,
+     *     content: string,
+     *     content_sha256: string,
+     *     declared_version: ?string,
+     *     declared_scope: ?string,
+     *     metadata_json: array<string, mixed>|null,
+     * }>  $documents
+     * @return array{
+     *     assessment_status: 'formal_agreed'|'undecided'|'technical_non_spec'|'conflicting_evidence'|'insufficient_evidence',
+     *     status_label: string,
+     *     target_version_used: ?string,
+     *     target_scope_used: ?string,
+     *     usable_evidences: list<array<string, mixed>>,
+     *     excluded_evidences: list<array<string, mixed>>,
+     *     config_origin_check: array<string, mixed>,
+     *     missing_information: list<string>,
+     * }
+     */
+    public function match(
+        array $candidate,
+        array $documents,
+        ?string $targetVersion = null,
+        ?string $targetScope = null,
+    ): array {
+        $matchKind = (string) ($candidate['match_kind'] ?? 'direct');
+        $file = (string) ($candidate['file'] ?? '');
+        $originInfo = is_array($candidate['origin_info'] ?? null) ? $candidate['origin_info'] : [];
+        $originSymbol = (string) ($originInfo['symbol'] ?? '');
+        $originFile = is_array($originInfo['location'] ?? null) ? (string) ($originInfo['location']['file'] ?? '') : '';
+        $originStatus = (string) ($originInfo['status'] ?? 'unresolved');
+        $originValue = isset($originInfo['value']) ? (string) $originInfo['value'] : null;
+        $constantName = isset($candidate['constant_name']) && is_string($candidate['constant_name']) ? $candidate['constant_name'] : null;
+        $enclosingScope = isset($candidate['enclosing_scope']) && is_string($candidate['enclosing_scope']) ? $candidate['enclosing_scope'] : null;
+
+        $classShort = $this->shortClassName($enclosingScope, $file);
+        $leafSymbol = $this->extractLeafSymbol($originSymbol, $constantName);
+        $qualifiedRef = ($classShort !== '' && $leafSymbol !== '') ? "{$classShort}::{$leafSymbol}" : '';
+
+        // Separate config origin check (NEVER conflated with G7 code-position verification!)
+        $isConfig = $matchKind === 'config_hop';
+        $configOriginCheck = [
+            'applicable' => $isConfig,
+            'status' => $isConfig
+                ? ($originStatus === 'resolved_in_config' ? 'verified_in_config' : 'unresolved')
+                : 'not_applicable',
+            'file' => $isConfig && $originFile !== '' ? $originFile : null,
+            'line' => $isConfig && is_array($originInfo['location'] ?? null) ? ($originInfo['location']['start_line'] ?? null) : null,
+            'key' => $isConfig ? $originSymbol : null,
+            'value' => $isConfig ? $originValue : null,
+            'sha256' => $isConfig ? ($originInfo['content_sha256'] ?? null) : null,
+            'note' => $isConfig
+                ? ($originStatus === 'resolved_in_config'
+                    ? '設定ファイル内のキーと値を別途照合済み（G7 の PHP コード位置検証とは独立）。'
+                    : '設定ファイル内の由来を一意に解決できていない（未解決）。')
+                : '設定経由の候補ではないため対象外。',
+        ];
+
+        $usable = [];
+        $excluded = [];
+        $hasVersionMismatch = false;
+        $hasScopeMismatch = false;
+
+        foreach ($documents as $doc) {
+            $matchReasons = [];
+            $hitLineNos = [];
+            $lines = preg_split("/\r\n|\n|\r/", $doc['content']) ?: [];
+
+            // Match strictly on symbols/classes/config path — NEVER on bare numeric values!
+            if ($qualifiedRef !== '' && stripos($doc['content'], $qualifiedRef) !== false) {
+                $matchReasons[] = 'qualified_symbol_match';
+                $this->collectMatchingLines($lines, $qualifiedRef, $hitLineNos);
+            }
+            if ($leafSymbol !== '' && strlen($leafSymbol) >= 3 && $this->containsIdentifier($doc['content'], $leafSymbol)) {
+                $matchReasons[] = 'origin_symbol_match';
+                $this->collectMatchingLines($lines, $leafSymbol, $hitLineNos);
+            }
+            if ($isConfig && $originFile !== '' && str_contains($doc['content'], $originFile)) {
+                $matchReasons[] = 'config_path_match';
+                $this->collectMatchingLines($lines, $originFile, $hitLineNos);
+            }
+            if ($classShort !== '' && strlen($classShort) >= 3 && $this->containsIdentifier($doc['content'], $classShort)) {
+                $matchReasons[] = 'use_class_match';
+                $this->collectMatchingLines($lines, $classShort, $hitLineNos);
+            }
+
+            $hasStrongMatch = in_array('qualified_symbol_match', $matchReasons, true)
+                || in_array('origin_symbol_match', $matchReasons, true)
+                || (in_array('config_path_match', $matchReasons, true) && in_array('use_class_match', $matchReasons, true));
+
+            if (! $hasStrongMatch) {
+                continue;
+            }
+
+            $versionMatch = $this->compareVersion($targetVersion, $doc['declared_version']);
+            $scopeMatch = $this->compareScope($targetScope, $doc['declared_scope']);
+            if ($versionMatch === 'mismatch') {
+                $hasVersionMismatch = true;
+            }
+            if ($scopeMatch === 'mismatch') {
+                $hasScopeMismatch = true;
+            }
+
+            sort($hitLineNos);
+            $hitLineNos = array_values(array_unique($hitLineNos));
+            $firstHit = $hitLineNos[0] ?? 1;
+            $lastHit = $hitLineNos !== [] ? min(count($lines), end($hitLineNos)) : min(count($lines), 1);
+            $startLine = max(1, $firstHit);
+            $endLine = max($startLine, min(count($lines), $lastHit + 2));
+            if ($endLine - $startLine > 10) {
+                $endLine = $startLine + 10;
+            }
+            $quote = implode("\n", array_slice($lines, $startLine - 1, $endLine - $startLine + 1));
+            $stance = $this->classifyDocStance($doc['title']."\n".$doc['content']);
+
+            $exclusionReason = null;
+            if ($versionMatch === 'mismatch') {
+                $exclusionReason = "version_mismatch (doc={$doc['declared_version']}, target={$targetVersion})";
+            } elseif ($scopeMatch === 'mismatch') {
+                $exclusionReason = "scope_mismatch (doc={$doc['declared_scope']}, target={$targetScope})";
+            } elseif ($versionMatch === 'unspecified' && $targetVersion !== null) {
+                $exclusionReason = 'version_unspecified';
+            }
+
+            $record = [
+                'path' => $doc['path'],
+                'doc_kind' => $doc['doc_kind'],
+                'title' => $doc['title'],
+                'line_start' => $startLine,
+                'line_end' => $endLine,
+                'quote' => $quote,
+                'content_sha256' => $doc['content_sha256'],
+                'declared_version' => $doc['declared_version'],
+                'declared_scope' => $doc['declared_scope'],
+                'version_match' => $versionMatch,
+                'scope_match' => $scopeMatch,
+                'match_reasons' => $matchReasons,
+                'doc_stance' => $stance,
+                'stance_is_heuristic' => true,
+                'usable_for_current_target' => $exclusionReason === null,
+                'exclusion_reason' => $exclusionReason,
+            ];
+
+            if ($exclusionReason === null) {
+                $usable[] = $record;
+            } else {
+                $excluded[] = $record;
+            }
+        }
+
+        $assessmentStatus = 'insufficient_evidence';
+        $stances = array_column($usable, 'doc_stance');
+        if ($usable !== []) {
+            $hasAgreed = in_array('agreed', $stances, true);
+            $hasUndecided = in_array('undecided', $stances, true);
+            $hasConflict = in_array('conflicting', $stances, true);
+            if ($hasConflict || ($hasAgreed && $hasUndecided)) {
+                $assessmentStatus = 'conflicting_evidence';
+            } elseif ($hasUndecided) {
+                $assessmentStatus = 'undecided';
+            } elseif (in_array('technical_non_spec', $stances, true)) {
+                $assessmentStatus = 'technical_non_spec';
+            } elseif ($hasAgreed) {
+                $assessmentStatus = 'formal_agreed';
+            }
+        }
+
+        $statusLabel = match ($assessmentStatus) {
+            'conflicting_evidence' => '相反する根拠あり（確認必須）',
+            'formal_agreed' => '正式合意済み（根拠あり・要確認）',
+            'undecided' => '未決（根拠あり・確認候補）',
+            'technical_non_spec' => '技術パラメータ（根拠あり・要確認）',
+            default => '根拠不足（保留）',
+        };
+
+        $missing = [];
+        if ($usable === []) {
+            $missing[] = 'no_same_version_basis_doc';
+        }
+        if ($hasVersionMismatch) {
+            $missing[] = 'old_or_other_version_doc_only_found';
+        }
+        if ($hasScopeMismatch) {
+            $missing[] = 'other_scope_doc_found_excluded';
+        }
+        if ($isConfig && $originStatus !== 'resolved_in_config') {
+            $missing[] = 'config_origin_unresolved';
+        }
+        if ($matchKind === 'local_var_hop') {
+            $missing[] = 'var_correspondence_not_proven_by_g7';
+        }
+        if ($matchKind === 'literal_direct') {
+            $missing[] = 'literal_intent_not_proven_by_ast';
+        }
+        if ($assessmentStatus === 'insufficient_evidence') {
+            $missing[] = 'formal_spec_vs_tentative_unconfirmed';
+        }
+        if ($assessmentStatus === 'formal_agreed' || $assessmentStatus === 'technical_non_spec') {
+            $missing[] = 'human_confirmation_before_closing';
+        } else {
+            $missing[] = 'decision_maker_confirmation_required';
+        }
+
+        return [
+            'assessment_status' => $assessmentStatus,
+            'status_label' => $statusLabel,
+            'target_version_used' => $targetVersion,
+            'target_scope_used' => $targetScope,
+            'usable_evidences' => $usable,
+            'excluded_evidences' => $excluded,
+            'config_origin_check' => $configOriginCheck,
+            'missing_information' => array_values(array_unique($missing)),
+        ];
+    }
+
+    private function shortClassName(?string $enclosingScope, string $file): string
+    {
+        if ($enclosingScope !== null && str_starts_with($enclosingScope, 'method:')) {
+            $rest = substr($enclosingScope, strlen('method:'));
+            $fqcn = explode('::', $rest)[0];
+            $parts = explode('\\', $fqcn);
+
+            return (string) end($parts);
+        }
+        if ($enclosingScope !== null && str_starts_with($enclosingScope, 'class:')) {
+            $fqcn = substr($enclosingScope, strlen('class:'));
+            $parts = explode('\\', $fqcn);
+
+            return (string) end($parts);
+        }
+
+        return pathinfo($file, PATHINFO_FILENAME);
+    }
+
+    private function extractLeafSymbol(string $originSymbol, ?string $constantName): string
+    {
+        if ($constantName !== null && $constantName !== '') {
+            return $constantName;
+        }
+        if (str_starts_with($originSymbol, 'self::')) {
+            return substr($originSymbol, strlen('self::'));
+        }
+        if (preg_match("/\['([^']+)'\]/", $originSymbol, $m) === 1) {
+            return $m[1];
+        }
+        if (str_contains($originSymbol, '.')) {
+            $parts = explode('.', $originSymbol);
+
+            return (string) end($parts);
+        }
+
+        if (str_starts_with($originSymbol, '$') && strlen($originSymbol) >= 4) {
+            return substr($originSymbol, 1);
+        }
+
+        return '';
+    }
+
+    private function containsIdentifier(string $content, string $identifier): bool
+    {
+        return preg_match('/(?<![A-Za-z0-9_])'.preg_quote($identifier, '/').'(?![A-Za-z0-9_])/i', $content) === 1;
+    }
+
+    /**
+     * @param  list<string>  $lines
+     * @param  list<int>  $hitLineNos
+     */
+    private function collectMatchingLines(array $lines, string $needle, array &$hitLineNos): void
+    {
+        foreach ($lines as $idx => $line) {
+            if (stripos($line, $needle) !== false) {
+                $hitLineNos[] = $idx + 1;
+            }
+        }
+    }
+
+    private function compareVersion(?string $targetVersion, ?string $docVersion): string
+    {
+        if ($docVersion === null || $docVersion === '' || $targetVersion === null || $targetVersion === '') {
+            return 'unspecified';
+        }
+
+        return strtolower(trim($targetVersion)) === strtolower(trim($docVersion)) ? 'match' : 'mismatch';
+    }
+
+    private function compareScope(?string $targetScope, ?string $docScope): string
+    {
+        if ($docScope === null || $docScope === '' || $targetScope === null || $targetScope === '') {
+            return 'unspecified';
+        }
+        if ($docScope === '共通基盤' || strtolower($docScope) === 'common' || strtolower($docScope) === 'shared') {
+            return 'match';
+        }
+
+        return strtolower(trim($targetScope)) === strtolower(trim($docScope)) ? 'match' : 'mismatch';
+    }
+
+    public function classifyDocStance(string $text): string
+    {
+        if (preg_match('/競合|矛盾|相反|記載が分かれ|食い違い/u', $text) === 1) {
+            return 'conflicting';
+        }
+        if (preg_match('/純粋な技術パラメータ|業務仕様の暫定値ではない|技術的な内部パラメータ/u', $text) === 1) {
+            return 'technical_non_spec';
+        }
+        // Check explicit agreed/confirmed statements before bare '仮置き' (handles '仮置きではなく、正式仕様として…')
+        if (preg_match('/正式合意済み|正式仕様として|仮置きではなく|確定済み|正式に確定|承認が完了/u', $text) === 1
+            && preg_match('/承認待ち|回答待ち|決裁がまだ|確定していない|未決/u', $text) !== 1) {
+            return 'agreed';
+        }
+        if (preg_match('/未決|未受領|仮置き|仮値|仮で|暫定|ひとまず|承認待ち|回答待ち|決裁がまだ|確定していない|分からない|わからない|聞いていない|もらっていない|未確認/u', $text) === 1) {
+            return 'undecided';
+        }
+
+        return 'unclear';
+    }
+}

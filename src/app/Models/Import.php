@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *
  * @property ImportStatus $status casts() で enum にする（PHPStan がマイグレーションの string と読まないように書く）
  */
-#[Fillable(['project_id', 'imported_by', 'source_type', 'source', 'commit_sha', 'manifest_sha256', 'status', 'warnings', 'error_message'])]
+#[Fillable(['project_id', 'imported_by', 'source_type', 'source', 'commit_sha', 'manifest_sha256', 'status', 'warnings', 'error_message', 'declared_version', 'declared_scope'])]
 class Import extends Model
 {
     /** @use HasFactory<ImportFactory> */
@@ -74,5 +74,15 @@ class Import extends Model
     public function firstKaris(): HasMany
     {
         return $this->hasMany(Kari::class, 'first_import_id');
+    }
+
+    /**
+     * この取込み版から索引化した根拠文書（README / docs / specs / PR・Issue・議事メモ）
+     *
+     * @return HasMany<ImportEvidenceDocument, $this>
+     */
+    public function evidenceDocuments(): HasMany
+    {
+        return $this->hasMany(ImportEvidenceDocument::class);
     }
 }

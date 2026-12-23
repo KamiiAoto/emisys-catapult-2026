@@ -7,9 +7,13 @@ namespace App\Services;
 use App\Models\GraphReviewCandidate;
 use App\Models\GraphRun;
 use App\Models\Import;
+use App\Models\ImportEvidenceDocument;
 use App\Models\KariLocation;
-use App\MosaicCode\Candidate\SelfConstCandidateG7Adapter;
-use App\MosaicCode\Candidate\SelfConstComparisonExtractor;
+use App\MosaicCode\Candidate\CalculationCandidateExtractor;
+use App\MosaicCode\Candidate\ConfigValueCatalog;
+use App\MosaicCode\Candidate\UnifiedCandidateG7Adapter;
+use App\MosaicCode\Candidate\UnifiedComparisonExtractor;
+use App\MosaicCode\Evidence\RepoEvidenceIndexer;
 use App\MosaicCode\Graph\Extractor\DirectorySourceLoader;
 use App\MosaicCode\Graph\Extractor\ExtractionLimits;
 use App\MosaicCode\Graph\Extractor\PhpProjectGraphExtractor;
@@ -22,15 +26,19 @@ use App\MosaicCode\Verification\CandidateVerificationOutcome;
 use App\MosaicCode\Verification\TrustedVerificationContext;
 use App\Support\ImportManifest;
 use DomainException;
+use FilesystemIterator;
 use Illuminate\Support\Facades\DB;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 use RuntimeException;
+use SplFileInfo;
 use Throwable;
 
 /** Use only the temporary root owned by the current K2 job, before cleanup. */
 final readonly class ImportedGraphLinker
 {
     /** 27 列 × 30 行 = 810 バインド（SQLite/MySQL の上限内に安全に収める。GraphKariLinkWriter と同水準） */
-    public const CANDIDATE_INSERT_CHUNK_SIZE = 30;
+    public const CANDIDATE_INSERT_CHUNK_SIZE = 18;
 
     public function __construct(
         private GraphRunPublisher $publisher,
@@ -41,8 +49,10 @@ final readonly class ImportedGraphLinker
     {
         $matches = [];
         $g3Candidates = [];
+        $evidenceDocs = [];
+        $detectedContext = ['declared_version' => null, 'declared_scope' => null];
         $g3ScanStatus = 'not_analyzed';
-        $run = $this->publisher->run($importId, function (Import $import, GraphRun $run) use ($root, &$matches, &$g3Candidates, &$g3ScanStatus): array {
+        $run = $this->publisher->run($importId, function (Import $import, GraphRun $run) use ($root, &$matches, &$g3Candidates, &$evidenceDocs, &$detectedContext, &$g3ScanStatus): array {
             if (! $this->matchesManifest($import, $root)) {
                 return SampleGraphExtractor::failure('import_manifest_mismatch');
             }
@@ -50,6 +60,8 @@ final readonly class ImportedGraphLinker
             $snapshot = new SnapshotId((string) $import->project_id, (string) $import->id, (string) $run->id, $import->commit_sha ?? 'import', '.');
             $budget = (new ExtractionLimits)->start();
             $input = (new DirectorySourceLoader)->load($root, '.', $budget, sample: true);
+            $allowNestedAppPhp = (bool) config('graph.allow_nested_app_php', false);
+            $declaredScope = $allowNestedAppPhp ? 'app/**/*.php' : 'app/*.php';
             $raw = (new PhpProjectGraphExtractor)->extractFromSources(
                 snapshot: $snapshot,
                 rawFilesByRelativePath: $input['files'],
@@ -60,8 +72,9 @@ final readonly class ImportedGraphLinker
                 rejectedEntries: $input['rejectedEntries'],
                 enumerationFailed: $input['enumerationFailed'],
                 sample: true,
+                allowNestedAppPhp: $allowNestedAppPhp,
             );
-            ['graph' => $graph, 'node_keys_by_raw_id' => $keys] = (new SampleGraphExtractor)->normalizeWithNodeKeyMap($raw);
+            ['graph' => $graph, 'node_keys_by_raw_id' => $keys] = (new SampleGraphExtractor)->normalizeWithNodeKeyMap($raw, $declaredScope);
             if ($graph['coverage']['status'] === 'failed') {
                 return $graph;
             }
@@ -132,8 +145,15 @@ final readonly class ImportedGraphLinker
                 }
             }
 
-            $g3Extractor = new SelfConstComparisonExtractor;
-            $g7Adapter = new SelfConstCandidateG7Adapter;
+            $configSources = $this->loadConfigSources($root);
+            $configCatalog = ConfigValueCatalog::fromSources($configSources);
+            $evidenceIndexer = new RepoEvidenceIndexer;
+            $detectedContext = $evidenceIndexer->detectConfigContext($configSources);
+            $evidenceDocs = $evidenceIndexer->collect($root);
+
+            $g3Extractor = new UnifiedComparisonExtractor;
+            $calcExtractor = new CalculationCandidateExtractor;
+            $g7Adapter = new UnifiedCandidateG7Adapter;
             $trustedContext = TrustedVerificationContext::fromGraphScope(
                 graph: $raw->graph,
                 manifest: $raw->manifest,
@@ -143,7 +163,7 @@ final readonly class ImportedGraphLinker
                 markedLinesByPath: $markedLinesByPath,
             );
 
-            $seenFileLineConst = [];
+            $seenSiteKeys = [];
             $parsedPaths = $graph['coverage']['parsed_paths'] ?? [];
             foreach ($parsedPaths as $phpPath) {
                 $rawSource = $input['files'][$phpPath] ?? null;
@@ -152,7 +172,19 @@ final readonly class ImportedGraphLinker
                 }
                 try {
                     $lines = $sourceLinesByPath[$phpPath] ?? [];
-                    $fileCandidates = $g3Extractor->extractFromSource($phpPath, $rawSource, $snapshot);
+                    $compCandidates = $g3Extractor->extractFromSource(
+                        filePath: $phpPath,
+                        source: $rawSource,
+                        snapshot: $snapshot,
+                        catalog: $configCatalog,
+                    );
+                    $calcCandidates = $calcExtractor->extractFromSource(
+                        filePath: $phpPath,
+                        source: $rawSource,
+                        snapshot: $snapshot,
+                        catalog: $configCatalog,
+                    );
+                    $fileCandidates = array_merge($compCandidates, $calcCandidates);
                     foreach ($fileCandidates as $cand) {
                         // 各出現ごとに G7 検証を通す（1 件の異常で他を道連れにせず、個別の g7_outcome を保存）
                         $g7Verified = false;
@@ -179,21 +211,26 @@ final readonly class ImportedGraphLinker
                         $overlapReason = null;
                         $countsAsNew = $g7Verified;
 
+                        $viaStartLine = $cand->viaLocation['start_line'] ?? null;
                         if (isset($knownByFileLine[$cand->file][$cand->startLine])) {
                             $overlapsCode = $knownByFileLine[$cand->file][$cand->startLine];
                             $overlapReason = 'same_line_kari_overlap';
                             $countsAsNew = false;
-                        } elseif (isset($knownConstByFile[$cand->file][$cand->constantName])) {
+                        } elseif ($viaStartLine !== null && isset($knownByFileLine[$cand->file][$viaStartLine])) {
+                            $overlapsCode = $knownByFileLine[$cand->file][$viaStartLine];
+                            $overlapReason = 'same_via_line_kari_overlap';
+                            $countsAsNew = false;
+                        } elseif ($cand->constantName !== null && isset($knownConstByFile[$cand->file][$cand->constantName])) {
                             $overlapsCode = $knownConstByFile[$cand->file][$cand->constantName];
                             $overlapReason = 'same_constant_kari_overlap';
                             $countsAsNew = false;
                         } elseif ($g7Verified) {
-                            $siteKey = $cand->file.':'.$cand->startLine.':'.$cand->constantName;
-                            if (isset($seenFileLineConst[$siteKey])) {
+                            $siteKey = $cand->file.':'.$cand->startLine.':'.$cand->matchKind.':'.$cand->originSymbol;
+                            if (isset($seenSiteKeys[$siteKey])) {
                                 $overlapReason = 'same_site_duplicate_candidate';
                                 $countsAsNew = false;
                             } else {
-                                $seenFileLineConst[$siteKey] = true;
+                                $seenSiteKeys[$siteKey] = true;
                             }
                         }
 
@@ -205,11 +242,23 @@ final readonly class ImportedGraphLinker
                             'start_offset' => $cand->startOffset,
                             'end_offset' => $cand->endOffset,
                             'constant_name' => $cand->constantName,
+                            'match_kind' => $cand->matchKind,
+                            'origin_kind' => $cand->originKind,
+                            'origin_symbol' => $cand->originSymbol,
+                            'origin_value' => $cand->originValue,
+                            'origin_status' => $cand->originStatus,
+                            'origin_location' => $cand->originLocation,
+                            'origin_content_sha256' => $cand->originContentSha256,
+                            'via_variable' => $cand->viaVariable,
+                            'via_location' => $cand->viaLocation,
                             'operator' => $cand->operator,
                             'side' => $cand->side,
+                            'comparison_expression' => $cand->comparisonExpression,
                             'enclosing_scope' => $cand->enclosingScope,
                             'snippet' => (string) ($lines[$cand->startLine - 1] ?? ''),
                             'content_sha256' => $cand->contentSha256,
+                            'evidence_status' => $cand->evidenceStatus,
+                            'uncertainty_reason' => $cand->uncertaintyReason,
                             'g7_verified' => $g7Verified,
                             'g7_outcome' => $g7Outcome,
                             'g7_classification' => $g7Classification,
@@ -248,6 +297,36 @@ final readonly class ImportedGraphLinker
         // snippet は ImportApplier::fitText() で TEXT 列の上限（65,535 バイト）に収める（G7 検証は原文のまま維持）。
         // チャンク分割＋単一トランザクションで保存し、失敗時に部分保存を成功と誤認しない。
         $this->saveCandidates($run, $g3Candidates, $ids, $g3ScanStatus);
+
+        $now = now();
+        Import::query()->whereKey($importId)->update([
+            'declared_version' => $detectedContext['declared_version'],
+            'declared_scope' => $detectedContext['declared_scope'],
+        ]);
+        if ($evidenceDocs !== []) {
+            $docRows = [];
+            foreach ($evidenceDocs as $doc) {
+                $docRows[] = [
+                    'import_id' => $importId,
+                    'path' => $doc['path'],
+                    'path_sha256' => $doc['path_sha256'],
+                    'doc_kind' => $doc['doc_kind'],
+                    'title' => $doc['title'],
+                    'content' => $doc['content'],
+                    'content_sha256' => $doc['content_sha256'],
+                    'declared_version' => $doc['declared_version'],
+                    'declared_scope' => $doc['declared_scope'],
+                    'metadata_json' => json_encode($doc['metadata_json'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+            ImportEvidenceDocument::query()->upsert(
+                $docRows,
+                ['import_id', 'path_sha256'],
+                ['path', 'doc_kind', 'title', 'content', 'content_sha256', 'declared_version', 'declared_scope', 'metadata_json', 'updated_at'],
+            );
+        }
     }
 
     /**
@@ -259,6 +338,8 @@ final readonly class ImportedGraphLinker
         $now = now();
         $candRows = [];
         foreach ($g3Candidates as $cand) {
+            $originLoc = $cand['origin_location'];
+            $viaLoc = $cand['via_location'];
             $candRows[] = [
                 'graph_run_id' => $run->id,
                 'node_id' => $cand['node_key'] !== null ? ($nodeIdsByKey[$cand['node_key']] ?? null) : null,
@@ -269,12 +350,31 @@ final readonly class ImportedGraphLinker
                 'start_offset' => $cand['start_offset'],
                 'end_offset' => $cand['end_offset'],
                 'constant_name' => $cand['constant_name'],
+                'match_kind' => $cand['match_kind'],
+                'origin_kind' => $cand['origin_kind'],
+                'origin_symbol' => $cand['origin_symbol'],
+                'origin_value' => $cand['origin_value'],
+                'origin_status' => $cand['origin_status'],
+                'origin_file' => $originLoc['file'] ?? null,
+                'origin_start_line' => $originLoc['start_line'] ?? null,
+                'origin_end_line' => $originLoc['end_line'] ?? null,
+                'origin_start_offset' => $originLoc['start_offset'] ?? null,
+                'origin_end_offset' => $originLoc['end_offset'] ?? null,
+                'origin_content_sha256' => $cand['origin_content_sha256'],
+                'via_variable' => $cand['via_variable'],
+                'via_start_line' => $viaLoc['start_line'] ?? null,
+                'via_end_line' => $viaLoc['end_line'] ?? null,
+                'via_start_offset' => $viaLoc['start_offset'] ?? null,
+                'via_end_offset' => $viaLoc['end_offset'] ?? null,
                 'operator' => $cand['operator'],
                 'side' => $cand['side'],
+                'comparison_expression' => is_string($cand['comparison_expression']) ? ImportApplier::fitText($cand['comparison_expression']) : null,
                 'enclosing_scope' => $cand['enclosing_scope'],
                 'snippet' => ImportApplier::fitText($cand['snippet']),
                 'content_sha256' => $cand['content_sha256'],
                 'status' => 'review_candidate',
+                'evidence_status' => $cand['evidence_status'],
+                'uncertainty_reason' => $cand['uncertainty_reason'],
                 'is_candidate_only' => true,
                 'confirmed_kari' => false,
                 'g7_verified' => $cand['g7_verified'],
@@ -284,7 +384,7 @@ final readonly class ImportedGraphLinker
                 'overlaps_kari_code' => $cand['overlaps_kari_code'],
                 'overlap_reason' => $cand['overlap_reason'],
                 'counts_as_new' => $cand['counts_as_new'],
-                'origin' => 'g3-self-const-extractor-pr201',
+                'origin' => 'g3-unified-extractor-pr-a',
                 'created_at' => $now,
                 'updated_at' => $now,
             ];
@@ -310,6 +410,43 @@ final readonly class ImportedGraphLinker
             }
             throw $e;
         }
+    }
+
+    /**
+     * Read `config/*.php` read-only solely to resolve `config_hop` origins (never added to PHP graph nodes).
+     *
+     * @return array<string, string>
+     */
+    private function loadConfigSources(string $root): array
+    {
+        $configDir = rtrim($root, '/\\').DIRECTORY_SEPARATOR.'config';
+        if (! is_dir($configDir) || is_link($configDir)) {
+            return [];
+        }
+
+        $sources = [];
+        $base = rtrim(str_replace('\\', '/', $root), '/').'/';
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($configDir, FilesystemIterator::SKIP_DOTS),
+        );
+        /** @var SplFileInfo $info */
+        foreach ($iterator as $info) {
+            if (! $info->isFile() || $info->isLink() || strtolower($info->getExtension()) !== 'php') {
+                continue;
+            }
+            if ($info->getSize() > 262144) {
+                continue;
+            }
+            $full = str_replace('\\', '/', $info->getPathname());
+            $rel = str_starts_with($full, $base) ? substr($full, strlen($base)) : 'config/'.$info->getFilename();
+            $content = file_get_contents($info->getPathname());
+            if (is_string($content)) {
+                $sources[$rel] = $content;
+            }
+        }
+        ksort($sources, SORT_STRING);
+
+        return $sources;
     }
 
     private function matchesManifest(Import $import, string $root): bool

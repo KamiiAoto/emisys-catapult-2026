@@ -8,6 +8,8 @@ use App\Enums\ImportStatus;
 use App\Models\GraphRun;
 use App\Models\Import;
 use App\Models\Project;
+use App\MosaicCode\Evidence\A1CandidateInputBuilder;
+use App\MosaicCode\Evidence\CandidateEvidenceMatcher;
 use App\MosaicCode\Graph\GraphResult;
 use App\MosaicCode\Graph\RelationType;
 use App\MosaicCode\Graph\SnapshotId;
@@ -117,9 +119,11 @@ final class ProjectStructureMapQuery
                 ->get(['id', 'edge_key', 'source_node_id', 'target_node_id', 'type', 'status', 'origin', 'site_path', 'site_line']);
 
             $nodeKeyByDbId = [];
+            $nodeNameByDbId = [];
             $parentByChild = [];
             foreach ($rawNodes as $n) {
                 $nodeKeyByDbId[(int) $n->id] = (string) $n->node_key;
+                $nodeNameByDbId[(int) $n->id] = (string) $n->name;
             }
             foreach ($rawEdges as $e) {
                 if ($e->type === 'CONTAINS') {
@@ -249,6 +253,31 @@ final class ProjectStructureMapQuery
                 ];
             }
 
+            // 同一 import_id に保存された根拠文書をロード（表示ごとのディスク再スキャンなし）
+            $evidenceDocs = DB::table('import_evidence_documents')
+                ->where('import_id', $import->id)
+                ->orderBy('path')
+                ->sharedLock()
+                ->get(['path', 'doc_kind', 'title', 'content', 'content_sha256', 'declared_version', 'declared_scope', 'metadata_json'])
+                ->map(static function (object $row): array {
+                    $meta = is_string($row->metadata_json) ? json_decode($row->metadata_json, true) : $row->metadata_json;
+
+                    return [
+                        'path' => (string) $row->path,
+                        'doc_kind' => (string) $row->doc_kind,
+                        'title' => (string) $row->title,
+                        'content' => (string) $row->content,
+                        'content_sha256' => (string) $row->content_sha256,
+                        'declared_version' => $row->declared_version !== null ? (string) $row->declared_version : null,
+                        'declared_scope' => $row->declared_scope !== null ? (string) $row->declared_scope : null,
+                        'metadata_json' => is_array($meta) ? $meta : null,
+                    ];
+                })
+                ->all();
+            $evidenceMatcher = new CandidateEvidenceMatcher;
+            $targetVersion = $import->declared_version;
+            $targetScope = $import->declared_scope;
+
             // G3 未確認候補: 別テーブルから読取り（not_analyzed と 0 件を厳密に区別）
             $candidateScanStatus = $published->candidate_scan_status ?: 'not_analyzed';
             $candidates = null;
@@ -256,6 +285,8 @@ final class ProjectStructureMapQuery
             $candidateOverlapCount = null;
             $candidateDupCount = null;
             $g7RejectedCount = null;
+            $candidateByKind = null;
+            $candidateByAssessment = null;
 
             if ($candidateScanStatus !== 'not_analyzed') {
                 $rawCands = DB::table('graph_review_candidates')
@@ -271,6 +302,23 @@ final class ProjectStructureMapQuery
                 $candidateOverlapCount = 0;
                 $candidateDupCount = 0;
                 $g7RejectedCount = 0;
+                $candidateByKind = [
+                    'direct' => 0,
+                    'local_var_hop' => 0,
+                    'config_hop' => 0,
+                    'literal_direct' => 0,
+                    'calc_direct' => 0,
+                    'calc_var_hop' => 0,
+                    'calc_config_hop' => 0,
+                    'calc_literal' => 0,
+                ];
+                $candidateByAssessment = [
+                    'undecided' => 0,
+                    'conflicting_evidence' => 0,
+                    'formal_agreed' => 0,
+                    'technical_non_spec' => 0,
+                    'insufficient_evidence' => 0,
+                ];
                 foreach ($rawCands as $c) {
                     $g7Verified = (bool) $c->g7_verified;
                     // G7 検証を通過していない候補は表示用 candidates に混ぜず件数だけ分離記録
@@ -287,16 +335,53 @@ final class ProjectStructureMapQuery
                     } else {
                         $candidateOverlapCount++;
                     }
+                    $matchKind = (string) ($c->match_kind ?? 'direct');
+                    $candidateByKind[$matchKind] = ($candidateByKind[$matchKind] ?? 0) + 1;
                     $nodeKey = $c->node_id !== null ? ($nodeKeyByDbId[(int) $c->node_id] ?? null) : null;
-                    $candidates[] = [
+                    $originSymbol = (string) ($c->origin_symbol ?? ($c->constant_name !== null ? 'self::'.$c->constant_name : ''));
+                    $token = $originSymbol !== '' ? $originSymbol : ($c->constant_name !== null ? 'self::'.$c->constant_name : '');
+                    $originLocation = $c->origin_file !== null ? [
+                        'file' => (string) $c->origin_file,
+                        'start_line' => (int) $c->origin_start_line,
+                        'end_line' => (int) $c->origin_end_line,
+                        'start_offset' => (int) $c->origin_start_offset,
+                        'end_offset' => (int) $c->origin_end_offset,
+                    ] : null;
+                    $via = $c->via_variable !== null ? [
+                        'variable' => (string) $c->via_variable,
+                        'location' => $c->via_start_line !== null ? [
+                            'file' => (string) $c->file_path,
+                            'start_line' => (int) $c->via_start_line,
+                            'end_line' => (int) $c->via_end_line,
+                            'start_offset' => (int) $c->via_start_offset,
+                            'end_offset' => (int) $c->via_end_offset,
+                        ] : null,
+                    ] : null;
+                    $candEntry = [
                         'id' => sprintf('grc:%d', $c->id),
+                        'db_id' => (int) $c->id,
                         'file' => (string) $c->file_path,
                         'start_line' => (int) $c->start_line,
                         'end_line' => (int) $c->end_line,
                         'start_offset' => (int) $c->start_offset,
                         'end_offset' => (int) $c->end_offset,
-                        'constant_name' => (string) $c->constant_name,
-                        'token' => 'self::'.$c->constant_name,
+                        'constant_name' => $c->constant_name !== null ? (string) $c->constant_name : null,
+                        'match_kind' => $matchKind,
+                        'origin_info' => [
+                            'kind' => (string) ($c->origin_kind ?? 'class_const'),
+                            'symbol' => $originSymbol,
+                            'value' => $c->origin_value !== null ? (string) $c->origin_value : null,
+                            'status' => (string) ($c->origin_status ?? 'unresolved'),
+                            'location' => $originLocation,
+                            'content_sha256' => $c->origin_content_sha256 !== null ? (string) $c->origin_content_sha256 : null,
+                        ],
+                        'via' => $via,
+                        'comparison' => [
+                            'operator' => (string) $c->operator,
+                            'side' => (string) $c->side,
+                            'expression' => (string) ($c->comparison_expression ?? $c->snippet),
+                        ],
+                        'token' => $token,
                         'operator' => (string) $c->operator,
                         'side' => (string) $c->side,
                         'enclosing_scope' => $c->enclosing_scope,
@@ -305,6 +390,8 @@ final class ProjectStructureMapQuery
                         'context_lines' => [['line' => (int) $c->start_line, 'text' => (string) $c->snippet]],
                         'content_sha256' => (string) $c->content_sha256,
                         'status' => (string) $c->status,
+                        'evidence_status' => (string) ($c->evidence_status ?? 'insufficient'),
+                        'uncertainty_reason' => $c->uncertainty_reason !== null ? (string) $c->uncertainty_reason : null,
                         'is_candidate_only' => (bool) $c->is_candidate_only,
                         'confirmed_kari' => (bool) $c->confirmed_kari,
                         'g7_verified' => true,
@@ -314,14 +401,19 @@ final class ProjectStructureMapQuery
                         'overlaps_kari_code' => $c->overlaps_kari_code,
                         'overlap_reason' => $c->overlap_reason,
                         'counts_as_new' => $countsAsNew,
-                        'site_group_key' => $c->file_path.':'.$c->start_line.':'.$c->constant_name,
+                        'site_group_key' => $c->file_path.':'.$c->start_line.':'.$originSymbol,
                         'origin' => (string) $c->origin,
                         'evidence_note' => $countsAsNew
-                            ? 'G7 参照検証済み（outcome=candidate）の未リンク比較候補（新規仮置き確定ではない）。目印直後の1行のみを既存KARIと照合するため、同じ目印の説明がカバーする関連定数も含まれうる。confirmed_kari=false。'
+                            ? "G7 参照検証済み（outcome=candidate / {$matchKind}）の未リンク比較候補（新規仮置き確定ではない）。目印直後の1行のみを既存KARIと照合するため、同じ目印の説明がカバーする関連定数も含まれうる。confirmed_kari=false。"
                             : ($c->overlap_reason === 'same_site_duplicate_candidate'
-                                ? 'G7 参照検証済み（outcome=candidate）。同一ファイル・同一行・同一定数の別比較式のため、新規件数へ二重計上せず出現位置を保持しています。'
+                                ? 'G7 参照検証済み（outcome=candidate）。同一ファイル・同一行・同一由来の別比較式のため、新規件数へ二重計上せず出現位置を保持しています。'
                                 : "G7 参照検証済み（outcome=candidate）。既知KARI {$c->overlaps_kari_code} と重複（{$c->overlap_reason}）のため新規仮置きとして数えません。"),
                     ];
+                    $evidenceMatch = $evidenceMatcher->match($candEntry, $evidenceDocs, $targetVersion, $targetScope);
+                    $candEntry['evidence_match'] = $evidenceMatch;
+                    $assessKey = $evidenceMatch['assessment_status'];
+                    $candidateByAssessment[$assessKey]++;
+                    $candidates[] = $candEntry;
                 }
             }
 
@@ -394,6 +486,11 @@ final class ProjectStructureMapQuery
                     'truncated' => (bool) ($detail['truncated'] ?? false),
                     'diagnostics' => $detail['diagnostics'] ?? [],
                 ],
+                'declared_context' => [
+                    'declared_version' => $targetVersion,
+                    'declared_scope' => $targetScope,
+                    'evidence_doc_count' => count($evidenceDocs),
+                ],
                 'kari_scan' => [
                     'status' => 'completed',
                     'count' => count($karis),
@@ -415,12 +512,83 @@ final class ProjectStructureMapQuery
                     'candidate_overlap_count' => $candidateOverlapCount,
                     'candidate_duplicate_count' => $candidateDupCount,
                     'g7_rejected_count' => $g7RejectedCount,
+                    'candidate_by_kind' => $candidateByKind,
+                    'candidate_by_assessment' => $candidateByAssessment,
                 ],
                 'nodes' => $nodes,
                 'edges' => $edges,
                 'karis' => $karis,
                 'candidates' => $candidates,
             ];
+        });
+    }
+
+    /**
+     * 候補 ID に対して、同一取込み版の根拠文書＋保存済みグラフ辺から構造化 A1 入力を生成する。
+     * 外部 AI API は呼び出さない。PR-A では参考事例検索（PR-B）は未接続（precedentGuidance = null）。
+     *
+     * @return array<string, mixed>
+     */
+    public function getA1Input(Project $project, int $candidateId): array
+    {
+        return DB::transaction(function () use ($project, $candidateId): array {
+            $candRow = DB::table('graph_review_candidates')
+                ->join('graph_runs', 'graph_runs.id', '=', 'graph_review_candidates.graph_run_id')
+                ->join('imports', 'imports.id', '=', 'graph_runs.import_id')
+                ->where('imports.project_id', $project->id)
+                ->where('graph_review_candidates.id', $candidateId)
+                ->select('graph_review_candidates.id', 'imports.id as import_id')
+                ->first();
+            if ($candRow === null) {
+                throw new GraphInputException('candidate', 'このプロジェクトに属する候補を指定してください。');
+            }
+
+            $map = $this->get($project, (int) $candRow->import_id);
+            $matchedCandidate = null;
+            foreach ($map['candidates'] ?? [] as $c) {
+                if (($c['db_id'] ?? null) === $candidateId) {
+                    $matchedCandidate = $c;
+                    break;
+                }
+            }
+            if ($matchedCandidate === null) {
+                throw new GraphInputException('candidate', 'G7 検証済みの候補が見つかりません。');
+            }
+
+            $enclosingId = $matchedCandidate['enclosing_node_id'] ?? null;
+            $nodeNames = [];
+            foreach ($map['nodes'] ?? [] as $n) {
+                $nodeNames[$n['id']] = (string) $n['name'];
+            }
+            $calledBy = [];
+            $calls = [];
+            if (is_string($enclosingId)) {
+                foreach ($map['edges'] ?? [] as $e) {
+                    if ($e['type'] !== 'CALLS') {
+                        continue;
+                    }
+                    if ($e['target'] === $enclosingId && isset($nodeNames[$e['source']])) {
+                        $calledBy[] = $nodeNames[$e['source']];
+                    }
+                    if ($e['source'] === $enclosingId && isset($nodeNames[$e['target']])) {
+                        $calls[] = $nodeNames[$e['target']];
+                    }
+                }
+            }
+
+            $builder = new A1CandidateInputBuilder;
+
+            return $builder->build(
+                candidate: $matchedCandidate,
+                evidenceResult: $matchedCandidate['evidence_match'],
+                snapshot: $map['snapshot'],
+                usageRelations: [
+                    'enclosing_node' => is_string($enclosingId) ? ($nodeNames[$enclosingId] ?? null) : null,
+                    'called_by' => array_values(array_unique($calledBy)),
+                    'calls' => array_values(array_unique($calls)),
+                ],
+                precedentGuidance: null,
+            );
         });
     }
 
@@ -696,6 +864,11 @@ final class ProjectStructureMapQuery
                 'truncated' => false,
                 'diagnostics' => $detail['diagnostics'] ?? [],
             ],
+            'declared_context' => [
+                'declared_version' => $import?->declared_version,
+                'declared_scope' => $import?->declared_scope,
+                'evidence_doc_count' => 0,
+            ],
             'kari_scan' => ['status' => 'not_analyzed', 'count' => null],
             'candidate_scan' => [
                 'status' => 'not_analyzed',
@@ -714,6 +887,8 @@ final class ProjectStructureMapQuery
                 'candidate_overlap_count' => null,
                 'candidate_duplicate_count' => null,
                 'g7_rejected_count' => null,
+                'candidate_by_kind' => null,
+                'candidate_by_assessment' => null,
             ],
             'nodes' => [],
             'edges' => [],

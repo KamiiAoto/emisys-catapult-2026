@@ -421,3 +421,12 @@ Issue #11 の完了条件に従い、**本書の内容について A 担当（DB
 - G3 抽出器は `self::定数` の比較式を出現単位（`start_offset` / `end_offset` / `operator` / `side`）で抽出し、G7 参照検証（`g7_verified = true`）を通過した候補のみを `candidates` に表示する。
 - 既存 KARI との重複判定は目印直後の 1 行に記録された定数名・行番号で行うため、**`counts_as_new = true` は「未リンクの比較候補」であり、新規仮置きの確定ではない**。
 - 例：C4 `marked/app/ReservationRules.php` では、`// KARI(Q-002): 営業時間を聞いていないので、ひとまず 9 時〜18 時にしている` の直下にある `OPEN_HOUR` だけが既知 KARI `Q-002` の重複として紐付く。続く `CLOSE_HOUR` は同じ `Q-002` の説明範囲に含まれる定数だが `knownConstByFile` に乗らないため `counts_as_new = true` で計上される。したがって **`Q-002` の `CLOSE_HOUR` は新規仮置きの実例としては扱わない**。
+
+### 7.5 G3 統合候補・根拠文書照合・読取り専用 `a1-input`（PR-A 実装同期）
+- **統合候補表現（4 構造＋計算式）**：従来の `self::定数` 直接比較に加え、変数経由（`local_var_hop`）・設定値経由（`config_hop`）・リテラル直接（`literal_direct`）・計算式（`calc_direct` / `calc_var_hop` / `calc_config_hop` / `calc_literal`）を `graph_review_candidates` に共通列（由来・経由変数・比較式・根拠状態）で保存する。いずれも未承認候補（`confirmed_kari = false`）として確定グラフから分離する。
+- **G7 参照検証の維持（C4 `marked` の拒否 2 件の内訳）**：C4 `marked` の抽出 9 件のうち、以下 2 件は既知 KARI の目印行／経由代入行と一致するため G7 が **`review_existing_overlap`（`g7_verified = false`）** として正しく除外し、`counts.g7_rejected_count = 2` に分離計上する（表示用 `candidates` 7 件には混入しない）：
+  1. `app/CancellationPolicy.php:27`（`$price * 0.5` / `calc_literal`）→ `Q-005`（`same_line_kari_overlap`）
+  2. `app/PriceCalculator.php:15`（`$yenPerHour` 経由行 13 / `calc_var_hop`）→ `Q-006`（`same_via_line_kari_overlap`）
+- **階層付き PHP 解析の既定範囲維持（オプトイン）**：`#218` で解析範囲を協議中のため、**既定の解析範囲は `app/*.php` を維持**する（`config/graph.php` の `allow_nested_app_php` = 既定 `false`）。`GRAPH_ALLOW_NESTED_APP_PHP=true` を明示した場合のみ `app/**/*.php` を解析し、`coverage.scope` に実際の適用範囲を記録する。
+- **根拠文書照合と G7 の分離**：同一取込み版から抽出した仕様書・README・PR/Issue/議事メモを `import_evidence_documents` に保存し、シンボル／クラス／設定パスで照合する（数値のみでの誤照合を防ぐ）。対象版・対象スコープの不一致文書は `excluded_evidences` に分離する。設定ファイルの由来確認（`config_origin_check`）は G7 の PHP コード位置検証とは独立して保持する。
+- **読取り専用 `a1-input`**：`GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input` は構造化入力 JSON のみを返し、外部 AI API は呼び出さず（`external_ai_called: false`）、候補の自動確定も行わない（`auto_confirmed: false`）。PR-A 時点では参考事例検索（PR-B）は未接続のため `reference_precedents.status` は `"no_match"` を返す。

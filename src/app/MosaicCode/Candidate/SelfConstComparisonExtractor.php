@@ -8,6 +8,7 @@ use App\MosaicCode\Graph\GraphInput;
 use App\MosaicCode\Graph\SnapshotId;
 use PhpParser\Error as PhpParserError;
 use PhpParser\Node;
+use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\BinaryOp;
 use PhpParser\Node\Expr\BinaryOp\Equal;
 use PhpParser\Node\Expr\BinaryOp\Greater;
@@ -19,14 +20,24 @@ use PhpParser\Node\Expr\BinaryOp\Smaller;
 use PhpParser\Node\Expr\BinaryOp\SmallerOrEqual;
 use PhpParser\Node\Expr\BinaryOp\Spaceship;
 use PhpParser\Node\Expr\ClassConstFetch;
+use PhpParser\Node\Expr\ConstFetch;
+use PhpParser\Node\Expr\UnaryMinus;
+use PhpParser\Node\Expr\UnaryPlus;
+use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
+use PhpParser\Node\Scalar\Float_;
+use PhpParser\Node\Scalar\Int_;
+use PhpParser\Node\Scalar\String_;
+use PhpParser\Node\Stmt;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Enum_;
+use PhpParser\Node\Stmt\Expression;
 use PhpParser\Node\Stmt\Function_;
 use PhpParser\Node\Stmt\Interface_;
 use PhpParser\Node\Stmt\Namespace_;
+use PhpParser\Node\Stmt\Return_;
 use PhpParser\Node\Stmt\Trait_;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitorAbstract;
@@ -35,11 +46,16 @@ use PhpParser\ParserFactory;
 use RuntimeException;
 
 /**
- * Minimal G3 candidate extractor for direct `self::CONSTANT` comparisons in PHP code.
+ * Isolated G3 candidate extractor extending #201 direct `self::CONSTANT` comparisons
+ * with a strictly bounded 1-hop local variable rule within the same ClassMethod statement list:
+ *   `$var = self::CONSTANT;` immediately followed by `return <lhs> <op> <rhs>;`
+ *   where one side is directly `$var` and the peer operand is a simple other local
+ *   variable or a scalar literal (no assignments, calls, or compound expressions).
  *
- * Accepts only the source file path, raw PHP source, and an optional SnapshotId.
- * Does not accept KARI markers or ground-truth locations, and does not resolve
- * constant declarations, track variables, or confirm tentative specifications.
+ * Out of scope (must NOT be extracted):
+ * - Cross-branch tracking, reassignment, reference assignment (`=&`), non-adjacent statements
+ * - Comparison peers with assignments, calls (including possible pass-by-reference), or compound expressions
+ * - Cross-method tracking, config/cross-file resolution, or tentative-value confirmation
  */
 final class SelfConstComparisonExtractor
 {
@@ -51,9 +67,7 @@ final class SelfConstComparisonExtractor
     }
 
     /**
-     * Extract review candidates where `self::CONSTANT` appears directly on the left
-     * or right side of a comparison operator (`==`, `!=`, `===`, `!==`, `<`, `<=`,
-     * `>`, `>=`, `<=>`).
+     * Extract review candidates from PHP source without markers or ground-truth positions.
      *
      * @return list<SelfConstComparisonCandidate>
      */
@@ -125,6 +139,10 @@ final class SelfConstComparisonExtractor
                         ? "method:{$enclosingType['fqn']}::{$methodName}"
                         : "method:<anonymous>::{$methodName}";
 
+                    if ($node->stmts !== null) {
+                        $this->recordAdjacentLocalVarHops($node->stmts);
+                    }
+
                     return null;
                 }
 
@@ -156,6 +174,151 @@ final class SelfConstComparisonExtractor
                 }
 
                 return null;
+            }
+
+            /**
+             * Detect strictly adjacent `$var = self::CONSTANT;` followed immediately
+             * by `return <lhs> <op> <rhs>;` in the same ClassMethod top-level statement list.
+             *
+             * @param  array<Stmt>  $stmts
+             */
+            private function recordAdjacentLocalVarHops(array $stmts): void
+            {
+                $count = count($stmts);
+                for ($i = 0; $i + 1 < $count; $i++) {
+                    $current = $stmts[$i];
+                    $next = $stmts[$i + 1];
+
+                    if (! $current instanceof Expression || ! $current->expr instanceof Assign) {
+                        continue;
+                    }
+
+                    $assign = $current->expr;
+                    if (! $assign->var instanceof Variable || ! is_string($assign->var->name)) {
+                        continue;
+                    }
+
+                    if (! $this->isSelfConstFetch($assign->expr)) {
+                        continue;
+                    }
+
+                    if (! $next instanceof Return_ || $next->expr === null || ! $this->isComparisonOp($next->expr)) {
+                        continue;
+                    }
+
+                    $assignedVarName = $assign->var->name;
+                    /** @var ClassConstFetch $constFetch */
+                    $constFetch = $assign->expr;
+                    $operator = $next->expr->getOperatorSigil();
+
+                    $this->maybeRecordLocalVarHop($next->expr->left, $next->expr->right, $assignedVarName, $constFetch, $operator, 'left');
+                    $this->maybeRecordLocalVarHop($next->expr->right, $next->expr->left, $assignedVarName, $constFetch, $operator, 'right');
+                }
+            }
+
+            /**
+             * @param  'left'|'right'  $side
+             */
+            private function maybeRecordLocalVarHop(
+                Node $expr,
+                Node $peerExpr,
+                string $assignedVarName,
+                ClassConstFetch $constFetch,
+                string $operator,
+                string $side,
+            ): void {
+                if (! $expr instanceof Variable || ! is_string($expr->name) || $expr->name !== $assignedVarName) {
+                    return;
+                }
+
+                if (! $this->isSimpleComparisonPeer($peerExpr, $assignedVarName)) {
+                    return;
+                }
+
+                $useStartOffset = $expr->getStartFilePos();
+                $useEndFilePos = $expr->getEndFilePos();
+                $assignStartOffset = $constFetch->getStartFilePos();
+                $assignEndFilePos = $constFetch->getEndFilePos();
+
+                if (
+                    $useStartOffset < 0
+                    || $useEndFilePos < $useStartOffset
+                    || $assignStartOffset < 0
+                    || $assignEndFilePos < $assignStartOffset
+                ) {
+                    return;
+                }
+
+                /** @var Identifier $constName */
+                $constName = $constFetch->name;
+
+                $this->candidates[] = new SelfConstComparisonCandidate(
+                    file: $this->filePath,
+                    startOffset: $useStartOffset,
+                    endOffset: $useEndFilePos + 1,
+                    startLine: max(1, $expr->getStartLine()),
+                    endLine: max(1, $expr->getEndLine()),
+                    constantName: $constName->toString(),
+                    operator: $operator,
+                    side: $side,
+                    enclosingScope: $this->currentEnclosingScope(),
+                    snapshot: $this->snapshot,
+                    contentSha256: $this->contentSha256,
+                    matchKind: 'local_var_hop',
+                    viaVariable: '$'.$assignedVarName,
+                    assignmentStartOffset: $assignStartOffset,
+                    assignmentEndOffset: $assignEndFilePos + 1,
+                    assignmentStartLine: max(1, $constFetch->getStartLine()),
+                    assignmentEndLine: max(1, $constFetch->getEndLine()),
+                );
+            }
+
+            /**
+             * Restrict 1-hop comparison peers to a simple other local variable or a scalar literal.
+             * Rejects assignments, calls (including possible pass-by-reference mutation),
+             * self-comparison, interpolated strings, `$this`, superglobals, and compound expressions.
+             */
+            private function isSimpleComparisonPeer(Node $expr, string $assignedVarName): bool
+            {
+                if ($expr instanceof Variable) {
+                    if (! is_string($expr->name)) {
+                        return false;
+                    }
+
+                    if ($expr->name === $assignedVarName || $expr->name === 'this') {
+                        return false;
+                    }
+
+                    return ! in_array($expr->name, [
+                        'GLOBALS',
+                        '_SERVER',
+                        '_GET',
+                        '_POST',
+                        '_FILES',
+                        '_COOKIE',
+                        '_SESSION',
+                        '_REQUEST',
+                        '_ENV',
+                    ], true);
+                }
+
+                if ($expr instanceof Int_ || $expr instanceof Float_ || $expr instanceof String_) {
+                    return true;
+                }
+
+                if (($expr instanceof UnaryMinus || $expr instanceof UnaryPlus)
+                    && ($expr->expr instanceof Int_ || $expr->expr instanceof Float_)) {
+                    return true;
+                }
+
+                if ($expr instanceof ConstFetch
+                    && ($expr->name->isUnqualified() || $expr->name->isFullyQualified())) {
+                    $name = strtolower($expr->name->toString());
+
+                    return $name === 'true' || $name === 'false';
+                }
+
+                return false;
             }
 
             /**
@@ -256,12 +419,14 @@ final class SelfConstComparisonExtractor
                 $a->constantName,
                 $a->operator,
                 $a->side,
+                $a->matchKind,
             ] <=> [
                 $b->startOffset,
                 $b->endOffset,
                 $b->constantName,
                 $b->operator,
                 $b->side,
+                $b->matchKind,
             ],
         );
 
