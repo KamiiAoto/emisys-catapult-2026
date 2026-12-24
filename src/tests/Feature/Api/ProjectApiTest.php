@@ -105,6 +105,9 @@ class ProjectApiTest extends TestCase
         $this->assertMatchesApiExample('projects/show-not-imported', $response);
         $this->assertSame([$me->id], $response->json('data.members.*.id'));
         $this->assertSame($me->id, $response->json('data.created_by.id'));
+        // お客様用の回答リンクは、作ったときにできている
+        $this->getJson('/api/answer/'.basename($response->json('data.answer_url')))
+            ->assertOk()->assertJsonPath('data.project_name', '会議室の予約アプリ');
         $this->assertDatabaseHas('project_user', ['project_id' => $response->json('data.id'), 'user_id' => $me->id]);
     }
 

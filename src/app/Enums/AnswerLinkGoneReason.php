@@ -3,7 +3,7 @@
 namespace App\Enums;
 
 /**
- * 回答リンクが使えない理由（docs/api.md 8-1 の reason）
+ * 質問に答えられない理由（docs/api.md 8-2 の reason）
  */
 enum AnswerLinkGoneReason: string
 {

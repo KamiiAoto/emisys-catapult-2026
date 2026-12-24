@@ -28,7 +28,7 @@ use Illuminate\Support\Carbon;
  *   Q-001 回答待ち（質問を送った）／Q-002 回答済み・未修正／Q-003 修正済み／Q-004 質問の下書きあり（AI の案）／残りは未質問
  * もう 1 つ、まだ取り込んでいないプロジェクトも作る（API 5-3 の「まだ取り込んでいない」形）。
  *
- * 回答フォームを手で試すときの URL のトークンは、Q-001 の質問が `demo-token-q001`（DB にはハッシュだけ入る）。
+ * 回答フォームを手で試すときの URL は、会議室の予約アプリが `/answer/demo-token`（答えられるのは Q-001 の質問）。
  *
  * 時刻は、シードした前日の流れ（9 時にプロジェクトを作る → 10 時に取り込む → 11 時から質問を送る…）にそろえる。
  * 動いている間だけ「今」をその時刻にするので、created_at・updated_at も sent_at・履歴の時刻と前後が合う（P1 #140）。
@@ -39,6 +39,8 @@ use Illuminate\Support\Carbon;
 class DatabaseSeeder extends Seeder
 {
     use WithoutModelEvents;
+
+    private const DEMO_TOKEN = 'demo-token';
 
     private const SAMPLE = 'samples/reservation-app/expected/marked.json';
 
@@ -74,7 +76,7 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         // シードした前日の 10 時を基準にする（P1 #41）。日付を決め打ちにすると、回答リンクの期限（14 日）が
-        // 過ぎた後の make demo で、Q-001 の回答フォームが 410（期限切れ）になり、デモで回答できない。
+        // 過ぎた後の make demo で、Q-001 の質問が期限切れで回答フォームに出ず、デモで回答できない。
         // 前日にするのは、送信・回答・修正済み・AI の下書きの時刻（基準から 4 時間半後まで）を、いつ打っても過去にするため。
         $now = Carbon::yesterday()->setTime(10, 0);
 
@@ -114,6 +116,8 @@ class DatabaseSeeder extends Seeder
             'created_by' => $taro->id,
         ]);
         $project->members()->attach([$taro->id, $hanako->id]);
+        // デモでいつも同じ URL を開けるように、決まった文字にする
+        $project->forceFill(['answer_token' => self::DEMO_TOKEN, 'answer_token_hash' => AnswerLink::hash(self::DEMO_TOKEN)])->save();
 
         $notImported = Project::create([
             'name' => '備品の貸し出し管理',
@@ -122,6 +126,7 @@ class DatabaseSeeder extends Seeder
             'created_by' => $hanako->id,
         ]);
         $notImported->members()->attach([$hanako->id]);
+        $notImported->renewAnswerLink();
 
         $this->addDemoMembers([$project, $notImported]);
 
@@ -214,7 +219,7 @@ class DatabaseSeeder extends Seeder
     /**
      * 質問を送って、回答を待っている（unasked → asked）。
      */
-    private function asked(Kari $kari, User $by, Carbon $at, string $token = 'demo-token-q001'): Question
+    private function asked(Kari $kari, User $by, Carbon $at): Question
     {
         $this->clock($at);
         $sent = self::SENT[$kari->code];
@@ -230,7 +235,6 @@ class DatabaseSeeder extends Seeder
             'created_by' => $by->id,
             'sent_by' => $by->id,
             'sent_at' => $at,
-            'answer_token_hash' => hash('sha256', $token),
             'answer_token_expires_at' => $at->copy()->addDays(AnswerLink::EXPIRES_IN_DAYS),
         ]);
         foreach ($sent['options'] as $i => $body) {
@@ -247,7 +251,7 @@ class DatabaseSeeder extends Seeder
      */
     private function answered(Kari $kari, User $by, Carbon $at): Question
     {
-        $question = $this->asked($kari, $by, $at, 'demo-token-'.strtolower($kari->code));
+        $question = $this->asked($kari, $by, $at);
         $this->clock($at->copy()->addMinutes(30));
         $question->update(['status' => QuestionStatus::Closed]);
 

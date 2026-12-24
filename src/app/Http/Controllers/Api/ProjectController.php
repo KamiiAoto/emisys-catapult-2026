@@ -38,7 +38,7 @@ class ProjectController extends Controller
     }
 
     /**
-     * 5-2 プロジェクトを作る。作った人もメンバーに入る
+     * 5-2 プロジェクトを作る。作った人もメンバーに入る。お客様用の回答リンクもここで作る
      */
     public function store(StoreProjectRequest $request): JsonResponse
     {
@@ -53,6 +53,7 @@ class ProjectController extends Controller
                 'created_by' => $user->getKey(),
             ]);
             $project->members()->attach($user->getKey());
+            $project->renewAnswerLink();
 
             return $project;
         });
@@ -68,6 +69,7 @@ class ProjectController extends Controller
     public function show(Request $request, Project $project): ProjectResource
     {
         Gate::authorize('view', $project);
+        $project->ensureAnswerLink();
 
         return new ProjectResource(ProjectSummary::loadInto($project, withMembers: true));
     }

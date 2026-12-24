@@ -17,7 +17,6 @@ use App\Models\Project;
 use App\Models\Question;
 use App\Models\User;
 use App\Queries\KariInputHash;
-use App\Support\AnswerLink;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
@@ -271,8 +270,9 @@ class QuestionFlowApiTest extends TestCase
 
         $question->refresh();
         $token = substr($url, strrpos($url, '/') + 1);
-        // DB にはリンクの元の文字を持たず、ハッシュだけを持つ
-        $this->assertSame(AnswerLink::hash($token), $question->answer_token_hash);
+        // 質問ごとのリンクは作らず、プロジェクトのリンクを返す
+        $this->assertSame($question->kari->project->answer_token, $token);
+        $this->assertNull($question->answer_token_hash);
         $this->assertSame(QuestionStatus::Sent, $question->status);
         $this->assertSame($me->id, $question->sent_by);
         $this->assertSame('2026-12-26T10:00:00+09:00', $response->json('data.answer_url_expires_at'));
@@ -308,10 +308,11 @@ class QuestionFlowApiTest extends TestCase
         $payload = ['draft_version' => self::draftVersionOf($question)];
 
         $this->actingAs($me)->postJson($url, $payload)->assertOk();
-        $hash = $question->refresh()->answer_token_hash;
+        $expiresAt = $question->refresh()->answer_token_expires_at;
+        $this->travel(1)->hours();
         $this->actingAs($me)->postJson($url, $payload)->assertConflict()->assertJsonMissingPath('reason');
 
-        $this->assertSame($hash, $question->refresh()->answer_token_hash);
+        $this->assertEquals($expiresAt, $question->refresh()->answer_token_expires_at);
         $this->assertSame(1, $question->kari->statusHistories()->where('cause', KariStatusCause::QuestionSent)->count());
     }
 

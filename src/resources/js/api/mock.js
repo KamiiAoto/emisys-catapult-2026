@@ -40,6 +40,7 @@ const routes = [
     // プロジェクトは、例の ID で出し分ける：2＝まだ取り込んでいない（履歴も空）・ほか＝取り込んだ後
     ['GET', '/api/projects/:project', (url) => (url === '/api/projects/2' ? 'projects/show-not-imported' : 'projects/show')],
     ['POST', '/api/projects/:project/members', 'members/store'],
+    ['POST', '/api/projects/:project/answer-link', 'projects/answer-link', renewAnswerLink],
     ['POST', '/api/projects/:project/imports', 'imports/store'],
     ['GET', '/api/projects/:project/imports', 'imports/index', (json, url) => {
         if (url === '/api/projects/2/imports') {
@@ -86,10 +87,10 @@ const routes = [
         remember(url.replace(/\/close$/, ''), json);
     }],
     // お客様の回答フォーム（8章）。ログインしない
-    // リンクの文字で、使えないリンクを出し分ける（下の answerExample）
-    ['GET', '/api/answer/:token', (url) => answerExample(url, 'answer/show')],
-    // 回答の後は、送った中身を返す。そのリンクは、次から回答済み（410）になる。中身がサーバで通らない回答は 422 で、リンクは使えるまま（下の storeAnswer）
-    ['POST', '/api/answer/:token', (url) => answerExample(url, 'answer/store'), (json, url, tools) => storeAnswer(json, url, tools)],
+    // 答えた質問は一覧から消える。リンクの文字が empty なら、質問が 1 つも無い形（下の showAnswerForm）
+    ['GET', '/api/answer/:token', (url) => answerExample(url, 'answer/show'), showAnswerForm],
+    // 回答の後は、送った中身を返す。その質問は、次から回答済み（410）になる。中身がサーバで通らない回答は 422 で、質問は答えられるまま（下の storeAnswer）
+    ['POST', '/api/answer/:token/questions/:question', (url) => answerExample(url, 'answer/store'), (json, url, tools) => storeAnswer(json, url, tools)],
 ].map(([method, pattern, example, edit]) => ({
     method,
     regexp: new RegExp(`^${pattern.replace(/:[a-z]+/g, '[^/]+')}$`),
@@ -97,39 +98,63 @@ const routes = [
     edit,
 }));
 
-// 回答フォームのリンクの文字が expired・answered・closed なら使えないリンク（410）、not-found なら無いリンク（404）にする（8-1）
+// 回答フォームのリンクの文字が not-found なら無いリンク（404）、expired・answered・closed なら、どの質問に答えても 410 にする（8-2）
 const GONE_ANSWERS = {
     expired: '回答の期限が切れています。',
     answered: 'この質問には、すでに回答をいただいています。',
     closed: 'この質問は取り下げられました。',
 };
 
-// 回答できたリンクの文字。リンクは 1 回だけ使える（8-2）ので、次からは回答済み（410）にする。ページを読み直すと忘れる
-const answeredTokens = new Set();
+// 回答できた質問の ID。1 つの質問に答えられるのは 1 回だけ（8-2）なので、次からは回答済み（410）にする。ページを読み直すと忘れる
+const answeredQuestionIds = new Set();
+
+// 作り直した後の、前のリンクの文字。次からは 404（5-8）。ページを読み直すと忘れる
+const oldAnswerTokens = new Set();
+
+// 5-8 リンクを作り直す。次からプロジェクトの詳細（5-3）も新しいリンクを返す
+async function renewAnswerLink(json, url, { example, remember, recall }) {
+    const projectUrl = url.replace(/\/answer-link$/, '');
+    const project = recall(projectUrl) ?? await example(projectUrl === '/api/projects/2' ? 'projects/show-not-imported' : 'projects/show');
+    oldAnswerTokens.add(project.data.answer_url.split('/').pop());
+    json.data.answer_url = json.data.answer_url.replace(/[^/]+$/, crypto.randomUUID().replaceAll('-', ''));
+    project.data.answer_url = json.data.answer_url;
+    remember(projectUrl, project);
+}
 
 function answerExample(url, name) {
-    const token = url.split('/').pop();
-    if (token === 'not-found') {
-        throw new ApiError(404, { message: 'Not Found' });
+    // /api/answer/{token}（8-1）か /api/answer/{token}/questions/{question}（8-2）
+    const [, , , token, , questionId] = url.split('/');
+    if (token === 'not-found' || oldAnswerTokens.has(token)) {
+        throw new ApiError(404, { message: 'このリンクは見つかりません。' });
     }
-    const reason = answeredTokens.has(token) ? 'answered' : token;
-    if (GONE_ANSWERS[reason]) {
-        throw new ApiError(410, { message: GONE_ANSWERS[reason], reason });
+    if (questionId !== undefined) {
+        const reason = answeredQuestionIds.has(Number(questionId)) ? 'answered' : token;
+        if (GONE_ANSWERS[reason]) {
+            throw new ApiError(410, { message: GONE_ANSWERS[reason], reason });
+        }
     }
     return name;
 }
 
+function showAnswerForm(json, url) {
+    json.data.questions = url.endsWith('/empty') ? [] : json.data.questions.filter((q) => !answeredQuestionIds.has(q.id));
+}
+
 // 回答の後に返す中身（8-2）を、送った中身にする（例の answer/store は「B を選んだ」で決まっているので）。
-// 中身はサーバと同じに確かめ、通らなければ 422（リンクは回答済みにしない）
+// 中身はサーバと同じに確かめ、通らなければ 422（質問は回答済みにしない）
 async function storeAnswer(json, url, { body, example }) {
     const show = await example('answer/show');
-    const input = answerInput(body, show.data.question.options);
-    const option = show.data.question.options.find((o) => BigInt(o.id) === input.optionId);
+    const question = show.data.questions.find((q) => q.id === Number(url.split('/')[5]));
+    if (!question) {
+        throw new ApiError(404, { message: 'この質問は見つかりません。' });
+    }
+    const input = answerInput(body, question.options);
+    const option = question.options.find((o) => BigInt(o.id) === input.optionId);
     json.data.option_label = option?.label ?? '';
     json.data.option_body = option?.body ?? '';
     json.data.body = input.body ?? '';
     json.data.respondent_name = input.respondentName ?? '';
-    answeredTokens.add(url.split('/').pop());
+    answeredQuestionIds.add(question.id);
 }
 
 // 8-2 で確かめること（サーバの AnswerController::validated と同じ文）

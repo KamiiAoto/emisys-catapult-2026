@@ -59,7 +59,7 @@ class DemoSeederTest extends TestCase
 
     /**
      * 発表の日など、シーダーを書いた日から 14 日（回答リンクの期限）より後に make demo しても、
-     * Q-001 の回答フォームを開けること。基準の日付を決め打ちにすると 410（expired）になっていた。
+     * 回答フォームで Q-001 の質問に答えられること。基準の日付を決め打ちにすると、期限切れになっていた。
      */
     #[Test]
     public function いつシードしてもq001の回答リンクを開ける(): void
@@ -77,11 +77,11 @@ class DemoSeederTest extends TestCase
             );
         }
 
-        $this->getJson('/api/answer/demo-token-q001')->assertOk();
+        $this->getJson('/api/answer/demo-token')->assertOk()->assertJsonCount(1, 'data.questions');
 
         // シードしてから 12 日たっても、まだ開ける（期限は、シードした前日に送った時から 14 日）
         $this->travel(AnswerLink::EXPIRES_IN_DAYS - 2)->days();
-        $this->getJson('/api/answer/demo-token-q001')->assertOk();
+        $this->getJson('/api/answer/demo-token')->assertOk()->assertJsonCount(1, 'data.questions');
     }
 
     #[Test]
