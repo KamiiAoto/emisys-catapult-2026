@@ -64,7 +64,7 @@ const unsent = computed(() => {
         return null;
     }
     const option = page.value?.question.options.find((o) => o.id === optionId.value);
-    return { option: option ? `${option.label}. ${option.body}` : '', body: body.value.trim() };
+    return { option: option ? `${option.label}. ${option.body}` : '', body: body.value.trim(), name: name.value.trim() };
 });
 
 // 入力
@@ -198,6 +198,12 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 ring-1 ring-ins
                     class="whitespace-pre-line break-words"
                 >
                     {{ unsent.body }}
+                </p>
+                <p
+                    v-if="unsent.name"
+                    class="break-words"
+                >
+                    お名前：{{ unsent.name }}
                 </p>
             </div>
         </template>

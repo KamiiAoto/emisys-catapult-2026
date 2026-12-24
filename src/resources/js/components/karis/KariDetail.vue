@@ -319,8 +319,9 @@ const writingByHand = ref(false);
 // AI で作った・作り直した回数。下書きの欄（QuestionDraftEditor）は、これが変わると、入力欄を AI の案に置き換える。
 // 前と同じ案が返っても置き換える（確認の文のとおり＝PR #73 のレビュー C）
 const aiRevision = ref(0);
-// いま AI の案が入ったばかりの下書きの ID。知らせを出すのに使い、保存する・もう一度作ると消す
-const aiFilledId = ref(null);
+// いま入ったばかりの AI の案の draft_version。今の下書きがこの版の間だけ、案が入った知らせを出す。保存する・もう一度作ると消す。
+// ほかのタブ（ほかの人）の保存や、理由の保存の後の読み直しで下書きの版が変わったときも、知らせは消える
+const aiFilledVersion = ref(null);
 
 async function generate() {
     if (pending.generating || waitingOther.value) {
@@ -328,7 +329,7 @@ async function generate() {
     }
     createError.value = '';
     aiFailure.value = '';
-    aiFilledId.value = null;
+    aiFilledVersion.value = null;
     await withKariPending(pending, 'generating', owner, async () => {
         try {
             // 下書きが出ているときだけ、その draft_version を送る（7-1。見ていない下書きを AI の案で上書きしないため）
@@ -339,7 +340,7 @@ async function generate() {
             draftLoad++;
             draft.value = res.data;
             aiRevision.value++;
-            aiFilledId.value = res.data.id;
+            aiFilledVersion.value = res.data.draft_version;
             writingByHand.value = false;
             await reload();
         } catch (e) {
@@ -378,7 +379,7 @@ async function onSaved(question) {
     writingByHand.value = false;
     // 保存できたら、AI で作れなかった・AI の案が入った知らせは消す
     aiFailure.value = '';
-    aiFilledId.value = null;
+    aiFilledVersion.value = null;
     // 送る途中の保存（7-4 の前）か。読み直す前に見る（読み直しの間に 7-4 が終わると、送った下書きを読みに行ってしまう＝PR #73 のレビュー）
     const whileSending = !!pending.sending;
     await reload();
@@ -809,7 +810,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
                         <span class="text-gray-700">{{ draft ? 'まだ送っていません。確かめて、直してから送ってください。' : '質問を手で書きます。' }}</span>
                     </p>
                     <p
-                        v-if="draft && draft.id === aiFilledId"
+                        v-if="draft && draft.draft_version === aiFilledVersion"
                         class="text-sm text-green-800"
                         role="status"
                     >

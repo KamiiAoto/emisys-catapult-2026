@@ -4,7 +4,7 @@
 // - 質問は1往復で終わる（2026-12-07 の決定）ので、やりとりの履歴は出さない。
 //   同じ仮置きのほかの質問へは、仮置き詳細（F4）から移る
 // - 下書き（draft）を直す・送るのは仮置き詳細（F4）。この画面でできるのは、送った質問の取り下げ（7-6）だけ
-import { computed, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../api/client';
 import QuestionAnswer from '../components/karis/QuestionAnswer.vue';
@@ -41,10 +41,15 @@ const closedReason = computed(() => {
 });
 
 // 送った質問の回答の期限が過ぎたか。過ぎると、お客様はリンクを開いても回答できない（8-1 の expired）。
-// 状態は「回答待ち」のまま変わらないので、画面で知らせる
-const expired = computed(
-    () => question.value?.status === 'sent' && isOlderThanDays(question.value.answer_url_expires_at, 0),
-);
+// 状態は「回答待ち」のまま変わらないので、画面で知らせる。
+// 開いたまま期限を過ぎたときも出すように、質問が変わったときのほかに、1 分ごとにも確かめる
+const expired = ref(false);
+function checkExpired() {
+    expired.value = question.value?.status === 'sent' && isOlderThanDays(question.value.answer_url_expires_at, 0);
+}
+watch(question, checkExpired, { immediate: true });
+const expiredTimer = setInterval(checkExpired, 60 * 1000);
+onUnmounted(() => clearInterval(expiredTimer));
 
 // 回答がまだ無いときに、回答の欄に出す文
 const noAnswerText = computed(() => {
