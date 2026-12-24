@@ -149,4 +149,16 @@ class Project extends Model
             ->orderBy('questions.sent_at')
             ->orderBy('questions.id');
     }
+
+    /**
+     * お客様に送ったことのある質問（下書き以外）。docs/api.md 8-1 の gone_questions を作るときに使う
+     *
+     * @return HasManyThrough<Question, Kari, $this>
+     */
+    public function sentQuestions(): HasManyThrough
+    {
+        return $this->hasManyThrough(Question::class, Kari::class)
+            ->where('questions.status', '!=', QuestionStatus::Draft->value)
+            ->orderBy('questions.id');
+    }
 }

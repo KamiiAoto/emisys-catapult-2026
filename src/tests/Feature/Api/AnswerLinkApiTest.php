@@ -8,6 +8,7 @@ use App\Models\Answer;
 use App\Models\Kari;
 use App\Models\Project;
 use App\Models\Question;
+use App\Models\QuestionOption;
 use App\Models\User;
 use App\Support\AnswerLink;
 use Illuminate\Database\Schema\Blueprint;
@@ -66,6 +67,43 @@ class AnswerLinkApiTest extends TestCase
         $content = $this->getJson("/api/answer/{$token}")->assertOk()->assertJsonCount(1, 'data.questions')->json();
 
         $this->assertStringNotContainsString('秘密', json_encode($content, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+    }
+
+    #[Test]
+    public function 答えられなくなった質問の理由を_gone_questions_に入れる(): void
+    {
+        $project = Project::factory()->create();
+        [$answered, $token] = $this->sentQuestion(project: $project);
+        [$withdrawn] = $this->sentQuestion(['status' => QuestionStatus::Closed], $project);
+        [$expired] = $this->sentQuestion(['answer_token_expires_at' => now()->subSecond()], $project);
+        $this->sentQuestion(project: $project);
+        $this->sentQuestion(['status' => QuestionStatus::Draft, 'sent_at' => null, 'answer_token_expires_at' => null], $project);
+        [$other, $otherToken] = $this->sentQuestion();
+        $this->postJson("/api/answer/{$token}/questions/{$answered->id}", ['body' => 'はい'])->assertCreated();
+        $this->postJson("/api/answer/{$otherToken}/questions/{$other->id}", ['body' => 'はい'])->assertCreated();
+
+        $response = $this->getJson("/api/answer/{$token}")->assertOk()
+            ->assertJsonCount(1, 'data.questions')
+            ->assertJsonPath('data.gone_questions', [
+                ['id' => $answered->id, 'reason' => 'answered'],
+                ['id' => $withdrawn->id, 'reason' => 'closed'],
+                ['id' => $expired->id, 'reason' => 'expired'],
+            ]);
+        $this->assertMatchesApiExample('answer/show', $response);
+    }
+
+    #[Test]
+    public function 何も答えていないときの文は_画面の欄の名前に合わせる(): void
+    {
+        $project = Project::factory()->create();
+        [$withOptions, $token] = $this->sentQuestion(project: $project);
+        QuestionOption::factory()->create(['question_id' => $withOptions->id]);
+        [$withoutOptions] = $this->sentQuestion(project: $project);
+
+        $this->postJson("/api/answer/{$token}/questions/{$withOptions->id}")
+            ->assertJsonValidationErrors(['body' => '選択肢を選ぶか、「その他・補足」に入力してください。']);
+        $this->postJson("/api/answer/{$token}/questions/{$withoutOptions->id}")
+            ->assertJsonValidationErrors(['body' => '「ご回答」に入力してください。']);
     }
 
     #[Test]

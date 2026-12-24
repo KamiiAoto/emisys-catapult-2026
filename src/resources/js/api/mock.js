@@ -105,8 +105,8 @@ const GONE_ANSWERS = {
     closed: 'この質問は取り下げられました。',
 };
 
-// 回答できた質問の ID。1 つの質問に答えられるのは 1 回だけ（8-2）なので、次からは回答済み（410）にする。ページを読み直すと忘れる
-const answeredQuestionIds = new Set();
+// 答えられなくなった質問の ID と理由（8-1 の gone_questions・8-2 の 410）。回答できた質問は回答済みになる。ページを読み直すと忘れる
+const goneQuestions = new Map();
 
 // 作り直した後の、前のリンクの文字。次からは 404（5-8）。ページを読み直すと忘れる
 const oldAnswerTokens = new Set();
@@ -128,8 +128,9 @@ function answerExample(url, name) {
         throw new ApiError(404, { message: 'このリンクは見つかりません。' });
     }
     if (questionId !== undefined) {
-        const reason = answeredQuestionIds.has(Number(questionId)) ? 'answered' : token;
+        const reason = goneQuestions.get(Number(questionId)) ?? token;
         if (GONE_ANSWERS[reason]) {
+            goneQuestions.set(Number(questionId), reason);
             throw new ApiError(410, { message: GONE_ANSWERS[reason], reason });
         }
     }
@@ -137,7 +138,11 @@ function answerExample(url, name) {
 }
 
 function showAnswerForm(json, url) {
-    json.data.questions = url.endsWith('/empty') ? [] : json.data.questions.filter((q) => !answeredQuestionIds.has(q.id));
+    json.data.questions = url.endsWith('/empty') ? [] : json.data.questions.filter((q) => !goneQuestions.has(q.id));
+    // 例の期限は決まった日なので、過ぎると書きかけが残らない。いつ開いても 14 日後にする
+    const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+    json.data.questions.forEach((q) => Object.assign(q, { expires_at: expiresAt }));
+    json.data.gone_questions.push(...[...goneQuestions].map(([id, reason]) => ({ id, reason })));
 }
 
 // 回答の後に返す中身（8-2）を、送った中身にする（例の answer/store は「B を選んだ」で決まっているので）。
@@ -154,12 +159,13 @@ async function storeAnswer(json, url, { body, example }) {
     json.data.option_body = option?.body ?? '';
     json.data.body = input.body ?? '';
     json.data.respondent_name = input.respondentName ?? '';
-    answeredQuestionIds.add(question.id);
+    goneQuestions.set(question.id, 'answered');
 }
 
 // 8-2 で確かめること（サーバの AnswerController::validated と同じ文）
 const ANSWER_ERRORS = {
-    required: '選択肢を選ぶか、自由記述の欄に書いてください。',
+    required: '選択肢を選ぶか、「その他・補足」に入力してください。',
+    requiredNoOptions: '「ご回答」に入力してください。',
     optionNotInteger: '選択肢の形が違います。',
     optionNotInQuestion: 'この質問の選択肢から選んでください。',
     bodyNotText: '自由記述は文字で入力してください。',
@@ -184,6 +190,7 @@ function answerInput(body, options) {
     const text = read('body');
     const name = read('respondent_name');
     const optionId = optionValue === null ? null : phpInteger(optionValue);
+    const required = options.length ? ANSWER_ERRORS.required : ANSWER_ERRORS.requiredNoOptions;
     const errors = {};
     const add = (key, message) => {
         errors[key] = [...(errors[key] ?? []), message];
@@ -192,7 +199,7 @@ function answerInput(body, options) {
         add('question_option_id', ANSWER_ERRORS.optionNotInteger);
     }
     if (!filled(text) && !filled(optionValue)) {
-        add('question_option_id', ANSWER_ERRORS.required);
+        add('question_option_id', required);
     }
     if (text !== null && typeof text !== 'string') {
         add('body', ANSWER_ERRORS.bodyNotText);
@@ -201,7 +208,7 @@ function answerInput(body, options) {
         add('body', ANSWER_ERRORS.bodyTooLong);
     }
     if (!filled(optionValue) && !filled(text)) {
-        add('body', ANSWER_ERRORS.required);
+        add('body', required);
     }
     if (name !== null && typeof name !== 'string') {
         add('respondent_name', ANSWER_ERRORS.nameNotText);

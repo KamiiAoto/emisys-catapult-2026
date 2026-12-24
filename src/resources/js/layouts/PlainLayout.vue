@@ -1,5 +1,5 @@
 <script setup>
-// 帯の無い枠。ログイン画面と、お客様の回答フォーム（ログインしない人が見る）で使う。
+// 帯の無い枠。ログイン画面と、ページが見つからない画面で使う。
 import DevPageLinks from '../components/DevPageLinks.vue';
 </script>
 

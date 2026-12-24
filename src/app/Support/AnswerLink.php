@@ -51,19 +51,29 @@ final class AnswerLink
     }
 
     /**
-     * 今この質問に回答できるかを確かめる。回答済み・取り下げ・期限切れなら 410。
-     * 回答済みと取り下げを先に見る（期限も切れていたときに、お客様に「期限切れ」と出さないため）
+     * 今この質問に回答できるかを確かめる。回答済み・取り下げ・期限切れなら 410
      */
     public static function ensureUsable(Question $question): void
     {
+        $reason = self::goneReason($question);
+        if ($reason !== null) {
+            throw new AnswerLinkGoneException($reason);
+        }
+    }
+
+    /**
+     * 送った質問に、今は回答できない理由。回答できるなら null。
+     * 回答済みと取り下げを先に見る（期限も切れていたときに、お客様に「期限切れ」と出さないため）
+     */
+    public static function goneReason(Question $question): ?AnswerLinkGoneReason
+    {
         if ($question->status !== QuestionStatus::Sent) {
-            throw new AnswerLinkGoneException(
-                $question->answer()->exists() ? AnswerLinkGoneReason::Answered : AnswerLinkGoneReason::Closed,
-            );
+            return $question->answer !== null ? AnswerLinkGoneReason::Answered : AnswerLinkGoneReason::Closed;
         }
-        if ($question->answer_token_expires_at === null || $question->answer_token_expires_at->lte(now())) {
-            throw new AnswerLinkGoneException(AnswerLinkGoneReason::Expired);
-        }
+
+        return $question->answer_token_expires_at === null || $question->answer_token_expires_at->lte(now())
+            ? AnswerLinkGoneReason::Expired
+            : null;
     }
 
     /**

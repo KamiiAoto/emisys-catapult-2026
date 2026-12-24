@@ -28,7 +28,7 @@ class AnswerController extends Controller
      */
     public function show(string $token): AnswerFormResource
     {
-        return new AnswerFormResource(AnswerLink::find($token)->load('openQuestions.options'));
+        return new AnswerFormResource(AnswerLink::find($token)->load('openQuestions.options', 'sentQuestions.answer'));
     }
 
     /**
@@ -84,14 +84,18 @@ class AnswerController extends Controller
      */
     private function validated(Request $request, Question $question): array
     {
+        // 画面の欄の名前に合わせる（選択肢が無い質問では、欄は「ご回答」の 1 つだけ）
+        $required = $question->options()->exists()
+            ? '選択肢を選ぶか、「その他・補足」に入力してください。'
+            : '「ご回答」に入力してください。';
         $data = $request->validate([
             'question_option_id' => ['nullable', 'integer', 'required_without:body'],
             'body' => ['nullable', 'string', 'max:10000', 'required_without:question_option_id'],
             'respondent_name' => ['nullable', 'string', 'max:255'],
         ], [
             'question_option_id.integer' => '選択肢の形が違います。',
-            'question_option_id.required_without' => '選択肢を選ぶか、自由記述の欄に書いてください。',
-            'body.required_without' => '選択肢を選ぶか、自由記述の欄に書いてください。',
+            'question_option_id.required_without' => $required,
+            'body.required_without' => $required,
             'body.string' => '自由記述は文字で入力してください。',
             'body.max' => '自由記述は 10000 文字までにしてください。',
             'respondent_name.string' => 'お名前は文字で入力してください。',
