@@ -24,7 +24,7 @@ const linkDead = computed(() => error.value?.status === 404);
 // 期限は質問ごと。全部同じなら上に 1 つだけ、違えば付箋ごとに出す
 const deadlines = computed(() => [...new Set(notes.value.filter((n) => !n.sent && !isDead(n)).map((n) => formatDeadline(n.expiresAt)))]);
 
-const TAGS = { expired: '期限切れ', answered: '回答済み', closed: '取り下げ', link: '送信不可' };
+const TAGS = { expired: '期限切れ', answered: '回答済み', arrived: '回答済み', closed: '取り下げ', link: '送信不可' };
 
 const name = ref('');
 const message = ref('');
@@ -53,12 +53,13 @@ async function move(change) {
     await document.startViewTransition(update).updateCallbackDone;
 }
 
-// 付箋を閉じた直後の押し間違い（選択肢を続けて 2 回押したとき、下の別の付箋に当たる）を開かない
-const JUST_CLOSED_MS = 500;
-let closedAt = -Infinity;
+// 押した物が消えたり動いたりした直後は、続けて押した 2 回目を受け付けない（下や隣の、別の付箋に当たる）。キーで押したとき（detail が 0）は別
+const JUST_MOVED_MS = 500;
+let movedAt = -Infinity;
+const isDoublePress = (event) => Boolean(event?.detail) && performance.now() - movedAt < JUST_MOVED_MS;
 
 function open(note, event) {
-    if (event?.detail && performance.now() - closedAt < JUST_CLOSED_MS) {
+    if (isDoublePress(event)) {
         return;
     }
     lastId = note.id;
@@ -75,7 +76,7 @@ async function close(from, onward) {
     const toFolder = asking.value && hasAnswer(note) && !isDead(note);
     opened.value = null;
     asking.value = false;
-    closedAt = performance.now();
+    movedAt = performance.now();
     if (toFolder) {
         put(note);
     }
@@ -95,7 +96,7 @@ async function close(from, onward) {
         );
     }
     if (onward === 'folder') {
-        toggleFolder();
+        openFolder();
     } else if (onward && el) {
         noteToward(el, onward)?.focus();
     }
@@ -109,6 +110,11 @@ async function toggleFolder() {
         folderOpen.value = false;
         return;
     }
+    await openFolder();
+}
+
+// 答えた付箋を集めて、フォルダを開く（もう開いていれば、集めるだけ）
+async function openFolder() {
     message.value = '';
     await move(() => {
         gather();
@@ -117,7 +123,11 @@ async function toggleFolder() {
     folderEl.value?.focusSend();
 }
 
-async function backToWall(note) {
+async function backToWall(note, event) {
+    if (isDoublePress(event)) {
+        return;
+    }
+    movedAt = performance.now();
     await move(() => takeOut(note));
     noteEl(note.id)?.focus({ preventScroll: true });
 }
@@ -136,12 +146,13 @@ async function submit() {
         return;
     }
     message.value = '';
-    const { ok, ng } = await send(name.value);
+    const { ok, arrived, ng } = await send(name.value);
     const left = answered.value.length;
-    message.value = !ng.length && !wall.value.length
+    message.value = !ng.length && !arrived && !wall.value.length
         ? '回答を送信しました。ご協力ありがとうございました。'
         : [
-            ok.length && `${ok.length} 件の回答を送信しました。`,
+            ok && `${ok} 件の回答を送信しました。`,
+            arrived && `${arrived} 件の回答は届いています。`,
             ng.length && `${ng.length} 件は送信できませんでした。`,
             left && `未送信の回答が ${left} 件あります。`,
         ].filter(Boolean).join('');
@@ -151,6 +162,7 @@ async function submit() {
         return;
     }
     folderOpen.value = false;
+    movedAt = performance.now();
     await nextTick();
     window.scrollTo(0, 0);
     messageEl.value?.focus({ preventScroll: true });

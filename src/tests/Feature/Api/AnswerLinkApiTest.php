@@ -70,19 +70,26 @@ class AnswerLinkApiTest extends TestCase
     }
 
     #[Test]
-    public function 回答が届いた質問だけを_answered_question_ids_に入れる(): void
+    public function 答えられなくなった質問の理由を_gone_questions_に入れる(): void
     {
         $project = Project::factory()->create();
         [$answered, $token] = $this->sentQuestion(project: $project);
-        $this->sentQuestion(['status' => QuestionStatus::Closed], $project);
+        [$withdrawn] = $this->sentQuestion(['status' => QuestionStatus::Closed], $project);
+        [$expired] = $this->sentQuestion(['answer_token_expires_at' => now()->subSecond()], $project);
         $this->sentQuestion(project: $project);
+        $this->sentQuestion(['status' => QuestionStatus::Draft, 'sent_at' => null, 'answer_token_expires_at' => null], $project);
         [$other, $otherToken] = $this->sentQuestion();
         $this->postJson("/api/answer/{$token}/questions/{$answered->id}", ['body' => 'はい'])->assertCreated();
         $this->postJson("/api/answer/{$otherToken}/questions/{$other->id}", ['body' => 'はい'])->assertCreated();
 
-        $this->getJson("/api/answer/{$token}")->assertOk()
+        $response = $this->getJson("/api/answer/{$token}")->assertOk()
             ->assertJsonCount(1, 'data.questions')
-            ->assertJsonPath('data.answered_question_ids', [$answered->id]);
+            ->assertJsonPath('data.gone_questions', [
+                ['id' => $answered->id, 'reason' => 'answered'],
+                ['id' => $withdrawn->id, 'reason' => 'closed'],
+                ['id' => $expired->id, 'reason' => 'expired'],
+            ]);
+        $this->assertMatchesApiExample('answer/show', $response);
     }
 
     #[Test]

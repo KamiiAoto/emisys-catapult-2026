@@ -28,7 +28,7 @@ class AnswerController extends Controller
      */
     public function show(string $token): AnswerFormResource
     {
-        return new AnswerFormResource(AnswerLink::find($token)->load('openQuestions.options', 'answeredQuestions'));
+        return new AnswerFormResource(AnswerLink::find($token)->load('openQuestions.options', 'sentQuestions.answer'));
     }
 
     /**

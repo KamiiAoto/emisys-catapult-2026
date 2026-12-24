@@ -64,12 +64,20 @@ function onArrow(event) {
 }
 
 // フォルダの外を押すか、Esc で閉じる。開いた付箋・使い方の窓を操作しているときは閉じない
+// 付箋が動いて見えるあいだ（View Transitions）は、どこを押しても html に当たるので、外を押したとみなさない
 function onPointerdown(event) {
+    if (event.target === document.documentElement) {
+        return;
+    }
     if (props.open && !props.sending && !rootEl.value.contains(event.target) && !event.target.closest('dialog')) {
         emit('close');
     }
 }
 function onKeydown(event) {
+    // お名前を変換しているあいだの Esc は、変換をやめるキー
+    if (event.isComposing) {
+        return;
+    }
     if (event.key === 'Escape' && props.open && !props.sending && !document.querySelector('dialog[open]')) {
         emit('close');
         buttonEl.value.focus();

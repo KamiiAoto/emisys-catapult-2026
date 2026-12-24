@@ -42,16 +42,15 @@ function choose(option, event) {
     }
     const again = now - chosenAt < DOUBLE_MS;
     chosenAt = now;
+    // もう一度押すと外れて、開いたままにする。続けて 2 回押しただけなら外さない
     if (props.note.optionId === option.id) {
         if (again) {
             closeSoon();
-            return;
-        }
-        // もう一度押すと外れる。ほかに答えが無いときは外さず閉じる（押し間違いで答えを消さないため）
-        if (props.note.body.trim()) {
+        } else {
+            stay();
             emit('write', { optionId: null });
-            return;
         }
+        return;
     }
     emit('write', { optionId: option.id });
     warning.value = '';
@@ -148,7 +147,7 @@ onMounted(async () => {
         @close="emit('close', place, onward)"
         @pointerdown="stay"
         @keydown="onKeydown"
-        @scroll="stay"
+        @wheel.passive="stay"
     >
         <template v-if="isDead(note)">
             <p

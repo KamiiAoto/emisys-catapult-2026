@@ -305,7 +305,7 @@ async function close() {
 
 .keys {
     display: none;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
     gap: 8px 16px;
     margin-bottom: 22px;
     font-size: 0.875rem;
@@ -326,6 +326,7 @@ async function close() {
 
 .keys dt {
     display: flex;
+    flex-wrap: wrap;
     gap: 3px;
 }
 

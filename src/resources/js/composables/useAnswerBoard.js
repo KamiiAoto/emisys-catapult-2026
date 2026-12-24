@@ -3,7 +3,7 @@
 // 付箋 1 枚の中身：
 //   id・question・options・expiresAt … 8-1 の質問
 //   optionId・body … お客様の答え（書きかけ）
-//   boxed … 送るフォルダの中か。held … フォルダから壁へ戻したか（戻した物は、直すまで集め直さない）
+//   boxed … 送るフォルダの中か。held … フォルダから壁へ戻したか（戻した物は、答えを変えるまで集め直さない。書きかけと一緒に残す）
 //   err … 送れない理由（WHY のどれか。無ければ空）。sent … 送れた答え（8-2 の返事から作る）
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api } from '../api/client';
@@ -14,12 +14,15 @@ import { useApiGet } from './useApiGet';
 const WHY = {
     expired: '回答期限を過ぎたため、送信できません。開発担当者にお問い合わせください。',
     answered: 'この質問は、すでに回答されています。',
+    // 通信が切れて返事が届かなかった後に、回答済みと分かったとき（自分の答えが届いていたとみられる）
+    arrived: 'この質問への回答は届いています。',
     closed: 'この質問は取り下げられました。回答の必要はありません。',
     link: 'このリンクは使用できなくなりました。開発担当者にお問い合わせください。',
     net: '送信できませんでした。通信環境を確認して、もう一度お試しください。',
     invalid: '送信できませんでした。回答の内容を確認してください。',
 };
-const DEAD = ['expired', 'answered', 'closed', 'link'];
+const GONE = ['expired', 'answered', 'closed'];
+const DEAD = [...GONE, 'arrived', 'link'];
 
 export const whyText = (note) => WHY[note.err] ?? '';
 export const isDead = (note) => DEAD.includes(note.err);
@@ -88,25 +91,28 @@ export function useAnswerBoard(path) {
             optionId: q.options.some((o) => o.id === draft.optionId) ? draft.optionId : null,
             body: typeof draft.body === 'string' ? draft.body : '',
             boxed: false,
-            held: false,
+            held: draft.held === true,
             err: '',
             sent: '',
         };
     }
 
+    // サーバが返した理由（8-1・8-2）を付箋に付ける。通信が切れて送れたか分からなかった付箋が回答済みなら、「届いています」にする
+    function markGone(note, reason) {
+        const unsure = ['net', 'arrived'].includes(note.err);
+        note.err = reason === 'answered' && unsure ? 'arrived' : reason;
+    }
+
     // 読み直した一覧を付箋に入れる。答えられなくなった付箋は、書いた答えと一緒に残し、理由を付ける
-    function merge({ questions, answered_question_ids: answeredIds }) {
+    function merge({ questions, gone_questions: gone }) {
         for (const note of notes.value) {
             if (note.sent) {
                 continue;
             }
             if (questions.some((q) => q.id === note.id)) {
                 note.err = isDead(note) ? '' : note.err;
-            } else if (answeredIds.includes(note.id)) {
-                note.err = 'answered';
-            } else if (!isDead(note) || note.err === 'link') {
-                // 送ったときにサーバが返した理由（410）があれば、そちらを残す。端末の時計はずれていることがある
-                note.err = new Date(note.expiresAt) <= new Date() ? 'expired' : 'closed';
+            } else {
+                markGone(note, gone.find((q) => q.id === note.id)?.reason ?? 'closed');
             }
         }
         const known = new Set(notes.value.map((n) => n.id));
@@ -121,13 +127,16 @@ export function useAnswerBoard(path) {
     });
 
     function write(note, change) {
-        Object.assign(note, change, { held: false });
+        save(Object.assign(note, change, { held: false }));
+    }
+
+    function save(note) {
         if (!hasAnswer(note)) {
             removeDraft(note.id);
             return;
         }
         try {
-            localStorage.setItem(DRAFT + note.id, JSON.stringify({ optionId: note.optionId, body: note.body, until: note.expiresAt }));
+            localStorage.setItem(DRAFT + note.id, JSON.stringify({ optionId: note.optionId, body: note.body, held: note.held, until: note.expiresAt }));
             draftsKept.value = true;
         } catch {
             draftsKept.value = false;
@@ -135,11 +144,11 @@ export function useAnswerBoard(path) {
     }
 
     function put(note) {
-        Object.assign(note, { boxed: true, held: false });
+        save(Object.assign(note, { boxed: true, held: false }));
     }
 
     function takeOut(note) {
-        Object.assign(note, { boxed: false, held: true, err: '' });
+        save(Object.assign(note, { boxed: false, held: true, err: '' }));
     }
 
     // 答えた付箋をフォルダに集める。壁へ戻した物は、ほかに送る物が無いときだけ集める
@@ -160,14 +169,16 @@ export function useAnswerBoard(path) {
         removeDraft(note.id);
     }
 
-    function reasonOf(e) {
+    function markFailed(note, e) {
         if (e.status === 410) {
-            return DEAD.includes(e.body?.reason) ? e.body.reason : 'closed';
+            markGone(note, GONE.includes(e.body?.reason) ? e.body.reason : 'closed');
+            return;
         }
-        return { 404: 'link', 422: 'invalid' }[e.status] ?? 'net';
+        note.err = { 404: 'link', 422: 'invalid' }[e.status] ?? 'net';
     }
 
     // フォルダの中を 1 つずつ送る。1 つが受け付けられなくても、残りは送る。通信が切れたら（状態コードが無い）、そこで止める
+    // 返す数は、このとき送れた件数・返事は無かったが届いていた件数・まだ送れていない付箋（前から理由が付いて残っている物も）
     async function send(name) {
         sending.value = true;
         const list = ready.value;
@@ -180,13 +191,26 @@ export function useAnswerBoard(path) {
             try {
                 await sendOne(note, serverTrim(name));
             } catch (e) {
-                note.err = reasonOf(e);
+                markFailed(note, e);
                 offline = e.status === undefined;
             }
         }
+        if (offline) {
+            // 返事だけが途切れて、答えは届いていることがある。伝える前に、一覧を読み直して確かめる
+            const before = data.value;
+            await reload();
+            if (data.value !== before) {
+                merge(data.value.data);
+            }
+        } else {
+            reload();
+        }
         sending.value = false;
-        reload();
-        return { ok: list.filter((n) => n.sent), ng: list.filter((n) => !n.sent) };
+        return {
+            ok: list.filter((n) => n.sent).length,
+            arrived: list.filter((n) => n.err === 'arrived').length,
+            ng: box.value.filter((n) => n.err !== 'arrived'),
+        };
     }
 
     // ほかのタブやアプリから戻ったら読み直す

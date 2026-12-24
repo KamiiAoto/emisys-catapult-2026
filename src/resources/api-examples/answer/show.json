@@ -19,6 +19,8 @@
         "expires_at": "2026-12-23T15:00:00+09:00"
       }
     ],
-    "answered_question_ids": [1]
+    "gone_questions": [
+      { "id": 1, "reason": "answered" }
+    ]
   }
 }
