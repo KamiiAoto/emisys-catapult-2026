@@ -16,7 +16,7 @@ use RuntimeException;
 use stdClass;
 
 /**
- * AI に送る前の入力の確認・月の上限・AI の返事の検証をして、GeneratedQuestion にする（A1 #178）。
+ * AI に送る前の入力の確認・月と 1 日の上限・AI の返事の検証をして、GeneratedQuestion にする（A1 #178）。
  * 通信は QuestionDraftTransport に任せる。返事は信用せず、形・件数・文字数をここで全部確かめる（docs/ai.md 4.3）
  */
 final readonly class ValidatedQuestionGenerator implements QuestionGenerator
@@ -30,6 +30,7 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
         private string $provider,
         private string $model,
         private string $promptVersion,
+        private ?DailyAiLimit $dailyLimit = null,
     ) {}
 
     public function generate(QuestionGenerationInput $input, int $projectId): GeneratedQuestion
@@ -155,6 +156,12 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
 
             return false;
         }
+        // 月の枠が取れたら、1 日の枠（利用者ごと・全体）も取る。取れなければ、月の枠を返す
+        if ($this->dailyLimit?->reserve() === false) {
+            Cache::decrement($key);
+
+            return false;
+        }
 
         return true;
     }
@@ -162,6 +169,7 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
     private function release(int $projectId): void
     {
         Cache::decrement($this->budgetWindow($projectId)[1]);
+        $this->dailyLimit?->release();
     }
 
     /** @return array{CarbonImmutable, string} その月の始まり（日本時間）と、数を置くキャッシュのキー */

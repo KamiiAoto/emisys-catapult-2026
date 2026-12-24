@@ -10,8 +10,11 @@ namespace App\Ai;
  */
 final class QuestionGeneratorFactory
 {
-    /** @param  array<string, mixed>  $config  config('ai') */
-    public static function make(array $config): QuestionGenerator
+    /**
+     * @param  array<string, mixed>  $config  config('ai')
+     * @param  int  $userId  1 日の上限を数える利用者。外へは送らない
+     */
+    public static function make(array $config, int $userId = 0): QuestionGenerator
     {
         $provider = self::text($config['provider'] ?? null);
         $model = self::text($config['model'] ?? null);
@@ -28,6 +31,7 @@ final class QuestionGeneratorFactory
             $provider,
             $model,
             QuestionPromptBuilder::PROMPT_VERSION,
+            dailyLimit: new DailyAiLimit($userId, (int) ($config['daily_limit_per_user'] ?? 0), (int) ($config['daily_limit'] ?? 0)),
         );
     }
 
