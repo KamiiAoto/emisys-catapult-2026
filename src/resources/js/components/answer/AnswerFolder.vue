@@ -1,7 +1,8 @@
 <script setup>
-// 右上のフォルダ。押すと、答えた付箋を集めて中が開き、「3 枚を送る」のボタンが出る（送るまでは送られない）
+// 右上のフォルダ。押すと、答えた付箋を集めて中が開き、「3 件を送信」のボタンが出る（送るまでは送られない）
 import { onMounted, onUnmounted, ref } from 'vue';
 import { answerText, isDead, whyText } from '../../composables/useAnswerBoard';
+import { arrowKey } from '../../utils/shortcutKey';
 
 const props = defineProps({
     open: { type: Boolean, required: true },
@@ -45,6 +46,23 @@ function press(note, event) {
     }
 }
 
+// 中の付箋・お名前・「送信」を、上下のキー（k・j も同じ）で移る（Safari の標準の設定では、Tab がボタンに止まらない）。
+// お名前の欄の「下」は、ブラウザの入力候補を開くキーなので使わない
+function onArrow(event) {
+    const arrow = arrowKey(event);
+    if (!['ArrowUp', 'ArrowDown'].includes(arrow) || (arrow === 'ArrowDown' && event.target.matches('input'))) {
+        return;
+    }
+    // k・j ではお名前の欄を飛ばす（止まると、続けて押した k が名前に入ってしまう）
+    const letter = !event.key.startsWith('Arrow');
+    const stops = [...event.currentTarget.querySelectorAll(letter ? '[data-boxed], .go' : '[data-boxed], input, .go')];
+    const index = stops.indexOf(event.target);
+    if (index >= 0) {
+        event.preventDefault();
+        stops[index + (arrow === 'ArrowDown' ? 1 : -1)]?.focus();
+    }
+}
+
 // フォルダの外を押すか、Esc で閉じる。開いた付箋・使い方の窓を操作しているときは閉じない
 function onPointerdown(event) {
     if (props.open && !props.sending && !rootEl.value.contains(event.target) && !event.target.closest('dialog')) {
@@ -80,16 +98,18 @@ onUnmounted(() => {
                 :class="{ full: ready, calling }"
                 :aria-expanded="open"
                 aria-controls="answer-folder"
+                aria-keyshortcuts="Control+Enter Meta+Enter"
                 @click="once($event, 'toggle')"
             >
-                送る<b v-if="ready">{{ ready }}</b>
+                送信<b v-if="ready">{{ ready }}</b>
             </button>
 
             <section
                 v-show="open"
                 id="answer-folder"
                 class="inside"
-                aria-label="送る付箋"
+                aria-label="送信する回答"
+                @keydown="onArrow"
             >
                 <p
                     class="message"
@@ -111,7 +131,7 @@ onUnmounted(() => {
                             :data-boxed="note.id"
                             @click="press(note, $event)"
                         >
-                            <span class="sr-only">{{ isDead(note) ? '開く' : 'フォルダから出す' }}</span>
+                            <span class="sr-only">{{ isDead(note) ? '開く' : '付箋をボードに戻す' }}</span>
                             <span
                                 v-if="note.err"
                                 class="why"
@@ -147,7 +167,7 @@ onUnmounted(() => {
                         :aria-disabled="sending"
                         @click="once($event, 'send')"
                     >
-                        {{ sending ? '送っています…' : ready ? `${ready} 枚を送る` : '送る' }}
+                        {{ sending ? '送信中…' : ready ? `${ready} 件を送信` : '送信' }}
                     </button>
                 </form>
 

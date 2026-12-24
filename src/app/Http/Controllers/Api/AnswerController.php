@@ -84,10 +84,10 @@ class AnswerController extends Controller
      */
     private function validated(Request $request, Question $question): array
     {
-        // 画面の欄の名前に合わせる（選択肢が無い質問では、欄は「答え」の 1 つだけ）
+        // 画面の欄の名前に合わせる（選択肢が無い質問では、欄は「ご回答」の 1 つだけ）
         $required = $question->options()->exists()
-            ? '選択肢を選ぶか、「ひとこと」に書いてください。'
-            : '「答え」に書いてください。';
+            ? '選択肢を選ぶか、「その他・補足」に入力してください。'
+            : '「ご回答」に入力してください。';
         $data = $request->validate([
             'question_option_id' => ['nullable', 'integer', 'required_without:body'],
             'body' => ['nullable', 'string', 'max:10000', 'required_without:question_option_id'],

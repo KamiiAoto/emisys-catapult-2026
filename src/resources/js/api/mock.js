@@ -160,8 +160,8 @@ async function storeAnswer(json, url, { body, example }) {
 
 // 8-2 で確かめること（サーバの AnswerController::validated と同じ文）
 const ANSWER_ERRORS = {
-    required: '選択肢を選ぶか、「ひとこと」に書いてください。',
-    requiredNoOptions: '「答え」に書いてください。',
+    required: '選択肢を選ぶか、「その他・補足」に入力してください。',
+    requiredNoOptions: '「ご回答」に入力してください。',
     optionNotInteger: '選択肢の形が違います。',
     optionNotInQuestion: 'この質問の選択肢から選んでください。',
     bodyNotText: '自由記述は文字で入力してください。',

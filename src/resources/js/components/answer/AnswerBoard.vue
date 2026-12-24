@@ -2,9 +2,10 @@
 // 付箋のボード（#233）。質問が黄色い付箋、お客様の答えがピンクの付箋になる。
 // 付箋を押すと開き、選ぶと閉じる。右上のフォルダに集めて、まとめて送る。
 // 出すのは質問文・選択肢・期限だけ。仮置きの理由やほかの候補は出さない（AI が質問文と選択肢に入れてある＝2026-12-08 の決定）
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { answerText, hasAnswer, isDead, useAnswerBoard } from '../../composables/useAnswerBoard';
 import { formatDeadline } from '../../utils/datetime';
+import { arrowKey, shortcutKey } from '../../utils/shortcutKey';
 import AnswerFolder from './AnswerFolder.vue';
 import AnswerHelp from './AnswerHelp.vue';
 import AnswerNoteDialog from './AnswerNoteDialog.vue';
@@ -23,18 +24,19 @@ const linkDead = computed(() => error.value?.status === 404);
 // 期限は質問ごと。全部同じなら上に 1 つだけ、違えば付箋ごとに出す
 const deadlines = computed(() => [...new Set(notes.value.filter((n) => !n.sent && !isDead(n)).map((n) => formatDeadline(n.expiresAt)))]);
 
-const TAGS = { expired: '期限切れ', answered: '回答済み', closed: '取り下げ', link: '送れません' };
+const TAGS = { expired: '期限切れ', answered: '回答済み', closed: '取り下げ', link: '送信不可' };
 
 const name = ref('');
 const message = ref('');
 const folderOpen = ref(false);
 const opened = ref(null);
-// 何も答えずに「送る」を押したとき：最初の空の付箋を、注意の文と一緒に開く。答えたら、そのままフォルダに入れる
+// 何も答えずに「送信」を押したとき：最初の空の付箋を、注意の文と一緒に開く。答えたら、そのままフォルダに入れる
 const asking = ref(false);
 
 const wallEl = ref(null);
 const messageEl = ref(null);
 const folderEl = ref(null);
+const helpEl = ref(null);
 const noteEl = (id) => wallEl.value?.querySelector(`[data-note="${id}"]`);
 
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -59,11 +61,16 @@ function open(note, event) {
     if (event?.detail && performance.now() - closedAt < JUST_CLOSED_MS) {
         return;
     }
+    lastId = note.id;
     opened.value = note;
 }
 
-// from：選んだ選択肢（書いただけなら書いた欄）があった場所。そこから付箋へ、答えが飛んで貼られる
-async function close(from) {
+// 最後に選んだ付箋。余白を押すなどして、どの付箋も選んでいないときに、キーを押したらここへ戻る
+let lastId = null;
+
+// from：選んだ選択肢（書いただけなら書いた欄）があった場所。そこから付箋へ、答えが飛んで貼られる。
+// onward：閉じるのを待たずに押された次のキー（向き、または folder）。閉じた後に続けて動く
+async function close(from, onward) {
     const note = opened.value;
     const toFolder = asking.value && hasAnswer(note) && !isDead(note);
     opened.value = null;
@@ -87,9 +94,17 @@ async function close(from) {
             { duration: 300, easing: 'cubic-bezier(.3,.7,.3,1)' },
         );
     }
+    if (onward === 'folder') {
+        toggleFolder();
+    } else if (onward && el) {
+        noteToward(el, onward)?.focus();
+    }
 }
 
 async function toggleFolder() {
+    if (sending.value) {
+        return;
+    }
     if (folderOpen.value) {
         folderOpen.value = false;
         return;
@@ -124,12 +139,12 @@ async function submit() {
     const { ok, ng } = await send(name.value);
     const left = answered.value.length;
     message.value = !ng.length && !wall.value.length
-        ? '送りました。ありがとうございました'
+        ? '回答を送信しました。ご協力ありがとうございました。'
         : [
-            ok.length && `${ok.length} 枚を送りました`,
-            ng.length && `${ng.length} 枚は送れませんでした`,
-            left && `答えた付箋が ${left} 枚残っています`,
-        ].filter(Boolean).join('。');
+            ok.length && `${ok.length} 件の回答を送信しました。`,
+            ng.length && `${ng.length} 件は送信できませんでした。`,
+            left && `未送信の回答が ${left} 件あります。`,
+        ].filter(Boolean).join('');
     if (ng.length) {
         await nextTick();
         folderEl.value?.focusNote(ng[0].id);
@@ -140,15 +155,84 @@ async function submit() {
     window.scrollTo(0, 0);
     messageEl.value?.focus({ preventScroll: true });
 }
+
+// 矢印キー（h・j・k・l も同じ）で付箋を移る。左右は隣、上下は、上か下の段でいちばん近い付箋
+function noteToward(from, key) {
+    const all = [...wallEl.value.querySelectorAll('[data-note]')];
+    const index = all.indexOf(from);
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        return all[index + (key === 'ArrowRight' ? 1 : -1)];
+    }
+    const center = (el) => {
+        const box = el.getBoundingClientRect();
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    };
+    const at = center(from);
+    const sign = key === 'ArrowDown' ? 1 : -1;
+    // 付箋は少し傾いていて、同じ段でも高さが数 px ずれる。それより離れた物だけを別の段とみなす
+    const far = (el) => (center(el).y - at.y) * sign;
+    const distance = (el) => far(el) * 10 + Math.abs(center(el).x - at.x);
+    return all.filter((el) => far(el) > 40).sort((a, b) => distance(a) - distance(b))[0];
+}
+
+// ショートカットキー。開いた付箋の中のキーは AnswerNoteDialog、フォルダの中の上下は AnswerFolder が受ける。
+// Ctrl（Mac は ⌘）+ Enter は「次へ進む」：書き終える → フォルダを開く → 送る。1 回ごとに止まるので、見る前に送られない
+function onKeydown(event) {
+    if (event.defaultPrevented || event.isComposing || !data.value || document.querySelector('dialog[open]')) {
+        return;
+    }
+    const mod = event.ctrlKey || event.metaKey;
+    if (event.key === 'Enter' && mod) {
+        event.preventDefault();
+        if (!event.repeat && notes.value.length) {
+            (folderOpen.value ? submit : toggleFolder)();
+        }
+        return;
+    }
+    if (mod || event.altKey || event.target.closest('input, textarea')) {
+        return;
+    }
+    if (shortcutKey(event) === '?') {
+        event.preventDefault();
+        helpEl.value.show();
+        return;
+    }
+    const arrow = arrowKey(event);
+    if (!arrow || (!wall.value.length && !folderOpen.value)) {
+        return;
+    }
+    event.preventDefault();
+    const from = event.target.closest('[data-note]');
+    if (from) {
+        noteToward(from, arrow)?.focus();
+    } else if (folderOpen.value) {
+        folderEl.value.focusSend();
+    } else {
+        (noteEl(lastId) ?? wallEl.value.querySelector('[data-note]')).focus();
+    }
+}
+
+// Enter を押したままにすると、開いた先のボタン（「3 件を送信」など）まで続けて押してしまうので、2 回目からは止める
+function stopRepeat(event) {
+    if (event.repeat && ['Enter', ' '].includes(event.key) && event.target.closest('button, summary')) {
+        event.preventDefault();
+    }
+}
+
+onMounted(() => document.addEventListener('keydown', onKeydown));
+onUnmounted(() => document.removeEventListener('keydown', onKeydown));
 </script>
 
 <template>
-    <div class="board">
+    <div
+        class="board"
+        @keydown.capture="stopRepeat"
+    >
         <p
             v-if="!data && !error"
             class="page"
         >
-            読み込んでいます…
+            読み込み中…
         </p>
 
         <div
@@ -156,8 +240,8 @@ async function submit() {
             class="page"
             role="alert"
         >
-            <h1>{{ linkDead ? 'このページは見つかりません' : '読み込めませんでした' }}</h1>
-            <p>{{ linkDead ? '届いたメールやメッセージのリンクを、もう一度お確かめください。' : '時間をおいて、もう一度このページを開いてください。' }}</p>
+            <h1>{{ linkDead ? 'ページが見つかりません' : 'ページを読み込めませんでした' }}</h1>
+            <p>{{ linkDead ? 'リンクが正しいか確認してください。開けない場合は、開発担当者にお問い合わせください。' : '時間をおいて、もう一度お試しください。' }}</p>
         </div>
 
         <template v-else>
@@ -184,7 +268,7 @@ async function submit() {
                 <header :class="{ beside: notes.length }">
                     <h1>{{ projectName }}</h1>
                     <p v-if="deadlines.length === 1">
-                        {{ deadlines[0] }} まで
+                        回答期限：{{ deadlines[0] }}
                     </p>
                 </header>
 
@@ -202,17 +286,17 @@ async function submit() {
                     class="message"
                     role="alert"
                 >
-                    このリンクは使えなくなりました。開発者にご連絡ください
+                    このリンクは使用できなくなりました。開発担当者にお問い合わせください。
                 </p>
                 <p
                     v-if="!draftsKept"
                     class="message"
                     role="status"
                 >
-                    このページを閉じると、まだ送っていない答えは消えます
+                    このブラウザでは、入力した内容を保存できません。ページを閉じる前に送信してください。
                 </p>
                 <p v-if="!notes.length">
-                    今は質問がありません
+                    現在、回答が必要な質問はありません。
                 </p>
 
                 <h2
@@ -224,6 +308,7 @@ async function submit() {
                 <ol
                     ref="wallEl"
                     class="wall"
+                    @focusin="lastId = Number($event.target.dataset.note)"
                 >
                     <li
                         v-for="note in wall"
@@ -246,7 +331,7 @@ async function submit() {
                             <span
                                 v-if="deadlines.length > 1 && !isDead(note)"
                                 class="until"
-                            >{{ formatDeadline(note.expiresAt) }} まで</span>
+                            >回答期限：{{ formatDeadline(note.expiresAt) }}</span>
                             <span
                                 v-if="hasAnswer(note)"
                                 class="answer"
@@ -257,7 +342,7 @@ async function submit() {
                 </ol>
             </div>
 
-            <AnswerHelp />
+            <AnswerHelp ref="helpEl" />
             <AnswerNoteDialog
                 v-if="opened"
                 :key="opened.id"
@@ -373,6 +458,8 @@ h1 {
 }
 
 .note button {
+    /* キーで移ったとき、右上のフォルダの下に隠れない位置まで動かす */
+    scroll-margin: 110px 0 24px;
     display: flex;
     flex: 1;
     flex-direction: column;

@@ -1,19 +1,48 @@
 <script setup>
 // 右下の丸い「？」。押すと、絵の使い方と、困ったときの答えが出る
 import { nextTick, ref } from 'vue';
+import { arrowKey } from '../../utils/shortcutKey';
 import AnswerDialog from './AnswerDialog.vue';
 
 const FAQ = [
-    ['合う選択肢がない', '「ひとこと」に書いてください。'],
-    ['答えを直したい', '付箋をもう一度押して、選び直してください。フォルダの中の付箋は、押すと壁に戻ります。'],
-    ['すぐに答えられない質問がある', '答えた分だけ、先に送れます。残りは、同じリンクから後で送ってください。'],
-    ['途中で閉じてしまった', '同じ端末で、同じリンクを開いてください。答えは残っています。'],
-    ['「送れませんでした」と出た', '電波を確かめて、もう一度「送る」を押してください。'],
-    ['期限が過ぎた・送った答えを変えたい', '開発者にご連絡ください。'],
+    ['当てはまる選択肢がない', '「その他・補足」に入力してください。選択肢を選ばなくても送信できます。'],
+    ['回答を修正したい', '送信前であれば、付箋を開いて修正できます。「送信」の中にある付箋は、押すとボードに戻ります。'],
+    ['すぐに回答できない質問がある', '回答できた分だけ、先に送信できます。残りは、期限までに同じリンクから回答してください。'],
+    ['途中でページを閉じてしまった', '同じ端末とブラウザで、もう一度リンクを開いてください。お名前以外の入力内容は残っています。'],
+    ['送信できない', '通信環境を確認して、もう一度送信してください。入力した回答は残っています。'],
+    ['期限を過ぎた・送信後に修正したい', '開発担当者にお問い合わせください。'],
+];
+
+// キーの一覧は、マウスのある端末（キーボードのある PC）だけに出す。Windows は Ctrl、Mac は ⌘（Mac の Ctrl も効く）
+const KEYS = [
+    [['←', '↓', '↑', '→'], '移動'],
+    [['h', 'j', 'k', 'l'], '移動'],
+    [['Enter'], '開く'],
+    [['1', '〜', '9'], '選択肢を選ぶ'],
+    [['Ctrl', '/', '⌘', '+', 'Enter'], '送信内容を開く・送信'],
+    [['Esc'], '閉じる'],
+    [['?'], '使い方を開く'],
 ];
 
 const open = ref(false);
+defineExpose({
+    show: () => {
+        open.value = true;
+    },
+});
 const buttonEl = ref(null);
+
+// 困ったときの答えを、上下のキー（k・j も同じ）で移る。Enter で開くのは summary のもとの動き。いちばん上は見出しに戻る
+function onKeydown(event) {
+    const arrow = arrowKey(event);
+    if (!['ArrowUp', 'ArrowDown'].includes(arrow)) {
+        return;
+    }
+    event.preventDefault();
+    const stops = [...event.currentTarget.querySelectorAll('h2, summary')];
+    const index = Math.max(0, stops.indexOf(event.target));
+    stops[index + (arrow === 'ArrowDown' ? 1 : -1)]?.focus();
+}
 
 async function close() {
     open.value = false;
@@ -37,6 +66,7 @@ async function close() {
         v-if="open"
         class="help"
         title="使い方"
+        @keydown="onKeydown"
         @close="close"
     >
         <ol class="steps">
@@ -86,7 +116,7 @@ async function close() {
                         />
                     </g>
                 </svg>
-                押して選ぶ
+                付箋を押して回答
             </li>
             <li>
                 <svg
@@ -131,7 +161,7 @@ async function close() {
                         />
                     </g>
                 </svg>
-                フォルダを押す
+                「送信」を押す
             </li>
             <li>
                 <svg
@@ -178,9 +208,26 @@ async function close() {
                         />
                     </g>
                 </svg>
-                送る
+                確認して送信
             </li>
         </ol>
+        <dl class="keys">
+            <div
+                v-for="[keys, action] in KEYS"
+                :key="keys.join()"
+            >
+                <dt>
+                    <component
+                        :is="['〜', '/', '+'].includes(key) ? 'span' : 'kbd'"
+                        v-for="key in keys"
+                        :key="key"
+                    >
+                        {{ key }}
+                    </component>
+                </dt>
+                <dd>{{ action }}</dd>
+            </div>
+        </dl>
         <details
             v-for="[question, answer] in FAQ"
             :key="question"
@@ -254,6 +301,42 @@ async function close() {
     0% { translate: 14px 16px; }
     45%, 60%, 100% { translate: 0 0; }
     70% { translate: 0 3px; }
+}
+
+.keys {
+    display: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 16px;
+    margin-bottom: 22px;
+    font-size: 0.875rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .keys {
+        display: grid;
+    }
+}
+
+.keys div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    align-items: center;
+}
+
+.keys dt {
+    display: flex;
+    gap: 3px;
+}
+
+kbd {
+    min-width: 1.75rem;
+    padding: 1px 6px;
+    border: 1px solid var(--ink);
+    border-bottom-width: 3px;
+    font: inherit;
+    font-weight: 700;
+    text-align: center;
 }
 
 details {

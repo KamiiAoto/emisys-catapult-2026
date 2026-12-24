@@ -94,9 +94,9 @@ class AnswerLinkApiTest extends TestCase
         [$withoutOptions] = $this->sentQuestion(project: $project);
 
         $this->postJson("/api/answer/{$token}/questions/{$withOptions->id}")
-            ->assertJsonValidationErrors(['body' => '選択肢を選ぶか、「ひとこと」に書いてください。']);
+            ->assertJsonValidationErrors(['body' => '選択肢を選ぶか、「その他・補足」に入力してください。']);
         $this->postJson("/api/answer/{$token}/questions/{$withoutOptions->id}")
-            ->assertJsonValidationErrors(['body' => '「答え」に書いてください。']);
+            ->assertJsonValidationErrors(['body' => '「ご回答」に入力してください。']);
     }
 
     #[Test]
