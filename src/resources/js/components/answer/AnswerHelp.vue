@@ -116,7 +116,7 @@ async function close() {
                         />
                     </g>
                 </svg>
-                付箋を押して回答
+                付箋に回答
             </li>
             <li>
                 <svg
