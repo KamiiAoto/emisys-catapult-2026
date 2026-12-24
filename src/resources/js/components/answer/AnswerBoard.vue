@@ -1,0 +1,453 @@
+<script setup>
+// 付箋のボード（#233）。質問が黄色い付箋、お客様の答えがピンクの付箋になる。
+// 付箋を押すと開き、選ぶと閉じる。右上のフォルダに集めて、まとめて送る。
+// 出すのは質問文・選択肢・期限だけ。仮置きの理由やほかの候補は出さない（AI が質問文と選択肢に入れてある＝2026-12-08 の決定）
+import { computed, nextTick, ref } from 'vue';
+import { answerText, hasAnswer, isDead, useAnswerBoard } from '../../composables/useAnswerBoard';
+import { formatDeadline } from '../../utils/datetime';
+import AnswerFolder from './AnswerFolder.vue';
+import AnswerHelp from './AnswerHelp.vue';
+import AnswerNoteDialog from './AnswerNoteDialog.vue';
+
+const props = defineProps({
+    token: { type: String, required: true },
+});
+
+const {
+    data, error, notes, wall, box, ready, sent, answered, blank, sending, draftsKept, write, put, takeOut, gather, send,
+} = useAnswerBoard(`/api/answer/${props.token}`);
+
+const projectName = computed(() => data.value?.data.project_name ?? '');
+const linkDead = computed(() => error.value?.status === 404);
+
+// 期限は質問ごと。全部同じなら上に 1 つだけ、違えば付箋ごとに出す
+const deadlines = computed(() => [...new Set(notes.value.filter((n) => !n.sent && !isDead(n)).map((n) => formatDeadline(n.expiresAt)))]);
+
+const TAGS = { expired: '期限切れ', answered: '回答済み', closed: '取り下げ', link: '送れません' };
+
+const name = ref('');
+const message = ref('');
+const folderOpen = ref(false);
+const opened = ref(null);
+// 何も答えずに「送る」を押したとき：最初の空の付箋を、注意の文と一緒に開く。答えたら、そのままフォルダに入れる
+const asking = ref(false);
+
+const wallEl = ref(null);
+const messageEl = ref(null);
+const folderEl = ref(null);
+const noteEl = (id) => wallEl.value?.querySelector(`[data-note="${id}"]`);
+
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+// 付箋が壁とフォルダの間を動いて見えるように、画面の変化をつなぐ。使えないブラウザでは、すぐに変わる
+async function move(change) {
+    const update = async () => {
+        change();
+        await nextTick();
+    };
+    if (!document.startViewTransition || calm.matches) {
+        await update();
+        return;
+    }
+    await document.startViewTransition(update).updateCallbackDone;
+}
+
+// 付箋を閉じた直後の押し間違い（選択肢を続けて 2 回押したとき、下の別の付箋に当たる）を開かない
+const JUST_CLOSED_MS = 500;
+let closedAt = -Infinity;
+
+function open(note, event) {
+    if (event?.detail && performance.now() - closedAt < JUST_CLOSED_MS) {
+        return;
+    }
+    opened.value = note;
+}
+
+// from：選んだ選択肢（書いただけなら書いた欄）があった場所。そこから付箋へ、答えが飛んで貼られる
+async function close(from) {
+    const note = opened.value;
+    const toFolder = asking.value && hasAnswer(note) && !isDead(note);
+    opened.value = null;
+    asking.value = false;
+    closedAt = performance.now();
+    if (toFolder) {
+        put(note);
+    }
+    await nextTick();
+    if (note.boxed) {
+        folderEl.value.focus();
+        return;
+    }
+    const el = noteEl(note.id);
+    el?.focus({ preventScroll: true });
+    const answer = el?.querySelector('[data-answer]');
+    if (from && answer && !calm.matches) {
+        const to = answer.getBoundingClientRect();
+        answer.animate(
+            [{ translate: `${from.left - to.left}px ${from.top - to.top}px` }, { translate: '0 0' }],
+            { duration: 300, easing: 'cubic-bezier(.3,.7,.3,1)' },
+        );
+    }
+}
+
+async function toggleFolder() {
+    if (folderOpen.value) {
+        folderOpen.value = false;
+        return;
+    }
+    message.value = '';
+    await move(() => {
+        gather();
+        folderOpen.value = true;
+    });
+    folderEl.value?.focusSend();
+}
+
+async function backToWall(note) {
+    await move(() => takeOut(note));
+    noteEl(note.id)?.focus({ preventScroll: true });
+}
+
+async function submit() {
+    if (sending.value) {
+        return;
+    }
+    if (!ready.value.length) {
+        if (answered.value.length) {
+            await move(gather);
+        } else if (blank.value.length) {
+            asking.value = true;
+            opened.value = blank.value[0];
+        }
+        return;
+    }
+    message.value = '';
+    const { ok, ng } = await send(name.value);
+    const left = answered.value.length;
+    message.value = !ng.length && !wall.value.length
+        ? '送りました。ありがとうございました'
+        : [
+            ok.length && `${ok.length} 枚を送りました`,
+            ng.length && `${ng.length} 枚は送れませんでした`,
+            left && `答えた付箋が ${left} 枚残っています`,
+        ].filter(Boolean).join('。');
+    if (ng.length) {
+        await nextTick();
+        folderEl.value?.focusNote(ng[0].id);
+        return;
+    }
+    folderOpen.value = false;
+    await nextTick();
+    window.scrollTo(0, 0);
+    messageEl.value?.focus({ preventScroll: true });
+}
+</script>
+
+<template>
+    <div class="board">
+        <p
+            v-if="!data && !error"
+            class="page"
+        >
+            読み込んでいます…
+        </p>
+
+        <div
+            v-else-if="!data"
+            class="page"
+            role="alert"
+        >
+            <h1>{{ linkDead ? 'このページは見つかりません' : '読み込めませんでした' }}</h1>
+            <p>{{ linkDead ? '届いたメールやメッセージのリンクを、もう一度お確かめください。' : '時間をおいて、もう一度このページを開いてください。' }}</p>
+        </div>
+
+        <template v-else>
+            <AnswerFolder
+                v-if="notes.length"
+                ref="folderEl"
+                v-model:name="name"
+                :open="folderOpen"
+                :box="box"
+                :ready="ready.length"
+                :can-send="ready.length + answered.length + blank.length > 0"
+                :calling="answered.length > 0 && !ready.length"
+                :sent="sent"
+                :sending="sending"
+                :message="folderOpen ? message : ''"
+                @toggle="toggleFolder"
+                @close="folderOpen = false"
+                @send="submit"
+                @back="backToWall"
+                @view="open"
+            />
+
+            <div class="page">
+                <header :class="{ beside: notes.length }">
+                    <h1>{{ projectName }}</h1>
+                    <p v-if="deadlines.length === 1">
+                        {{ deadlines[0] }} まで
+                    </p>
+                </header>
+
+                <p
+                    v-show="message && !folderOpen"
+                    ref="messageEl"
+                    class="message"
+                    role="status"
+                    tabindex="-1"
+                >
+                    {{ folderOpen ? '' : message }}
+                </p>
+                <p
+                    v-if="linkDead"
+                    class="message"
+                    role="alert"
+                >
+                    このリンクは使えなくなりました。開発者にご連絡ください
+                </p>
+                <p
+                    v-if="!draftsKept"
+                    class="message"
+                    role="status"
+                >
+                    このページを閉じると、まだ送っていない答えは消えます
+                </p>
+                <p v-if="!notes.length">
+                    今は質問がありません
+                </p>
+
+                <h2
+                    v-if="wall.length"
+                    class="sr-only"
+                >
+                    質問 {{ wall.length }} 件
+                </h2>
+                <ol
+                    ref="wallEl"
+                    class="wall"
+                >
+                    <li
+                        v-for="note in wall"
+                        :key="note.id"
+                        class="note"
+                        :class="{ dead: isDead(note) }"
+                        :style="{ viewTransitionName: `note-${note.id}` }"
+                    >
+                        <button
+                            type="button"
+                            :data-note="note.id"
+                            aria-haspopup="dialog"
+                            @click="open(note, $event)"
+                        >
+                            <span
+                                v-if="isDead(note)"
+                                class="tag"
+                            >{{ TAGS[note.err] }}</span>
+                            <span class="question">{{ notes.indexOf(note) + 1 }}．{{ note.question }}</span>
+                            <span
+                                v-if="deadlines.length > 1 && !isDead(note)"
+                                class="until"
+                            >{{ formatDeadline(note.expiresAt) }} まで</span>
+                            <span
+                                v-if="hasAnswer(note)"
+                                class="answer"
+                                data-answer
+                            ><span>{{ answerText(note) }}</span></span>
+                        </button>
+                    </li>
+                </ol>
+            </div>
+
+            <AnswerHelp />
+            <AnswerNoteDialog
+                v-if="opened"
+                :key="opened.id"
+                :note="opened"
+                :asking="asking"
+                @write="write(opened, $event)"
+                @close="close"
+            />
+        </template>
+    </div>
+</template>
+
+<style scoped>
+/* 色はここだけに書く。中の部品（フォルダ・開いた付箋・使い方）も、この変数を使う */
+.board {
+    --wall: #a3c9c2;
+    --ink: #14211f;
+    --note: #ffe45c;
+    --answer: #ffc4d3;
+    --folder: #17332f;
+    --red: #8c1610;
+    --hand: 600 1.1875rem/1.5 'Klee One', 'Hiragino Maru Gothic ProN', 'BIZ UDPGothic', cursive;
+
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: clip;
+    background: var(--wall);
+    color: var(--ink);
+    font-weight: 500;
+    line-height: 1.7;
+}
+
+/* :where：中の部品が、それぞれの色や「枠なし」で上書きできるように弱くする */
+:where(.board) :deep(:focus-visible) {
+    outline: 3px solid var(--ink);
+    outline-offset: 3px;
+}
+
+.board :deep(button:not(:disabled)) {
+    cursor: pointer;
+}
+
+.page {
+    max-width: 1240px;
+    margin: auto;
+    padding: 28px 28px 96px;
+}
+
+header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: end;
+    gap: 4px 32px;
+    min-height: 66px;
+    margin-bottom: 20px;
+}
+
+/* 右上のフォルダと重ならないように空ける */
+header.beside {
+    padding-inline-end: 8.5rem;
+}
+
+h1 {
+    font-size: 1.75rem;
+    font-weight: 900;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.message {
+    margin-bottom: 20px;
+    padding: 14px 20px;
+    background: #fff;
+    font-size: 1.125rem;
+    font-weight: 700;
+}
+
+.wall {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr));
+    gap: 22px;
+}
+
+.note {
+    position: relative;
+    display: flex;
+    min-height: 14rem;
+    background: var(--note);
+    box-shadow: 0 1px 0 #0002, 0 14px 14px -10px #14211f80;
+}
+
+.note:hover {
+    box-shadow: 0 1px 0 #0002, 0 20px 18px -10px #14211f99;
+}
+
+.note:nth-child(5n + 1) { rotate: -1.2deg; }
+.note:nth-child(5n + 2) { rotate: 0.9deg; }
+.note:nth-child(5n + 4) { rotate: 1.5deg; }
+.note:nth-child(5n) { rotate: -0.6deg; }
+
+.note::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 26px;
+    background: #00000012;
+    pointer-events: none;
+}
+
+.note.dead {
+    background: #dcdccf;
+}
+
+.note button {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 36px 14px 12px;
+    font-weight: 700;
+    line-height: 1.5;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+
+.note button:focus-visible {
+    outline-offset: -4px;
+}
+
+.question,
+.answer span {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+    white-space: pre-line;
+}
+
+.until {
+    font-size: 0.8125rem;
+}
+
+.tag {
+    align-self: start;
+    padding: 0 8px;
+    background: #fff;
+    font-size: 0.875rem;
+}
+
+.answer {
+    z-index: 1;
+    margin: auto -2px 4px 10px;
+    padding: 8px 10px;
+    background: var(--answer);
+    box-shadow: 0 1px 0 #0002, 0 7px 8px -5px #14211f90;
+    font: var(--hand);
+    rotate: 1.4deg;
+}
+
+.answer span {
+    -webkit-line-clamp: 3;
+}
+
+@media (max-width: 860px) {
+    .page {
+        padding: 20px 16px 88px;
+    }
+
+    header.beside {
+        padding-inline-end: 7rem;
+    }
+
+    h1 {
+        font-size: 1.5rem;
+    }
+
+    .wall {
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+        gap: 14px;
+    }
+
+    .note {
+        min-height: 13.25rem;
+    }
+
+    .note button {
+        padding-inline: 10px;
+        font-size: 0.9375rem;
+    }
+}
+</style>

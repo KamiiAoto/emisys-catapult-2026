@@ -53,7 +53,7 @@ const routes = [
         path: '/answer/:token',
         name: 'answer.show',
         component: () => import('./pages/AnswerPage.vue'),
-        meta: { layout: 'plain', public: true, title: 'ご回答のお願い' },
+        meta: { layout: 'board', public: true, title: 'ご回答のお願い' },
     },
     // 共通の部品の見本。開発中（npm run dev）だけ開ける
     ...(import.meta.env.DEV

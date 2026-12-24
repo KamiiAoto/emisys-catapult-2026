@@ -149,4 +149,16 @@ class Project extends Model
             ->orderBy('questions.sent_at')
             ->orderBy('questions.id');
     }
+
+    /**
+     * お客様の回答が届いた質問（docs/api.md 8-1 の answered_question_ids）
+     *
+     * @return HasManyThrough<Question, Kari, $this>
+     */
+    public function answeredQuestions(): HasManyThrough
+    {
+        return $this->hasManyThrough(Question::class, Kari::class)
+            ->whereHas('answer')
+            ->orderBy('questions.id');
+    }
 }

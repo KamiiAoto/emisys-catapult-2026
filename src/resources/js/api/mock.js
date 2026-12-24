@@ -138,6 +138,7 @@ function answerExample(url, name) {
 
 function showAnswerForm(json, url) {
     json.data.questions = url.endsWith('/empty') ? [] : json.data.questions.filter((q) => !answeredQuestionIds.has(q.id));
+    json.data.answered_question_ids.push(...answeredQuestionIds);
 }
 
 // 回答の後に返す中身（8-2）を、送った中身にする（例の answer/store は「B を選んだ」で決まっているので）。
@@ -159,7 +160,8 @@ async function storeAnswer(json, url, { body, example }) {
 
 // 8-2 で確かめること（サーバの AnswerController::validated と同じ文）
 const ANSWER_ERRORS = {
-    required: '選択肢を選ぶか、自由記述の欄に書いてください。',
+    required: '選択肢を選ぶか、「ひとこと」に書いてください。',
+    requiredNoOptions: '「答え」に書いてください。',
     optionNotInteger: '選択肢の形が違います。',
     optionNotInQuestion: 'この質問の選択肢から選んでください。',
     bodyNotText: '自由記述は文字で入力してください。',
@@ -184,6 +186,7 @@ function answerInput(body, options) {
     const text = read('body');
     const name = read('respondent_name');
     const optionId = optionValue === null ? null : phpInteger(optionValue);
+    const required = options.length ? ANSWER_ERRORS.required : ANSWER_ERRORS.requiredNoOptions;
     const errors = {};
     const add = (key, message) => {
         errors[key] = [...(errors[key] ?? []), message];
@@ -192,7 +195,7 @@ function answerInput(body, options) {
         add('question_option_id', ANSWER_ERRORS.optionNotInteger);
     }
     if (!filled(text) && !filled(optionValue)) {
-        add('question_option_id', ANSWER_ERRORS.required);
+        add('question_option_id', required);
     }
     if (text !== null && typeof text !== 'string') {
         add('body', ANSWER_ERRORS.bodyNotText);
@@ -201,7 +204,7 @@ function answerInput(body, options) {
         add('body', ANSWER_ERRORS.bodyTooLong);
     }
     if (!filled(optionValue) && !filled(text)) {
-        add('body', ANSWER_ERRORS.required);
+        add('body', required);
     }
     if (name !== null && typeof name !== 'string') {
         add('respondent_name', ANSWER_ERRORS.nameNotText);
