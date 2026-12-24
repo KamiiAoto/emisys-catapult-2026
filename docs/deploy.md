@@ -48,7 +48,8 @@ feature/… ──PR──▶ develop ──PR（節目ごと）──▶ main �
 | `SANCTUM_STATEFUL_DOMAINS` | 公開先のアドレス（`https://` を付けない。例：`xxxx.laravel.cloud`）。画面からの API にログインのクッキーを使うため（`docs/api.md` 4章） |
 | `DB_QUEUE_RETRY_AFTER` | `360`（`.env.example` と同じ）。ワーカーの時間切れ（300 秒）より長くする。短いと、長い取込みを別のワーカーが拾い直して 2 回動く |
 | `AI_PROVIDER`・`AI_MODEL`・`AI_API_KEY` | 質問案の AI（A1）。`groq`・`openai/gpt-oss-120b`・Groq の API キー（`config/ai.php`）。どれかが空なら AI は呼ばず、7-1 は `not_configured` を返す（ただし、送るコードの 1 行を 1 つに選べない仮置きは `invalid_input`。`docs/api.md` 7-1）。キーは手元の `.env` の値を使い回さず、公開用に作る |
-| `AI_TIMEOUT_SECONDS`・`AI_MONTHLY_LIMIT` | 空なら 30（秒）・100（プロジェクトごとの月の回数）。月の回数は、返事を待っている頼みもキャッシュで数えるので、`CACHE_STORE` は `database`（`.env.example` と同じ）か `redis` にする（`file`・`array` では、同時に来た頼みを数えそこねる） |
+| `AI_TIMEOUT_SECONDS`・`AI_MONTHLY_LIMIT` | 空なら 30（秒）・100（プロジェクトごとの月の回数）。回数は、返事を待っている頼みもキャッシュで数えるので、`CACHE_STORE` は `database`（`.env.example` と同じ）か `redis` にする（`file`・`array` では、同時に来た頼みを数えそこねる） |
+| `AI_DAILY_LIMIT_PER_USER`・`AI_DAILY_LIMIT` | 空なら 20（1 人の 1 日の回数）・90（アプリ全体の 1 日の回数）。日本時間の 0 時に 0 へ戻る。Groq の無料枠は組織全体で 1 日 100 回で、手元で使った分もそこに入る（手元と公開先の回数は、別々に数える） |
 
 - `APP_KEY` は、Custom の欄にすでに入っていればそのままでよい。なければ手元で `docker compose exec app php artisan key:generate --show` を実行し、出てきた `base64:…` を貼る。開発用の `.env` の値は使い回さない。
 - Custom に Injected と同じ名前を書くと上書きになる（画面に「You are overwriting … injected variable」と出る）。わざと変えるとき以外は書かない。`SESSION_DRIVER=database` はわざと上書きしている（セッションを DB に置く前提で作っているため）。

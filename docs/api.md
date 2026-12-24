@@ -545,7 +545,7 @@ AI で作れなかったとき（503）：例＝[`questions/generate-failed.json
   - `invalid_input`：送る説明かコードの 1 行が空・見えない文字だけ・コードが 2 行以上、または場所を 1 つに選べない。外へは送らない。`ai_requests.input_hash` は空にする。
     - 送る 1 行は、その仮置きが最後に見つかった取込み（`succeeded` だけ）の場所から取る。取り込み直して見つからなくなった仮置きは、前に見つかった取込みの 1 行になる。
     - その取込みに場所が 2 か所以上あるとき・目印だけが消えているとき・場所が無いときは、選べないとする（どれか 1 つを選ぶことはしない）。このときは、AI の設定が無くても `not_configured` ではなくこの値になる。
-  - `budget_exceeded`：そのプロジェクトの、その月（日本時間の暦月）の回数が上限（`AI_MONTHLY_LIMIT`。既定 100）に達した。数えるのは `ai_requests` のうち `not_configured`・`invalid_input`・`budget_exceeded` 以外の行と、AI の返事を待っている頼み。外へは送らない。
+  - `budget_exceeded`：次の 3 つのどれかの回数が上限に達した。プロジェクトごとの月（`AI_MONTHLY_LIMIT`。既定 100）、利用者ごとの 1 日（`AI_DAILY_LIMIT_PER_USER`。既定 20）、アプリ全体の 1 日（`AI_DAILY_LIMIT`。既定 90）。月も日も日本時間で区切る。1 日の分は、AI に送った回数をキャッシュで数える（失敗した返事も 1 回。送らずに終わった分は数えない）。月の分で数えるのは `ai_requests` のうち `not_configured`・`invalid_input`・`budget_exceeded` 以外の行と、AI の返事を待っている頼み。外へは送らない。
   - `timeout`：`AI_TIMEOUT_SECONDS`（既定 30 秒）待っても返事が来ない。
   - `provider_error`：AI の API につながらない・エラーを返した・返事に本文がない。理由（「HTTP 401」などの番号）は、`ai_requests` ではなくアプリのログに warning で残す（#194）。401 はキー、404 はモデル名、429 は使いすぎ。
   - `invalid_output`：返事の形が違う。キーは `draft_question`・`suggested_options`・`warnings` の 3 つちょうど（重なったキーも違反）。質問文は 1〜10000 文字、選択肢は 0〜26 個で、1 つずつ `label`（1〜1000 文字）・`value`・`kind`（`suggested`）の 3 つちょうど。見えない文字・空白だけの文は空とみなす。生の返事が 1 MiB を超えたら読まない。

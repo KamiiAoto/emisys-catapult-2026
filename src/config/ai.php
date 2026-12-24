@@ -15,4 +15,7 @@ return [
     'timeout_seconds' => is_numeric(env('AI_TIMEOUT_SECONDS')) ? (int) env('AI_TIMEOUT_SECONDS') : 30,
     // プロジェクトごと・日本時間の暦月ごとに、AI を呼んでよい回数（決定ログ 12/12）。0 なら呼ばない
     'monthly_limit' => is_numeric(env('AI_MONTHLY_LIMIT')) ? (int) env('AI_MONTHLY_LIMIT') : 100,
+    // 日本時間の 1 日に、AI を呼んでよい回数。1 人の分と、アプリ全体の分（Groq の無料枠は、組織全体で 1 日 100 回）。0 なら呼ばない
+    'daily_limit_per_user' => is_numeric(env('AI_DAILY_LIMIT_PER_USER')) ? (int) env('AI_DAILY_LIMIT_PER_USER') : 20,
+    'daily_limit' => is_numeric(env('AI_DAILY_LIMIT')) ? (int) env('AI_DAILY_LIMIT') : 90,
 ];
