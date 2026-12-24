@@ -159,7 +159,7 @@ onUnmounted(() => {
                     @submit.prevent
                 >
                     <label>
-                        お名前
+                        お名前（任意）
                         <input
                             v-model="name"
                             type="text"
