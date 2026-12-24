@@ -197,7 +197,7 @@ class ImportApiTest extends TestCase
             ->assertJsonPath('data.status', 'failed')
             ->assertJsonPath('data.marker_count', 0)
             ->assertJsonPath('data.warnings', []);
-        $this->assertStringContainsString('読む権限がありません', $show->json('data.error_message'));
+        $this->assertStringContainsString('見る権限がありません', $show->json('data.error_message'));
         $this->assertMatchesApiExample('imports/store', $show);
         $this->assertSame(0, Kari::count());
     }
