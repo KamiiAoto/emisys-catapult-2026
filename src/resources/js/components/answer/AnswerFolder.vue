@@ -139,7 +139,7 @@ onUnmounted(() => {
                             :data-boxed="note.id"
                             @click="press(note, $event)"
                         >
-                            <span class="sr-only">{{ isDead(note) ? '開く' : '付箋をボードに戻す' }}</span>
+                            <span class="sr-only">{{ isDead(note) ? '開く' : '付箋を元の場所に戻す' }}</span>
                             <span
                                 v-if="note.err"
                                 class="why"
@@ -272,13 +272,16 @@ onUnmounted(() => {
     position: absolute;
     top: calc(100% + 10px);
     right: 0;
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 16px;
     width: min(22.5rem, calc(100vw - 32px));
     max-height: calc(100dvh - 100% - 48px);
     padding: 20px;
     overflow: auto;
     overscroll-behavior: contain;
+    /* キーで移った付箋が、下に留まる「送信」に隠れないようにする */
+    scroll-padding-bottom: 96px;
     background: var(--folder);
     color: #fff;
     box-shadow: 0 30px 40px -12px #000a;
@@ -360,6 +363,7 @@ onUnmounted(() => {
 }
 
 .slot {
+    flex: none;
     width: 132px;
     height: 88px;
     margin: 14px auto;
@@ -367,9 +371,9 @@ onUnmounted(() => {
     rotate: -2deg;
 }
 
+/* 中の「送信」を、form の高さに縛られずにフォルダの下端へ留める */
 form {
-    display: grid;
-    gap: 16px;
+    display: contents;
 }
 
 input {
@@ -382,13 +386,18 @@ input {
     color: var(--ink);
 }
 
+/* 付箋が多くても、いつも見えるように下に留める。影は、後ろを通る付箋を隠すための縁 */
 .go {
+    position: sticky;
+    bottom: -4px;
+    flex: none;
     min-height: 56px;
     padding: 6px 20px;
     background: var(--note);
     color: var(--ink);
     font-size: 1.1875rem;
     font-weight: 900;
+    box-shadow: 0 0 0 16px var(--folder);
 }
 
 .go:hover {

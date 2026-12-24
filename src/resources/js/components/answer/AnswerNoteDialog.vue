@@ -20,7 +20,7 @@ const textEl = ref(null);
 const warning = ref('');
 
 // 開いた直後と選んだ直後は、続けて押した 2 回目を受け付けない（付箋を 2 回押して開いたとき、下の選択肢に当たる）
-const DOUBLE_MS = 400;
+const DOUBLE_MS = 500;
 const CLOSE_MS = 380;
 const shownAt = performance.now();
 let chosenAt = -Infinity;

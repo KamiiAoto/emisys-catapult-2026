@@ -19,13 +19,30 @@ function close() {
 }
 defineExpose({ close });
 
-function closeOutside(event) {
+// 開いた直後は、続けて押した 2 回目を受け付けない（付箋を 2 回押して開いたとき、窓の外や × に当たる）。キーで押したとき（detail が 0）は別
+const DOUBLE_MS = 500;
+const shownAt = performance.now();
+const isDoublePress = (event) => Boolean(event.detail) && performance.now() - shownAt < DOUBLE_MS;
+
+function shut(event) {
+    if (!isDoublePress(event)) {
+        close();
+    }
+}
+
+function isOutside(event) {
     if (event.target !== el.value) {
-        return;
+        return false;
     }
     const box = el.value.getBoundingClientRect();
-    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) {
-        close();
+    return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+}
+
+// 押し始めも外だったときだけ閉じる（欄の文字をなぞって選び、窓の外で離したときは閉じない）
+let pressedOutside = false;
+function closeOutside(event) {
+    if (pressedOutside && isOutside(event)) {
+        shut(event);
     }
 }
 
@@ -41,13 +58,14 @@ onMounted(() => {
         :aria-labelledby="titleId"
         @cancel="emit('before-close')"
         @close="emit('close')"
+        @pointerdown="pressedOutside = isOutside($event)"
         @click="closeOutside"
     >
         <button
             type="button"
             class="shut"
             aria-label="閉じる"
-            @click="close"
+            @click="shut"
         >
             ×
         </button>
