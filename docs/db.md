@@ -52,6 +52,8 @@ erDiagram
         text description "説明（空でもよい）"
         string repository_url "GitHub のリポジトリの URL（空でもよい。取り込むときに入れられる）"
         bigint created_by FK "users"
+        text answer_token "お客様用の回答 URL のトークン（暗号化して保存。後から見せるため）"
+        char answer_token_hash UK "回答 URL のトークンの SHA-256（URL から探すため）"
     }
     imports {
         bigint id PK
@@ -108,8 +110,8 @@ erDiagram
         bigint created_by FK "users"
         bigint sent_by FK "users（送信＝承認。送るまで空）"
         datetime sent_at "送信日時（送るまで空）"
-        char answer_token_hash UK "回答 URL のトークンの SHA-256（送るまで空）"
-        datetime answer_token_expires_at "回答 URL の期限（送るまで空）"
+        char answer_token_hash UK "使わない（質問ごとの URL をやめた。#231。前の値が残っている行がある）"
+        datetime answer_token_expires_at "質問の期限（送るまで空）"
     }
     question_options {
         bigint id PK
@@ -191,7 +193,7 @@ erDiagram
 |---|---|---|
 | `users` | 開発者（お客様はログインしないので入らない）。GitHub でログインした人と、そのトークン | B1 #20 |
 | `project_user` | プロジェクトのメンバー。役割は持たない。作った人も入れる | B2 #21 |
-| `projects` | お客様の案件。取り込む GitHub のリポジトリ | B2 #21 |
+| `projects` | お客様の案件。取り込む GitHub のリポジトリと、お客様用の回答 URL | B2 #21・#231 |
 | `imports` | 取込み 1 回ごとの記録（成功も失敗も残す） | K2 #30 |
 | `karis` | 仮置き（目印の番号 1 つにつき 1 行） | B3 #22 |
 | `kari_locations` | 取込みごとの、目印の場所・抜粋・ハッシュ | K2 #30・K3 #31 |
@@ -209,6 +211,7 @@ erDiagram
 |---|---|---|
 | `users` | `unique(github_id)`、`unique(email)`、索引 `github_login` | 1 つの GitHub のアカウントに 1 人。パスワードの列は持たない（§7）。`email` は空（NULL）でもよい（GitHub に確かめたメールが 1 つもない人がいるため。NULL は一意の比べる対象にならないので、何行あってもよい）。`github_login` は表示用で、次にログインするまで古い名前のままになる。GitHub のユーザー名は変えられ、ほかの人が後から使うこともあるので一意にしない。メンバーを名前で足すとき（API 5-4）は `github_login` では探さず、GitHub にその名前の今の持ち主の id を聞き、`github_id` で探す（Issue #90・PR #92。索引 `github_login` は残っているが、探すのには使っていない） |
 | `project_user` | 主キー `(project_id, user_id)` | プロジェクトを作ったときに、作った人の行も作る |
+| `projects` | `unique(answer_token_hash)` | 回答 URL はプロジェクトに 1 つ。作ったときに入れる。2 列とも空にできるのは、列を足す前からある行（マイグレーションで作る）と、本番の切り替え中に前の版が作った行（詳細を開くか質問を送ったときに作る）のため |
 | `karis` | `unique(project_id, code)`、索引 `(project_id, status)` | 番号はプロジェクトの中で一意。`first_import_id` は空にできない（仮置きは必ず取込みから生まれる） |
 | `kari_status_histories` | 索引 `(kari_id, created_at)` | 状態を変える処理は 1 か所（例：`Kari::changeStatus()`）にまとめ、そこで必ず 1 行足す |
 | `kari_locations` | 索引 `(import_id, kari_id)`。一意なし | 同じ取込みに同じ仮置きが 2 行ありうる（同じ番号が 2 か所＝`duplicate_code`） |
@@ -298,11 +301,11 @@ stateDiagram-v2
     fixed --> answered: 開発者が取り消す（押し間違い・直っていなかった）
     fixed --> [*]
 ```
-- 質問は 1 往復で終わる：回答が入ったら質問は `closed` になり、回答 URL も使えなくなる。
+- 質問は 1 往復で終わる：回答が入ったら質問は `closed` になり、その質問にはもう答えられない。回答 URL はプロジェクトのものなので、残りの質問に使える。
 - 終わっていない質問（`draft`・`sent`）は、仮置き 1 つにつき 1 つまで。2 つ目を作るには、1 つ目を取り下げるか、答えてもらう。
 - お客様の回答は、`answers` を足す・質問を `closed`・仮置きを `answered`・履歴を足す、の 4 つを 1 つのトランザクションで行う。
 - AI で作っている間に下書きが変わったときの扱い（後から返った案で上書きしない条件）は A1・A2 で決める。DB は `questions.ai_request_id` と `updated_at` で確かめられる形にしてある。
-- 回答 URL は送ったときの返事でだけ見せる。DB にはハッシュしか持たないので、あとから見せることはできない。コピーしそこねたら、取り下げて作り直す（2026-12-08 の決定）。
+- 回答 URL はプロジェクトに 1 つで、期限は無い。メンバーは後からいつでも見られ、作り直すと古い URL は使えなくなる（#219・#231。「送ったときの返事でだけ見せる」とした 2026-12-08 の決定を変えた）。後から見せるため、`projects.answer_token` に Laravel の `encrypted` キャストで暗号化して持つ。`APP_KEY` が変わると読めなくなるので、そのときは作り直す（ハッシュで探すので、配った URL はそのまま開ける）。
 - 履歴の `cause`：`import`（取込みで作った・取込みで直ったと分かった＝§4 の 9）／`question_sent`（送信）／`question_withdrawn`（取り下げ）／`answered`（お客様の回答）／`manual`（開発者の操作：修正済みにする・取り消す）。`import`・`answered` のときは `changed_by` が空。
 - AI の案を採らないときは、作り直す（新しい `ai_requests`）か、手で書く。「却下」は記録せず、「送信＝承認」とする。
 
@@ -375,3 +378,4 @@ stateDiagram-v2
 | 2026-12-15 | レビューでもらった任意の直しを入れた（Issue #94）。メンバーを名前で足すときは `github_login` ではなく `github_id` で探すことを §3・§9 に書いた（PR #92）。§3 の読む側が使う run に `extractor_version` が `legacy` でない条件を足した（PR #112、`GraphRun::latestPublished()` と同じ）。列は変えない |
 | 2026-12-16 | §3 に、公開する run の `coverage_detail` が持つ形（`unsupported`・`unresolved_references` の一覧など）を書いた。G5 の読む側（PR #121）がこの形を求め、満たさない run は 500 になるため（#121 のレビュー）。`complete_for_declared_scope` でも `diagnostics` が空とは限らないことも書いた。列は変えない |
 | 2026-12-19 | §4 に 9（X2 #44・PR #158・担当B：回答の後に git の差分で直ったかを判定し、`fixed` にする）を足し、§4 の 8・§5・§6 をそろえた。列は変えない |
+| 2026-12-24 | #231（#219 のサブ Issue）で、回答 URL を質問ごとからプロジェクトに 1 つへ変えた。`projects` に `answer_token`・`answer_token_hash` を足した（§1・§3・§6）。`questions.answer_token_hash` は残すが使わない。`answer_token_expires_at` は質問の期限として使い続ける |

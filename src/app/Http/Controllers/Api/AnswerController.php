@@ -10,6 +10,7 @@ use App\Http\Resources\AnswerFormResource;
 use App\Http\Resources\AnswerResource;
 use App\Models\Answer;
 use App\Models\Kari;
+use App\Models\Project;
 use App\Models\Question;
 use App\Support\AnswerLink;
 use Illuminate\Http\JsonResponse;
@@ -23,26 +24,25 @@ use Illuminate\Validation\ValidationException;
 class AnswerController extends Controller
 {
     /**
-     * 8-1 質問を見る。無いリンクは 404、使えないリンクは 410（理由つき）
+     * 8-1 答えられる質問を全部見る。無いリンクは 404。質問が 1 つも無くても 200（空の一覧）
      */
     public function show(string $token): AnswerFormResource
     {
-        $question = AnswerLink::find($token);
-        AnswerLink::ensureUsable($question);
-
-        return new AnswerFormResource($question);
+        return new AnswerFormResource(AnswerLink::find($token)->load('openQuestions.options'));
     }
 
     /**
      * 8-2 回答する。質問を closed、仮置きを asked → answered にして、履歴（cause = answered）を足す。
      *
-     * - リンクを先に確かめ（404・410）、そのあとで中身を確かめる（422）。使えないリンクに 422 を返さないため
+     * - リンクと質問を先に確かめ（404・410）、そのあとで中身を確かめる（422）。答えられない質問に 422 を返さないため
+     * - ほかのプロジェクトの質問と、まだ送っていない下書きは 404（あることも知らせない）
      * - 仮置き → 質問の順にロックし、読み直した質問をもう一度 ensureUsable() に渡す。
      *   同時に 2 回送られても、2 回目は 410（answered）になる（B6 #95 の約束）
      */
-    public function store(Request $request, string $token): JsonResponse
+    public function store(Request $request, string $token, string $question): JsonResponse
     {
-        $question = AnswerLink::find($token);
+        // int で受けると、桁の大きすぎる番号が 500 になる。(int) なら上限の値になり、見つからない（404）
+        $question = $this->sentQuestion(AnswerLink::find($token), (int) $question);
         AnswerLink::ensureUsable($question);
 
         $input = $this->validated($request, $question);
@@ -66,6 +66,15 @@ class AnswerController extends Controller
         });
 
         return (new AnswerResource($answer->load('option')))->response()->setStatusCode(201);
+    }
+
+    private function sentQuestion(Project $project, int $id): Question
+    {
+        return Question::query()
+            ->whereKey($id)
+            ->whereRelation('kari', 'project_id', $project->getKey())
+            ->where('status', '!=', QuestionStatus::Draft->value)
+            ->first() ?? abort(404, 'この質問は見つかりません。');
     }
 
     /**

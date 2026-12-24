@@ -24,6 +24,7 @@
 | [`projects/index.json`](../src/resources/api-examples/projects/index.json) | 5-1 プロジェクトの一覧 |
 | [`projects/show.json`](../src/resources/api-examples/projects/show.json) | 5-3 詳細（取り込んだ後） |
 | [`projects/show-not-imported.json`](../src/resources/api-examples/projects/show-not-imported.json) | 5-2 作る・5-3 詳細（まだ取り込んでいない） |
+| [`projects/answer-link.json`](../src/resources/api-examples/projects/answer-link.json) | 5-8 お客様用の回答リンクを作り直す |
 | [`members/store.json`](../src/resources/api-examples/members/store.json) | 5-4 メンバーを足す |
 | [`imports/store.json`](../src/resources/api-examples/imports/store.json) | 5-5 取り込む（受け付けた直後） |
 | [`imports/index.json`](../src/resources/api-examples/imports/index.json) | 5-6 取込みの履歴 |
@@ -82,7 +83,7 @@
 | 403 | メンバーでないプロジェクトを触った | `{ "message": "This action is unauthorized." }` |
 | 404 | 無い ID・無い回答用のリンク | Laravel の既定の文 |
 | 409 | 今の状態ではできない（下の表） | `{ "message": "この質問は、もう送ってあります。" }` など。7-1・7-3・7-4 の一部は `reason` 付き（`{ "message": "...", "reason": "draft_changed" }`。下の表） |
-| 410 | 使えなくなった回答用のリンク（期限切れ・回答済み・取り下げ） | `{ "message": "...", "reason": "expired" }`（8-1） |
+| 410 | お客様が、もう答えられない質問に回答した（期限切れ・回答済み・取り下げ） | `{ "message": "...", "reason": "expired" }`（8-2） |
 | 419 | CSRF のトークンが合わない・セッションが切れた | Laravel の既定。画面は `GET /sanctum/csrf-cookie` を取り直して1回だけやり直す |
 | 422 | 入力が足りない・形が違う | Laravel の既定の形（下） |
 | 503 | AI で質問を作れなかった（7-1） | `{ "message": "...", "ai_status": "timeout" }` |
@@ -185,7 +186,7 @@ K3 で決めたこと（#31）：
 | 値 | 画面に出す言葉 | 意味 |
 |---|---|---|
 | `draft` | 下書き | AI の案、または手で書いた文を、確認・編集している。まだ送っていない |
-| `sent` | 回答待ち | 送った（回答用のリンクを出した） |
+| `sent` | 回答待ち | 送った（お客様の回答フォームに出る） |
 | `closed` | 終わり | 回答が来た、または取り下げた。回答が来たかは `answer` が `null` でないかで分かる |
 
 ### 取込みの状態（`import.status`）
@@ -217,13 +218,14 @@ K3 で決めたこと（#31）：
 |---|---|---|---|
 | ログイン | F1 #14 | `GET /auth/github`・`GET /auth/github/callback`（`/api` ではない）・`POST /api/logout`・`GET /api/me` | B1 #20 |
 | プロジェクト一覧・作成 | F2 #15 | `GET /api/projects`・`POST /api/projects`・`GET /api/projects/{project}`・`POST /api/projects/{project}/members` | B2 #21 |
+| 〃（お客様用の回答リンク） | #232 | `GET /api/projects/{project}`・`POST /api/projects/{project}/answer-link` | #231 |
 | 〃（取込み・もう一度取り込む） | F2 #15 | `POST /api/projects/{project}/imports`・`GET /api/projects/{project}/imports`・`GET /api/imports/{import}` | K2 #30 |
 | 仮置き一覧 | F3 #16 | `GET /api/projects/{project}/karis` | B3 #22・K3 #31 |
 | 仮置き詳細 | F4 #17 | `GET /api/karis/{kari}`・`PATCH /api/karis/{kari}`・`PATCH /api/karis/{kari}/status` | B3 #22 |
 | 〃（質問を手で書く・直す・送る） | F4 #17 | `POST /api/karis/{kari}/questions`・`PATCH /api/questions/{question}`・`POST /api/questions/{question}/send` | B4 #23・B6 #25 |
 | 〃（AI で質問を作る） | A2 #32 | `POST /api/karis/{kari}/questions/generate` | A1 #28 |
 | 質問詳細 | F5 #18 | `GET /api/questions/{question}`・`POST /api/questions/{question}/close` | B4 #23・B6 #25 |
-| お客様の回答フォーム | F6 #19 | `GET /api/answer/{token}`・`POST /api/answer/{token}` | B5 #24・B6 #25 |
+| お客様の回答フォーム | F6 #19 | `GET /api/answer/{token}`・`POST /api/answer/{token}/questions/{question}` | B5 #24・B6 #25・#231 |
 | コード構造グラフ | F4 #17（部品は G5 #39） | `GET /api/karis/{kari}/graph` | G5 #39 |
 
 ---
@@ -293,12 +295,13 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 }
 ```
 
-返る（201）：5-3 の、まだ取り込んでいない形（`members` は作った人だけ）。例＝[`projects/show-not-imported.json`](../src/resources/api-examples/projects/show-not-imported.json)。`description` と `repository_url` は省いてよい（省くと `""`。`repository_url` は 5-5 で取り込むときに入れられる）。
+返る（201）：5-3 の、まだ取り込んでいない形（`members` は作った人だけ）。例＝[`projects/show-not-imported.json`](../src/resources/api-examples/projects/show-not-imported.json)。`description` と `repository_url` は省いてよい（省くと `""`。`repository_url` は 5-5 で取り込むときに入れられる）。お客様用の回答リンク（`answer_url`）も、このときに作る。
 
 ### 5-3. プロジェクトの詳細　`GET /api/projects/{project}`
 
-返る（200）：5-1 の1件分に `members` を足した形。例＝[`projects/show.json`](../src/resources/api-examples/projects/show.json)（取り込んだ後）・[`projects/show-not-imported.json`](../src/resources/api-examples/projects/show-not-imported.json)（まだ取り込んでいない＝`last_imported_at` が `null`）。
+返る（200）：5-1 の1件分に `answer_url` と `members` を足した形。例＝[`projects/show.json`](../src/resources/api-examples/projects/show.json)（取り込んだ後）・[`projects/show-not-imported.json`](../src/resources/api-examples/projects/show-not-imported.json)（まだ取り込んでいない＝`last_imported_at` が `null`）。
 
+- `answer_url`：お客様用の回答リンク（8 章）。プロジェクトに 1 つで、5-8 で作り直すまで変わらない。サーバの `APP_KEY` が変わって読めなくなったときは `""`（5-8 で作り直せば、また見られる）。一覧（5-1）には入れない。まだ無いプロジェクト（本番の切り替え中に前の版が作ったもの）は、この API か 7-4 を呼んだときに作る。
 - `members`：メンバー（`id`・`name`・`email`・`github_login`）。作った人も入る。確かめ済みのメールが無い人は `email` が `""`（4-2）。
 
 プロジェクトを消す API は作らない（2026-12-07 の決定。MVP ではプロジェクトを消せない）。
@@ -370,6 +373,12 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 - `marker_count`：その回に見つかった目印の数。`new_kari_count`：その回に初めて見つかった番号（新しく作った仮置き）の数。途中・失敗は 0。
 - `warnings`：読み取りの警告（DB の `imports.warnings`）。形は `docs/marker.md`（PR #54）の「警告」と同じ（`type`・`file`・`line`。`code` は、番号が読めた警告にだけ付く）。並びもそのまま（`file` の順・同じファイルの中は `line` の順）。K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file` と、K2 が足す `removal_unclear`（`code`・`file`・`line` 付き）が入る（DB 設計 §4 の 6）。画面は、プロジェクトの画面に「書式に合わない目印があります」のように出す。
 - `error_message`：失敗した理由（画面にそのまま出す文。DB の `imports.error_message`）。失敗でなければ `""`。
+
+### 5-8. お客様用の回答リンクを作り直す　`POST /api/projects/{project}/answer-link`
+
+リンクを、見せてはいけない人に渡してしまったときに使う。送るものなし。メンバーでなければ 403。
+
+返る（200）：新しいリンク。例＝[`projects/answer-link.json`](../src/resources/api-examples/projects/answer-link.json)。前のリンクは、この時から 404 になる。質問・期限・回答は変わらず、新しいリンクで続きに答えられる。
 
 ---
 
@@ -579,9 +588,9 @@ AI を使わずに下書きを作る。
 
 返る（200）：7-5 の送る前の形（例＝[`questions/show-draft.json`](../src/resources/api-examples/questions/show-draft.json)）。確かめる順は、形が違う（422）→ `draft` 以外（送った後）は直せない＝409（`reason` なし）→ `draft_version` が違う＝409（`draft_changed`）。比べるのは、仮置き→質問の順にロックした後。
 
-### 7-4. 送る（回答用のリンクを出す）　`POST /api/questions/{question}/send`
+### 7-4. 送る　`POST /api/questions/{question}/send`
 
-送ることが、開発者の承認になる。サーバは、送った人（`sent_by`）と日時（`sent_at`）を記録し、質問を `sent`、仮置きを `asked` にして、お客様用の回答リンクを作る。**メールは送らない**。開発者がリンクをコピーして、ふだんの連絡手段でお客様に送る（B6）。
+送ることが、開発者の承認になる。サーバは、送った人（`sent_by`）と日時（`sent_at`）を記録し、質問を `sent`、仮置きを `asked` にする。質問は、プロジェクトの回答リンク（5-3 の `answer_url`）を開いたお客様の画面に出る。リンクは質問ごとには作らない（#231）。**メールは送らない**。開発者がリンクをコピーして、ふだんの連絡手段でお客様に送る。
 
 送る：
 
@@ -594,7 +603,7 @@ AI を使わずに下書きを作る。
 | `draft_version` | 必須 | — | 開発者が画面で見て、送ると決めた下書きの値（7-5）。承認した中身と、今の下書きが同じかを確かめる |
 | `accept_stale` | 省いてよい | `false` | `true` にすると、AI の案が古く（`ai_stale` が `true`）ても送る。画面で開発者が「古いまま送る」を選んだときだけ `true` にする |
 
-返る（200）：回答用のリンクと期限。例＝[`questions/send.json`](../src/resources/api-examples/questions/send.json)。
+返る（200）：プロジェクトの回答リンク（`answer_url`。5-3 と同じ値）と、この質問の期限（`answer_url_expires_at`。送ってから 14 日。リンクの期限ではない）。例＝[`questions/send.json`](../src/resources/api-examples/questions/send.json)。`answer_url` は今の仮置き詳細の画面のために返していて、#232 で画面を直すときに返すのをやめる。
 
 確かめる順（先に当たったもので返す）。2〜6 は、仮置き→質問の順にロックした後で確かめる（確かめてから送るまでの間に、ほかの人が変えられないようにするため）。
 
@@ -615,8 +624,8 @@ AI を使わずに下書きを作る。
 - 409（`ai_stale`）は、上の確かめが抜けたときの守り。画面は 7-5 を呼び直して、同じ確かめを出す。
 - 「古いまま送る」を選んだ後で、下書きか仮置きの情報がまた変わったときは、`draft_version` が変わるので 4 で止まる。画面は読み直して、もう一度確かめる。
 
-- **リンク（`answer_url`）が見られるのは、この返事の中だけ**。DB にはリンクの元の文字を持たず、照らし合わせ用のハッシュだけを持つ（DB 設計の論点4）。画面は、この返事を受け取った所でリンクを出し、コピーのボタンを付ける。質問詳細（7-5）にはリンクを出さない。後からもう一度見ることはできない（リンクを発行し直す API は MVP では作らない。2026-12-08 の決定）。
-- リンクをコピーしそこねたとき・期限が切れたときは、質問を取り下げて（7-6）、作り直して送る。
+- 回答リンクは、送った後もプロジェクトの詳細（5-3）で見られる。渡し直したいときは同じリンクを送る（「送ったときの返事でだけ見せる」とした 2026-12-08 の決定を、#219・#231 で変えた）。
+- 期限が切れたときは、質問を取り下げて（7-6）、作り直して送る。
 - 画面は、返事を受け取った後で 7-5 を呼び直して、質問の表示を新しくする。
 
 ### 7-5. 質問の詳細　`GET /api/questions/{question}`
@@ -625,18 +634,18 @@ AI を使わずに下書きを作る。
 
 - 質問詳細の画面（F5）の「いつ送ったか」＝`sent_at`、「いつ返事が来たか」＝`answer.created_at`、「何を質問したか」＝`body`（AI の案は `ai_body`）。
 - `answer`：回答。まだなら `null`。`option_label`・`option_body` は選ばれた選択肢（選ばなかったときは `""`）、`body` は自由記述（書かなかったときは `""`）、`respondent_name` は回答した人の名前（書かなかったときは `""`）。
-- `sent_by`・`sent_at`・`answer_url_expires_at`：送る前は `null`。
+- `sent_by`・`sent_at`・`answer_url_expires_at`（この質問の期限）：送る前は `null`。
 - `ai_stale`：AI の案が古くなったか（`true`・`false`）。AI が案を作った後で、仮置きの情報（7-1 で指紋を作る 6 項目。外部の AI に送らない番号・理由・ほかの候補・ファイルも入る）が変わると `true`。判定は DB 設計のとおり（`questions.ai_request_id` がさす `ai_requests` の `input_hash` と、今の仮置きの情報から計算した指紋が違う。PR #66 §5）。`true` になるのは下書き（`draft`）だけ。AI を使っていない下書き（7-2）と、送った後の質問は `false`。画面（F4）は `true` のとき「仮置きの情報が変わりました」と出し、作り直す（7-1）かどうかを開発者が選ぶ。A2（#32）で使う。
 - `draft_version`：下書きの中身を表す文字。画面は中身を読まず、7-1・7-3・7-4 にそのまま送り返す。7-1・7-2・7-3 の返事（7-5 の形）にも入る。これらの返事の中身と `draft_version` は、保存したのと同じトランザクションの中で、ロックを持ったまま読み直して作る（保存の後にほかの人が直した中身を返すと、画面が見ていない中身の値で 7-4 を送れてしまうため）。送った後・取り下げた後は `""`。
   - 作り方：次の 5 つを決まった順の JSON にし、UTF-8 のバイト列を SHA-256 にした 16 進の文字（`docs/ai.md` 4.4 の `input_hash` と同じやり方）。①質問の ID ②`body` ③選択肢の文を、並べた順に（選択肢の ID と `label` は入れない。7-3 は選択肢を丸ごと作り直すので、ID が変わるため）④`ai_request_id`（無ければ `null`）⑤仮置きの情報の指紋（AI の案が入った下書き＝`ai_request_id` があるときだけ。無いときは `""`）。⑤は `ai_stale` で比べる指紋と同じ作り方（番号・説明・理由・ほかの候補・ファイル・コードの 1 行。行番号は入れない）で、A1 で決まりが変わったら一緒に変わる。ただし、場所はファイル・行の順に並べて入れる。また、仮置きの説明（`karis.description`）は取り込みのたびに、その番号の目印のうちファイル・行の順で最初の物（いちばん上の目印）の説明で上書きされる（DB 設計 §4 の 3 は「最新で上書き」まで。どの目印の説明かは今の実装＝`ImportApplier`）。そのため、1 つのファイルに同じ番号の場所が 2 か所以上あると、取り込み直しで上下が入れ替わっただけで値が変わり、`ai_stale` が `true` になることがある（9 章）。変わるのは、入れ替わった 2 か所のコードの 1 行（`snippet`）が違うときと、入れ替わりでいちばん上の目印が変わり、その説明が前と違うときの 2 つ。どちらでもなければ、上下が入れ替わっても変わらない。場所が 1 か所なら、行番号だけが動いても変わらない。
   - 入れない物：`dev_note`（お客様に見せない・7-1 でも残すため）。手で書いた下書きの、仮置きの情報（`ai_stale` がいつも `false` なので、比べる意味がないため）。
   - 番号ではないので、大小は比べない。前と同じ中身に戻れば、前と同じ値に戻る。DB に列は足さない（返すたびに中身から作る）。
   - 画面は、仮置きの情報を直した（6-3）後と、取り込み直した後に、7-5 を呼び直す（AI の案の下書きは、値が変わるため）。
-- 回答用のリンクそのものは返さない（7-4）。
+- 回答リンクは返さない（5-3 で見る）。
 
 ### 7-6. 質問を取り下げる　`POST /api/questions/{question}/close`
 
-送った質問を、回答を待たずに終わりにする（聞き方を間違えた・聞く必要がなくなった）。送るものなし。サーバは、質問を `closed`、仮置きを `asked` から `unasked` に戻し（`history` の `cause` は `question_withdrawn`）、回答用のリンクを使えなくする（DB 設計の論点9）。
+送った質問を、回答を待たずに終わりにする（聞き方を間違えた・聞く必要がなくなった）。送るものなし。サーバは、質問を `closed`、仮置きを `asked` から `unasked` に戻し（`history` の `cause` は `question_withdrawn`）、お客様の回答フォームから消す（DB 設計の論点9）。
 
 返る（200）：7-5 の送った後の形で、`status` が `closed`。`sent` 以外は 409。
 
@@ -644,36 +653,43 @@ AI を使わずに下書きを作る。
 
 ## 8. お客様の回答（F6・B5・B6）
 
-お客様はログインしない。7-4 で作ったリンク（`/answer/{token}`）を開いて答える。`{token}` は推測されにくい文字列で、1つの質問にしか使えない。期限は送ってから 14 日（2026-12-12 に決定。B6 #25）。切れたら、開発者が取り下げて（7-6）作り直し、新しいリンクを送る。
+お客様はログインしない。プロジェクトに 1 つの回答リンク（`/answer/{token}`。5-3）を開いて、送られた質問に続けて答える（#219・#231）。`{token}` は推測されにくい文字列。リンクに期限は無く、作り直す（5-8）まで使える。期限は質問ごとで、送ってから 14 日（2026-12-12 に決定。B6 #25）。切れたら、開発者が取り下げて（7-6）作り直して送ると、同じリンクに出る。
 
 画面のアドレスは `/answer/{token}`、画面が呼ぶ API は `/api/answer/{token}`。
 
+- リンクを知っている人は、そのプロジェクトの答えられる質問を全部見られる。渡す相手を間違えたら、作り直す（5-8）。
 - `answer_url` は `.env` の `APP_URL` ＋ `/answer/{token}` で作る。
 - お客様は `/answer/...` を直接開くので、`routes/web.php` に「どのルートにも当たらなかったアドレスには Vue の画面を返す」ルート（`Route::fallback`。`/api`・`/auth`・`/sanctum` の下は 404 のまま）を置く（F0 #68）。
 - 回答の POST も CSRF のクッキーを使う（画面を開いた時に `GET /sanctum/csrf-cookie` を呼ぶ）。
 
 ### 8-1. 質問を見る　`GET /api/answer/{token}`
 
+プロジェクトの、今答えられる質問（`sent` で、期限内のもの）を、送った順に全部返す。下書き・回答済み・取り下げ・期限切れは入れない。1 つも無ければ、エラーではなく `questions` が空の配列で、画面は「今は質問がありません」と出す。画面は、回答を送った後と次の質問へ進むときに、この API を呼び直す（開いた後に届いた質問を出し、ほかの人が答えた質問を出さないため）。
+
+この API と画面（`/answer/{token}`）では、セッションを使わない（使うと、リンクの文字が `sessions` の表に平文で残るため）。
+
 お客様に見せてよいものだけ返す（コードのファイル名・抜粋・AI の案・開発者向けのメモは返さない）。仮置きの理由・ほかの候補も、そのままは返さない。理由の文は開発者向けで専門用語が混ざりうるので、そのままは見せず、要る所は質問文と選択肢に書き直して、開発者が確かめて送る（2026-12-08 の決定・Issue #19）。外部の AI に送るのは説明とコードの 1 行だけ（7-1）なので、理由とほかの候補を質問に入れたいときは、開発者が下書きを直して入れる。
 
-返る（200）：例＝[`answer/show.json`](../src/resources/api-examples/answer/show.json)。画面は、選択肢と、自由記述の欄・名前の欄を出す。
+返る（200）：例＝[`answer/show.json`](../src/resources/api-examples/answer/show.json)。画面は、選択肢と、自由記述の欄・名前の欄を出す。`expires_at` は質問ごとの期限。
 
-使えないリンク：
+無いリンク（作り直す前の古いリンクも）は 404。
+
+### 8-2. 回答する　`POST /api/answer/{token}/questions/{question}`
+
+答えられないとき：
 
 | 状態コード | いつ | `reason` |
 |---|---|---|
-| 404 | 無いリンク | — |
+| 404 | 無いリンク。無い質問・ほかのプロジェクトの質問・下書き | — |
 | 410 | 期限が切れた | `expired` |
-| 410 | もう回答した（質問は1往復で終わり、回答の後はリンクも使えない。2026-12-07 の決定） | `answered` |
+| 410 | もう回答した（質問は1往復で終わり、答えられるのは 1 回だけ。2026-12-07 の決定） | `answered` |
 | 410 | 開発者が質問を取り下げた | `closed` |
 
-回答した・取り下げた質問は、期限が切れた後も `answered`・`closed` を返す（`expired` より先に見る）。8-2 でも同じ。
+回答した・取り下げた質問は、期限が切れた後も `answered`・`closed` を返す（`expired` より先に見る）。
 
 ```json
 { "message": "この質問には、すでに回答をいただいています。", "reason": "answered" }
 ```
-
-### 8-2. 回答する　`POST /api/answer/{token}`
 
 送る：
 ```json
@@ -688,11 +704,11 @@ AI を使わずに下書きを作る。
 - 両方空は 422 で、`errors` の `question_option_id` と `body` の両方に同じ文が付く。画面は、選択肢が無い質問（選択肢の欄が出ない）でも、自由記述の欄の下に注意を出せる。
 - その質問の選択肢ではない `question_option_id` は 422。
 - 上限：`body` は 10000 文字、`respondent_name` は 255 文字。超えたら 422。
-- サーバは、リンクを先に確かめ（8-1 の表の 404・410）、そのあとで中身を確かめる（422）。使えないリンクには、中身が足りなくても 422 でなく 404・410 を返す。
+- サーバは、リンクと質問を先に確かめ（上の表の 404・410）、そのあとで中身を確かめる（422）。答えられない質問には、中身が足りなくても 422 でなく 404・410 を返す。
 
 返る（201）：例＝[`answer/store.json`](../src/resources/api-examples/answer/store.json)（7-5 の `answer` と同じ形）。画面は「回答ありがとうございました」と、送った内容を出す。
 
-サーバは、質問を `closed`、仮置きを `asked` から `answered`（回答済み・未修正）にして、`history` に `cause` が `answered` の行を足す。リンクは使えなくなるので、2回目の回答は 410。
+サーバは、質問を `closed`、仮置きを `asked` から `answered`（回答済み・未修正）にして、`history` に `cause` が `answered` の行を足す。同じ質問への 2 回目の回答は 410。リンクはそのまま使え、残りの質問に答えられる。
 
 - 仮置きが `asked` でないときも、回答は残して質問を `closed` にする（お客様の回答を失わないため）。仮置きの状態は変えず、`history` にも足さない。
 
@@ -743,3 +759,4 @@ AI を使わずに下書きを作る。
 | 2026-12-20 | PR #162 の担当D（ryo-tanaka-phys）の Approve に書かれた補足を入れた。7-5 と 9章の「上下が入れ替わっただけで指紋が変わる」に、変わる条件を書いた。変わるのは、入れ替わった 2 か所のコードの 1 行（`snippet`）が違うとき（補足のとおり）と、入れ替わりでいちばん上の目印が変わり、その説明が前と違うとき（仮置きの説明は、取り込みのたびにいちばん上の目印の説明で上書きされるため）の 2 つ。API の形は変えない |
 | 2026-12-21 | A1 #178 で、7-1 の `ai_status` の 6 つの値を決め、それぞれになる場合を書いた（未決を外した）。9章の「失敗の理由の値」を外した |
 | 2026-12-21 | A2 #134 で、7-1 の外部の AI に送るコードの 1 行の選び方を決めた。1 つに選べないときは、AI を呼ばずに `invalid_input` で記録して 503 を返す。9章の行は、指紋の話だけにした。API の形は変えない |
+| 2026-12-24 | #231（#219 のサブ Issue）で、お客様用の回答リンクを、質問ごとからプロジェクトに 1 つへ変えた。5-3 に `answer_url` を、5-8 に作り直す API を足し、8-1 は答えられる質問の一覧、8-2 は `POST /api/answer/{token}/questions/{question}` にした。12/07 の「回答したらリンクは使えない」と 12/08 の「リンクは送ったときの返事でだけ見せる」を変えた。質問の期限（14 日）と、1 つの質問に 1 回だけ答えられることは変えていない |
