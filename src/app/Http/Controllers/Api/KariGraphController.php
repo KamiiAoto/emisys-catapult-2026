@@ -34,13 +34,13 @@ class KariGraphController extends Controller
             abort(503, 'グラフが大きすぎるため表示できません。');
         } catch (InvalidArgumentException $e) {
             if ($e->getMessage() === 'max_nodes_below_seed_count') {
-                throw ValidationException::withMessages(['max_nodes' => '照合候補をすべて表示できる件数を指定してください。']);
+                throw ValidationException::withMessages(['max_nodes' => '候補が多すぎて、表示できません。']);
             }
             report($e);
-            abort(500, 'グラフを取得できませんでした。');
+            abort(500, 'サーバーでエラーが起きました。');
         } catch (DomainException|JsonException $e) {
             report($e);
-            abort(500, 'グラフを取得できませんでした。');
+            abort(500, 'サーバーでエラーが起きました。');
         }
     }
 }
