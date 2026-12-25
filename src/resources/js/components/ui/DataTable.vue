@@ -19,7 +19,7 @@ defineEmits(['row-click']);
 </script>
 
 <template>
-    <div class="overflow-x-auto rounded border border-gray-200">
+    <div class="card overflow-x-auto">
         <table class="min-w-full divide-y divide-gray-200 text-sm">
             <thead class="bg-gray-50">
                 <tr>

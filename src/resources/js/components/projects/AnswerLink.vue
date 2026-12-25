@@ -48,7 +48,7 @@ async function copy() {
 </script>
 
 <template>
-    <div class="space-y-2 rounded bg-white p-4 ring-1 ring-gray-200">
+    <div class="card space-y-2 p-4">
         <h2
             id="answer-link-title"
             class="text-base font-semibold"

@@ -11,7 +11,7 @@ const props = defineProps({
     variant: {
         type: String,
         default: 'primary',
-        validator: (v) => ['primary', 'secondary', 'danger'].includes(v),
+        validator: (v) => ['primary', 'secondary', 'danger', 'inverse'].includes(v),
     },
     type: { type: String, default: 'button' },
     to: { type: [String, Object], default: null },
@@ -21,10 +21,14 @@ const props = defineProps({
 });
 
 const VARIANTS = {
-    primary: 'bg-blue-600 text-white hover:bg-blue-700',
+    primary: 'bg-primary text-white hover:bg-primary-hover',
     secondary: 'bg-white text-gray-800 ring-1 ring-inset ring-gray-300 hover:bg-gray-50',
     danger: 'bg-red-600 text-white hover:bg-red-700',
+    // 上の帯のような、暗い面の上に置くとき
+    inverse: 'text-white ring-1 ring-inset ring-white/40 hover:bg-white/10',
 };
+// 押せないとき。薄くするだけだと押せる物と見間違えるので、どの variant も同じ灰色にする
+const DISABLED = 'bg-gray-100 text-gray-500 ring-1 ring-inset ring-gray-200';
 
 const tag = computed(() => {
     if (props.to) {
@@ -43,6 +47,9 @@ const attrs = computed(() => {
     }
     return { type: props.type, disabled: props.disabled || props.loading };
 });
+
+// 送っている間（loading）は押せないが、押したボタンが分かるように、元の色のまま薄くする
+const look = computed(() => (attrs.value.disabled && !props.loading ? DISABLED : VARIANTS[props.variant]));
 </script>
 
 <template>
@@ -50,8 +57,8 @@ const attrs = computed(() => {
         :is="tag"
         v-bind="attrs"
         :aria-busy="loading || undefined"
-        class="inline-flex items-center justify-center gap-2 rounded px-4 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
-        :class="VARIANTS[variant]"
+        class="inline-flex items-center justify-center gap-2 rounded px-4 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed aria-busy:opacity-50"
+        :class="[look, variant === 'inverse' ? 'focus-visible:outline-white' : 'focus-visible:outline-blue-600']"
     >
         <span
             v-if="loading"

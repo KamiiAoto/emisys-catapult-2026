@@ -482,7 +482,7 @@ const historyColumns = [
 ];
 
 const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600';
-const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
+const cardClass = 'card space-y-3 p-4';
 </script>
 
 <template>
@@ -532,7 +532,7 @@ const cardClass = 'space-y-3 rounded bg-white p-4 ring-1 ring-gray-200';
             </p>
             <p
                 v-else-if="waitingOther"
-                class="rounded bg-gray-50 p-3 text-sm text-gray-700 ring-1 ring-gray-300"
+                class="rounded bg-gray-50 p-3 text-sm text-gray-700 ring-1 ring-gray-200"
                 role="status"
             >
                 前の画面の処理が終わるのを待っています…（終わったら読み直して、結果を出します。それまでは、ボタンと入力欄を止めています）

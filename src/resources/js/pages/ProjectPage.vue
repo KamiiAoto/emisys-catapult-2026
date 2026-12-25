@@ -322,7 +322,7 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                 :url="project.answer_url"
             />
 
-            <div class="space-y-4 rounded bg-white p-4 ring-1 ring-gray-200">
+            <div class="card space-y-4 p-4">
                 <div>
                     <h2 class="text-base font-semibold">
                         コードの取込み
@@ -339,7 +339,7 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                         {{ formatDateTime(project.last_imported_at) }}
                         <span
                             v-if="isOlderThanDays(project.last_imported_at, IMPORT_STALE_DAYS)"
-                            class="ml-1 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900"
+                            class="ml-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900"
                         >
                             {{ IMPORT_STALE_DAYS }} 日以上前です。もう一度取り込むと、今のコードに合わせられます
                         </span>
@@ -463,9 +463,10 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                         <template v-if="row.status !== 'succeeded'">
                             —
                         </template>
-                        <template v-else>
-                            {{ value.length ? `⚠ ${value.length} 件` : 'なし' }}
-                        </template>
+                        <span
+                            v-else
+                            class="whitespace-nowrap"
+                        >{{ value.length ? `⚠ ${value.length} 件` : 'なし' }}</span>
                     </template>
                     <template #cell-imported_by="{ value }">
                         {{ value?.name }}

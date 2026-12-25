@@ -23,7 +23,7 @@ function loginWithMock() {
 </script>
 
 <template>
-    <section class="mx-auto max-w-sm space-y-6 rounded-lg bg-white p-8 text-center shadow-sm ring-1 ring-gray-200">
+    <section class="card mx-auto max-w-sm space-y-6 p-8 text-center">
         <div class="space-y-2">
             <p class="text-sm font-semibold text-gray-500">
                 {{ appName }}
