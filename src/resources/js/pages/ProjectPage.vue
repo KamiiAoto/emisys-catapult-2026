@@ -7,6 +7,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../api/client';
+import AnswerLink from '../components/projects/AnswerLink.vue';
 import ImportSummary from '../components/projects/ImportSummary.vue';
 import MemberPanel from '../components/projects/MemberPanel.vue';
 import BackLink from '../components/ui/BackLink.vue';
@@ -315,6 +316,11 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                     {{ project.description || '（説明はありません）' }}
                 </p>
             </header>
+
+            <AnswerLink
+                :key="project.id"
+                :url="project.answer_url"
+            />
 
             <div class="space-y-4 rounded bg-white p-4 ring-1 ring-gray-200">
                 <div>
