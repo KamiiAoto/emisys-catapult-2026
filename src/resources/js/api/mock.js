@@ -24,10 +24,11 @@ const GRAPH_EXAMPLES = {
 };
 
 // [メソッド, URL の形, 例の名前, 返す前の書き換え]。「:名前」の所は、どんな値でも合う。
-// 例の名前は、URL から決める関数 (url) => 名前 でもよい。例の名前が null なら本文なし（204）
-// 返す前の書き換えは (json, url, { query, body, example, remember, recall }) => { ... }。例の写しを書き換える（例のファイルは変わらない）
+// 例の名前は、URL から決める関数 (url, headers) => 名前 でもよい。例の名前が null なら本文なし（204）
+// 返す前の書き換えは (json, url, { query, body, headers, example, remember, recall }) => { ... }。例の写しを書き換える（例のファイルは変わらない）
 // - query：URL の「?」の後ろ（?status=asked なら { status: 'asked' }）
 // - body：画面が送った値を、サーバが受け取るのと同じ形にした物（下の receivedByServer。送るものが無ければ {}＝undefined や null にはならない）
+// - headers：画面が足したヘッダー（回答ページの X-Answer-Token。無ければ {}）
 // - example：ほかの例を読む関数（const index = await example('karis/index')）
 // - remember(GET の URL, json)：画面で変えた中身を覚え、次からその GET には json を返す。recall(GET の URL)：覚えた中身（無ければ undefined）。
 //   ページを読み直すと忘れる（例の形に戻る）
@@ -88,9 +89,9 @@ const routes = [
     }],
     // お客様の回答フォーム（8章）。ログインしない
     // 答えた質問は一覧から消える。リンクの文字が empty なら、質問が 1 つも無い形（下の showAnswerForm）
-    ['GET', '/api/answer/:token', (url) => answerExample(url, 'answer/show'), showAnswerForm],
+    ['GET', '/api/answer', (url, headers) => answerExample(url, headers, 'answer/show'), showAnswerForm],
     // 回答の後は、送った中身を返す。その質問は、次から回答済み（410）になる。中身がサーバで通らない回答は 422 で、質問は答えられるまま（下の storeAnswer）
-    ['POST', '/api/answer/:token/questions/:question', (url) => answerExample(url, 'answer/store'), (json, url, tools) => storeAnswer(json, url, tools)],
+    ['POST', '/api/answer/questions/:question', (url, headers) => answerExample(url, headers, 'answer/store'), storeAnswer],
 ].map(([method, pattern, example, edit]) => ({
     method,
     regexp: new RegExp(`^${pattern.replace(/:[a-z]+/g, '[^/]+')}$`),
@@ -115,16 +116,17 @@ const oldAnswerTokens = new Set();
 async function renewAnswerLink(json, url, { example, remember, recall }) {
     const projectUrl = url.replace(/\/answer-link$/, '');
     const project = recall(projectUrl) ?? await example(projectUrl === '/api/projects/2' ? 'projects/show-not-imported' : 'projects/show');
-    oldAnswerTokens.add(project.data.answer_url.split('/').pop());
-    json.data.answer_url = json.data.answer_url.replace(/[^/]+$/, crypto.randomUUID().replaceAll('-', ''));
+    oldAnswerTokens.add(project.data.answer_url.split('#').pop());
+    json.data.answer_url = json.data.answer_url.replace(/[^#]+$/, crypto.randomUUID().replaceAll('-', ''));
     project.data.answer_url = json.data.answer_url;
     remember(projectUrl, project);
 }
 
-function answerExample(url, name) {
-    // /api/answer/{token}（8-1）か /api/answer/{token}/questions/{question}（8-2）
-    const [, , , token, , questionId] = url.split('/');
-    if (token === 'not-found' || oldAnswerTokens.has(token)) {
+function answerExample(url, headers, name) {
+    // /api/answer（8-1）か /api/answer/questions/{question}（8-2）
+    const token = headers['X-Answer-Token'];
+    const [, , , , questionId] = url.split('/');
+    if (!token || token === 'not-found' || oldAnswerTokens.has(token)) {
         throw new ApiError(404, { message: 'このリンクは見つかりません。' });
     }
     if (questionId !== undefined) {
@@ -137,8 +139,8 @@ function answerExample(url, name) {
     return name;
 }
 
-function showAnswerForm(json, url) {
-    json.data.questions = url.endsWith('/empty') ? [] : json.data.questions.filter((q) => !goneQuestions.has(q.id));
+function showAnswerForm(json, url, { headers }) {
+    json.data.questions = headers['X-Answer-Token'] === 'empty' ? [] : json.data.questions.filter((q) => !goneQuestions.has(q.id));
     // 例の期限は決まった日なので、過ぎると書きかけが残らない。いつ開いても 14 日後にする
     const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
     json.data.questions.forEach((q) => Object.assign(q, { expires_at: expiresAt }));
@@ -149,7 +151,7 @@ function showAnswerForm(json, url) {
 // 中身はサーバと同じに確かめ、通らなければ 422（質問は回答済みにしない）
 async function storeAnswer(json, url, { body, example }) {
     const show = await example('answer/show');
-    const question = show.data.questions.find((q) => q.id === Number(url.split('/')[5]));
+    const question = show.data.questions.find((q) => q.id === Number(url.split('/')[4]));
     if (!question) {
         throw new ApiError(404, { message: 'この質問は見つかりません。' });
     }
@@ -283,7 +285,7 @@ export function mockLogin() {
     sessionStorage.removeItem(LOGGED_OUT_KEY);
 }
 
-export async function mockRequest(method, path, sentBody) {
+export async function mockRequest(method, path, sentBody, headers = {}) {
     // JSON にできない値（BigInt・自分を指す値）は、本物と同じく、ここで TypeError になる
     const body = receivedByServer(sentBody);
     const [url, search = ''] = path.split('?');
@@ -305,10 +307,10 @@ export async function mockRequest(method, path, sentBody) {
     if (route.example === null) {
         return null;
     }
-    const name = typeof route.example === 'function' ? route.example(url) : route.example;
+    const name = typeof route.example === 'function' ? route.example(url, headers) : route.example;
     const json = await loadExample(name);
     const query = Object.fromEntries(new URLSearchParams(search));
-    await route.edit?.(json, url, { query, body, example: loadExample, remember, recall });
+    await route.edit?.(json, url, { query, body, headers, example: loadExample, remember, recall });
     return json;
 }
 

@@ -5,6 +5,7 @@
 //   // data.value に返ってきた JSON（{ data: ... }）、失敗したら error.value に ApiError
 //   // 画面が自分で頼んだ API の返事を data に入れるときは、下の startPut を使う
 //   // 2 つ目の引数 { isOlder } は、startPut の返事と読み込みの返事のどちらが新しいかを、返事の中身で比べるとき（下の startPut）
+//   // headers は、いつも付けて送るヘッダー（回答ページの X-Answer-Token）
 //
 // URL の「?」より前が変わったとき（別のプロジェクトや仮置きを開いたとき）は、新しい結果が返るまで data を null にする。
 // 前の物が画面に残ったまま、それを操作できてしまわないように（PR #71・#73〜#75 のレビュー）。
@@ -12,7 +13,7 @@
 import { ref, toValue, watch } from 'vue';
 import { api } from '../api/client';
 
-export function useApiGet(path, { isOlder } = {}) {
+export function useApiGet(path, { isOlder, headers } = {}) {
     const data = ref(null);
     const error = ref(null);
     const loading = ref(false);
@@ -37,7 +38,7 @@ export function useApiGet(path, { isOlder } = {}) {
         }
         loading.value = true;
         try {
-            const res = await api.get(url);
+            const res = await api.get(url, headers);
             // 読み込みを始めた後に画面が頼んで入れた返事があれば、この返事は使わない（下の startPut）
             if (mine === latest && order > putOrder && !(order <= putSeen && isOlder?.(res, data.value))) {
                 data.value = res;

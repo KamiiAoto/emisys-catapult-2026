@@ -67,8 +67,11 @@ function sweepDrafts() {
     }
 }
 
-export function useAnswerBoard(path) {
-    const { data, error, loading, reload } = useApiGet(path);
+export function useAnswerBoard(token) {
+    // リンクの文字は、サーバのアクセスログに残らないように、URL でなくヘッダーで送る（#244）。
+    // ヘッダーに入れられない文字（日本語など）が混ざったリンクも、送って「無いリンク」（404）にするため、エンコードする
+    const headers = { 'X-Answer-Token': encodeURIComponent(token) };
+    const { data, error, loading, reload } = useApiGet('/api/answer', { headers });
     const notes = ref([]);
     const sending = ref(false);
     // 書きかけを端末に残せたか。残せないときだけ、閉じると消えることを知らせる
@@ -159,11 +162,11 @@ export function useAnswerBoard(path) {
 
     async function sendOne(note, name) {
         const body = serverTrim(note.body);
-        const res = await api.post(`${path}/questions/${note.id}`, {
+        const res = await api.post(`/api/answer/questions/${note.id}`, {
             ...(note.optionId !== null && { question_option_id: note.optionId }),
             ...(body && { body }),
             ...(name && { respondent_name: name }),
-        });
+        }, headers);
         note.sent = [res.data.option_body, res.data.body].filter(Boolean).join('\n');
         note.err = '';
         removeDraft(note.id);

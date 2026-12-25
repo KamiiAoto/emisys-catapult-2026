@@ -16,7 +16,7 @@ const props = defineProps({
 
 const {
     data, error, notes, wall, box, ready, sent, answered, blank, sending, draftsKept, write, put, takeOut, gather, send,
-} = useAnswerBoard(`/api/answer/${props.token}`);
+} = useAnswerBoard(props.token);
 
 const projectName = computed(() => data.value?.data.project_name ?? '');
 const linkDead = computed(() => error.value?.status === 404);
