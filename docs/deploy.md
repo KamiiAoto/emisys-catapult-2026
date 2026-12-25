@@ -86,7 +86,7 @@ GitHub の **Settings → Developer settings → OAuth Apps → New OAuth App** 
 | 項目 | 満たし方 | 確かめる場所 |
 |---|---|---|
 | API はログインが必須 | お客様の回答の 2 本（`GET /api/answer`・`POST /api/answer/questions/{question}`）のほかは、`auth:sanctum` の中に置く。プロジェクトの物は、メンバーでなければ 403 | `src/routes/api.php`、`OpenApiRoutesTest`、`ProjectPolicyTest` |
-| 回答 URL は推測されにくい | `random_bytes(32)` から作る 64 文字 | `src/app/Support/AnswerLink.php` の `issue()` |
+| 回答 URL は推測されにくい | `random_bytes(32)` から作る 64 文字 | `src/app/Support/AnswerLink.php` の `issue()`、`AnswerLinkApiTest` |
 | 回答 URL を DB に平文で置かない | 探すのは SHA-256（`projects.answer_token_hash`）。メンバーに見せるための元の文字は、暗号化して `projects.answer_token` に入れる | `AnswerLink.php`、`src/app/Models/Project.php` |
 | 回答 URL を止められる | 作り直すと、前の URL はその時から 404 になる。質問ごとに、期限は 14 日・回答は 1 回だけ | `AnswerLink.php` の `ensureUsable()`、`AnswerLinkApiTest`、`AnswerStoreApiTest` |
 | 回答 URL の文字をログに残さない | `/answer#文字` の形にし、API へは `X-Answer-Token` ヘッダーで送る。Laravel Cloud の例外報告では、このヘッダーを伏せる | 下の「回答 URL とログ」、`src/bootstrap/app.php`、`CloudExceptionReportTest` |

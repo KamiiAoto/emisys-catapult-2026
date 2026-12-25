@@ -170,6 +170,17 @@ class AnswerLinkApiTest extends TestCase
         $this->assertSame(['1 つ目', '2 つ目'], $this->getAnswerForm(self::answerTokenIn($urls[0]))->assertOk()->json('data.questions.*.body'));
     }
 
+    #[Test]
+    public function リンクの文字は推測されにくい_毎回違う_64_文字(): void
+    {
+        $tokens = [AnswerLink::issue()->token, AnswerLink::issue()->token];
+
+        $this->assertNotSame($tokens[0], $tokens[1]);
+        foreach ($tokens as $token) {
+            $this->assertMatchesRegularExpression('/\A[0-9a-f]{64}\z/', $token);
+        }
+    }
+
     // ---- 5-8 作り直す ----
 
     #[Test]
