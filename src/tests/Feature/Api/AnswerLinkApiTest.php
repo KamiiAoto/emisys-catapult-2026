@@ -316,6 +316,34 @@ class AnswerLinkApiTest extends TestCase
     }
 
     /**
+     * O3 #36：ログインなしで呼べるので、見る・答えるを合わせて、同じ IP から 1 分に 300 回まで
+     */
+    #[Test]
+    public function 同じ_ip_から_1_分に_300_回を超えると_429_で_回答は残らない(): void
+    {
+        $this->freezeTime();
+        [$question, $token] = $this->sentQuestion();
+        // 無いリンクも数える（リンクの文字を当てようとする人を止めるため）
+        foreach (range(1, 299) as $ignored) {
+            $this->getAnswerForm('no-such-link')->assertNotFound();
+        }
+
+        $this->getAnswerForm($token)->assertOk();
+        $this->getAnswerForm($token)->assertTooManyRequests()->assertHeader('Retry-After', '60');
+        $this->postAnswer($token, $question->id, ['body' => '答え'])->assertTooManyRequests();
+        $this->assertSame(0, Answer::count());
+
+        // ほかの IP のお客様は止めない
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9']);
+        $this->getAnswerForm($token)->assertOk();
+
+        // 1 分たてば、また答えられる
+        $this->withServerVariables([]);
+        $this->travel(61)->seconds();
+        $this->postAnswer($token, $question->id, ['body' => '答え'])->assertCreated();
+    }
+
+    /**
      * 切り替えの前から開いていた画面が送ったとき。405 だと「通信環境を確認して」と出るので、404 にする
      */
     #[Test]
