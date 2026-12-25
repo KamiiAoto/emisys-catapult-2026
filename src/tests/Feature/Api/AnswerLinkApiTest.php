@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\AssertsApiExample;
 use Tests\Concerns\SendsQuestion;
+use Tests\Concerns\UsesAnswerLink;
 use Tests\TestCase;
 
 /**
@@ -28,6 +29,7 @@ class AnswerLinkApiTest extends TestCase
     use AssertsApiExample;
     use RefreshDatabase;
     use SendsQuestion;
+    use UsesAnswerLink;
 
     #[Test]
     public function ログインしなくても_プロジェクトの質問が全部見られる(): void
@@ -39,7 +41,7 @@ class AnswerLinkApiTest extends TestCase
         [$other, $otherToken] = $this->sentQuestion(['body' => '別のプロジェクトの質問']);
 
         $this->assertGuest();
-        $response = $this->getJson("/api/answer/{$token}");
+        $response = $this->getAnswerForm($token);
 
         // 送った順
         $response->assertOk()
@@ -53,7 +55,7 @@ class AnswerLinkApiTest extends TestCase
             ->assertJsonPath('data.questions.1.expires_at', $question->answer_token_expires_at?->toIso8601String());
         $this->assertMatchesApiExample('answer/show', $response);
 
-        $this->assertSame([$other->id], $this->getJson("/api/answer/{$otherToken}")->assertOk()->json('data.questions.*.id'));
+        $this->assertSame([$other->id], $this->getAnswerForm($otherToken)->assertOk()->json('data.questions.*.id'));
     }
 
     #[Test]
@@ -64,7 +66,7 @@ class AnswerLinkApiTest extends TestCase
             'description' => '秘密の説明', 'reason' => '秘密の理由', 'alternatives' => '秘密の候補',
         ]);
 
-        $content = $this->getJson("/api/answer/{$token}")->assertOk()->assertJsonCount(1, 'data.questions')->json();
+        $content = $this->getAnswerForm($token)->assertOk()->assertJsonCount(1, 'data.questions')->json();
 
         $this->assertStringNotContainsString('秘密', json_encode($content, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
     }
@@ -79,10 +81,10 @@ class AnswerLinkApiTest extends TestCase
         $this->sentQuestion(project: $project);
         $this->sentQuestion(['status' => QuestionStatus::Draft, 'sent_at' => null, 'answer_token_expires_at' => null], $project);
         [$other, $otherToken] = $this->sentQuestion();
-        $this->postJson("/api/answer/{$token}/questions/{$answered->id}", ['body' => 'はい'])->assertCreated();
-        $this->postJson("/api/answer/{$otherToken}/questions/{$other->id}", ['body' => 'はい'])->assertCreated();
+        $this->postAnswer($token, $answered->id, ['body' => 'はい'])->assertCreated();
+        $this->postAnswer($otherToken, $other->id, ['body' => 'はい'])->assertCreated();
 
-        $response = $this->getJson("/api/answer/{$token}")->assertOk()
+        $response = $this->getAnswerForm($token)->assertOk()
             ->assertJsonCount(1, 'data.questions')
             ->assertJsonPath('data.gone_questions', [
                 ['id' => $answered->id, 'reason' => 'answered'],
@@ -100,9 +102,9 @@ class AnswerLinkApiTest extends TestCase
         QuestionOption::factory()->create(['question_id' => $withOptions->id]);
         [$withoutOptions] = $this->sentQuestion(project: $project);
 
-        $this->postJson("/api/answer/{$token}/questions/{$withOptions->id}")
+        $this->postAnswer($token, $withOptions->id)
             ->assertJsonValidationErrors(['body' => '選択肢を選ぶか、「その他・補足」に入力してください。']);
-        $this->postJson("/api/answer/{$token}/questions/{$withoutOptions->id}")
+        $this->postAnswer($token, $withoutOptions->id)
             ->assertJsonValidationErrors(['body' => '「ご回答」に入力してください。']);
     }
 
@@ -116,7 +118,7 @@ class AnswerLinkApiTest extends TestCase
         $this->sentQuestion(['status' => QuestionStatus::Closed], $project);
         $this->sentQuestion(['status' => QuestionStatus::Draft, 'sent_at' => null, 'answer_token_expires_at' => null], $project);
 
-        $this->getJson("/api/answer/{$token}")->assertOk()
+        $this->getAnswerForm($token)->assertOk()
             ->assertJsonPath('data.project_name', $project->name)
             ->assertJsonPath('data.questions', []);
     }
@@ -128,10 +130,10 @@ class AnswerLinkApiTest extends TestCase
         [$question, $token] = $this->sentQuestion();
 
         $this->travelTo('2026-12-26 09:59:59');
-        $this->assertSame([$question->id], $this->getJson("/api/answer/{$token}")->assertOk()->json('data.questions.*.id'));
+        $this->assertSame([$question->id], $this->getAnswerForm($token)->assertOk()->json('data.questions.*.id'));
 
         $this->travelTo('2026-12-26 10:00:00');
-        $this->getJson("/api/answer/{$token}")->assertOk()->assertJsonPath('data.questions', []);
+        $this->getAnswerForm($token)->assertOk()->assertJsonPath('data.questions', []);
     }
 
     #[Test]
@@ -140,11 +142,14 @@ class AnswerLinkApiTest extends TestCase
         [$question] = $this->sentQuestion();
         $project = $question->kari->project;
 
-        $this->getJson('/api/answer/'.str_repeat('0', 64))
+        $this->getAnswerForm(str_repeat('0', 64))
             ->assertNotFound()->assertJsonPath('message', 'このリンクは見つかりません。');
         // DB の中のハッシュや ID を入れても開けない
-        $this->getJson("/api/answer/{$project->answer_token_hash}")->assertNotFound();
-        $this->getJson("/api/answer/{$project->id}")->assertNotFound();
+        $this->getAnswerForm($project->answer_token_hash)->assertNotFound();
+        $this->getAnswerForm((string) $project->id)->assertNotFound();
+        // 文字が無い（/answer だけを開いた）
+        $this->getAnswerForm('')->assertNotFound();
+        $this->getJson('/api/answer')->assertNotFound();
     }
 
     #[Test]
@@ -162,7 +167,7 @@ class AnswerLinkApiTest extends TestCase
         $this->app['auth']->forgetGuards();
 
         $this->assertGuest();
-        $this->assertSame(['1 つ目', '2 つ目'], $this->getJson('/api/answer/'.basename($urls[0]))->assertOk()->json('data.questions.*.body'));
+        $this->assertSame(['1 つ目', '2 つ目'], $this->getAnswerForm(self::answerTokenIn($urls[0]))->assertOk()->json('data.questions.*.body'));
     }
 
     // ---- 5-8 作り直す ----
@@ -178,12 +183,12 @@ class AnswerLinkApiTest extends TestCase
         $response = $this->actingAs($me)->postJson("/api/projects/{$project->id}/answer-link")->assertOk();
 
         $this->assertMatchesApiExample('projects/answer-link', $response);
-        $new = basename($response->json('data.answer_url'));
+        $new = self::answerTokenIn($response->json('data.answer_url'));
         $this->assertNotSame($old, $new);
         $this->getJson("/api/projects/{$project->id}")->assertJsonPath('data.answer_url', $response->json('data.answer_url'));
-        $this->getJson("/api/answer/{$old}")->assertNotFound();
-        $this->postJson("/api/answer/{$old}/questions/{$question->id}", ['body' => '答え'])->assertNotFound();
-        $this->assertSame([$question->id], $this->getJson("/api/answer/{$new}")->assertOk()->json('data.questions.*.id'));
+        $this->getAnswerForm($old)->assertNotFound();
+        $this->postAnswer($old, $question->id, ['body' => '答え'])->assertNotFound();
+        $this->assertSame([$question->id], $this->getAnswerForm($new)->assertOk()->json('data.questions.*.id'));
     }
 
     #[Test]
@@ -195,7 +200,7 @@ class AnswerLinkApiTest extends TestCase
         $this->postJson($url)->assertUnauthorized();
         $this->actingAs(User::factory()->create())->postJson($url)->assertForbidden();
 
-        $this->getJson("/api/answer/{$token}")->assertOk();
+        $this->getAnswerForm($token)->assertOk();
     }
 
     #[Test]
@@ -223,7 +228,7 @@ class AnswerLinkApiTest extends TestCase
         $migration->up();
 
         $url = $this->actingAs($me)->getJson("/api/projects/{$project->id}")->assertOk()->json('data.answer_url');
-        $this->getJson('/api/answer/'.basename($url))->assertOk()->assertJsonPath('data.project_name', $project->name);
+        $this->getAnswerForm(self::answerTokenIn($url))->assertOk()->assertJsonPath('data.project_name', $project->name);
     }
 
     /**
@@ -247,7 +252,7 @@ class AnswerLinkApiTest extends TestCase
         Schema::table('projects', fn (Blueprint $table) => $table->text('answer_token')->nullable());
         $migration->up();
         $url = $this->actingAs($me)->getJson("/api/projects/{$project->id}")->assertOk()->json('data.answer_url');
-        $this->getJson('/api/answer/'.basename($url))->assertOk();
+        $this->getAnswerForm(self::answerTokenIn($url))->assertOk();
     }
 
     /**
@@ -263,12 +268,12 @@ class AnswerLinkApiTest extends TestCase
         $question = Question::factory()->create(['kari_id' => $kari->id, 'created_by' => $me->id]);
 
         $sent = $this->sendQuestion($me, $question)->assertOk()->json('data.answer_url');
-        $this->assertSame([$question->id], $this->getJson('/api/answer/'.basename($sent))->assertOk()->json('data.questions.*.id'));
+        $this->assertSame([$question->id], $this->getAnswerForm(self::answerTokenIn($sent))->assertOk()->json('data.questions.*.id'));
         $this->getJson("/api/projects/{$project->id}")->assertJsonPath('data.answer_url', $sent);
 
         DB::table('projects')->where('id', $project->id)->update($none);
         $shown = $this->getJson("/api/projects/{$project->id}")->assertOk()->json('data.answer_url');
-        $this->getJson('/api/answer/'.basename($shown))->assertOk();
+        $this->getAnswerForm(self::answerTokenIn($shown))->assertOk();
         $this->getJson("/api/projects/{$project->id}")->assertJsonPath('data.answer_url', $shown);
     }
 
@@ -297,10 +302,30 @@ class AnswerLinkApiTest extends TestCase
         config(['session.driver' => 'database']);
         [, $token] = $this->sentQuestion();
 
-        $this->get("/answer/{$token}")->assertOk()->assertViewIs('app');
-        $this->getJson("/api/answer/{$token}", ['Referer' => 'http://localhost:8080/'])->assertOk();
+        $this->get('/answer')->assertOk()->assertViewIs('app');
+        $this->getJson('/api/answer', ['X-Answer-Token' => $token, 'Referer' => 'http://localhost:8080/'])->assertOk();
+        // 前の形の URL と、「#」が %23 に変わった URL。文字は今も使えるので、開かれても残さない
+        foreach (["/answer/{$token}", "/answer/{$token}/x", "/answer%23{$token}"] as $url) {
+            $this->get($url)->assertNotFound()->assertViewIs('app');
+        }
+        foreach (["/api/answer/{$token}", "/api/answer/{$token}/questions/1"] as $url) {
+            $this->getJson($url, ['Referer' => 'http://localhost:8080/'])->assertNotFound();
+        }
 
         $this->assertSame(0, DB::table('sessions')->count());
+    }
+
+    /**
+     * 切り替えの前から開いていた画面が送ったとき。405 だと「通信環境を確認して」と出るので、404 にする
+     */
+    #[Test]
+    public function 前の形の_api_に回答を送ると_404_で_回答は残らない(): void
+    {
+        [$question, $token] = $this->sentQuestion();
+
+        $this->postJson("/api/answer/{$token}/questions/{$question->id}", ['body' => '答え'])->assertNotFound();
+
+        $this->assertSame(0, Answer::count());
     }
 
     /**

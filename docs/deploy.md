@@ -80,6 +80,12 @@ GitHub の **Settings → Developer settings → OAuth Apps → New OAuth App** 
 
 - Client secret は作ったときに 1 回だけ表示される。リポジトリ・Discord には貼らない。
 
+## 回答 URL とログ
+お客様用の回答 URL の文字は、ログインの代わりの鍵になる。`/answer#文字` の形にして、Laravel Cloud の Access logs（手元では nginx のログ）に残らないようにしている（#244。`docs/api.md` 8章）。
+
+- お客様のブラウザの履歴には残る。URL を知った人は、だれでも開ける。漏れたと思ったら、URL を作り直す（`docs/api.md` 5-8）。
+- #244 より前に渡した `/answer/文字` の形の URL は開けない。`/answer/` を `/answer#` に書き換えて渡し直す。前の形で開かれた文字はログに残っているので、本番で使った URL は作り直す。
+
 ## 費用
 - 最初の 1 か月（31 日）は無料（$5 分の利用クレジット付き）。その後は Starter プラン（月額＋使った分）。最新の料金は [料金ページ](https://laravel.com/cloud/pricing) で確認する。
 - 使っていないときに止まる設定（アプリ・データベースのスケールトゥゼロ）をオンにすると安く済む。最初のアクセスが少し遅くなる。

@@ -22,6 +22,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\AssertsApiExample;
 use Tests\Concerns\SendsQuestion;
+use Tests\Concerns\UsesAnswerLink;
 use Tests\TestCase;
 
 /**
@@ -32,6 +33,7 @@ class QuestionFlowApiTest extends TestCase
     use AssertsApiExample;
     use RefreshDatabase;
     use SendsQuestion;
+    use UsesAnswerLink;
 
     // ---- 7-1 AI で作る ----
 
@@ -266,10 +268,10 @@ class QuestionFlowApiTest extends TestCase
         $response->assertOk();
         $this->assertMatchesApiExample('questions/send', $response);
         $url = $response->json('data.answer_url');
-        $this->assertStringStartsWith(rtrim((string) config('app.url'), '/').'/answer/', $url);
+        $this->assertStringStartsWith(rtrim((string) config('app.url'), '/').'/answer#', $url);
 
         $question->refresh();
-        $token = substr($url, strrpos($url, '/') + 1);
+        $token = self::answerTokenIn($url);
         // 質問ごとのリンクは作らず、プロジェクトのリンクを返す
         $this->assertSame($question->kari->project->answer_token, $token);
         $this->assertNull($question->answer_token_hash);
