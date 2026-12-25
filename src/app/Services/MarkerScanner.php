@@ -14,20 +14,44 @@ class MarkerScanner
     /** コメント記号ごとの、開きと閉じ（正規表現） */
     private const COMMENT_STYLES = [
         'slash' => ['open' => '\/\/', 'close' => ''],
+        'hash' => ['open' => '#', 'close' => ''],
         // PHP 8 のアトリビュート（#[Test] など）はコードなので、コメントにしない
-        'hash' => ['open' => '#(?!\[)', 'close' => ''],
+        'php_hash' => ['open' => '#(?!\[)', 'close' => ''],
         'dash' => ['open' => '--', 'close' => ''],
         'blade' => ['open' => '\{\{--', 'close' => '--\}\}'],
     ];
 
-    /** 拡張子ごとに使うコメント記号。表にない拡張子のファイルは読まない */
+    /** 拡張子ごとに使うコメント記号。表にない種類のファイルからは拾わず、目印があれば unsupported_file で警告する */
     private const STYLES_BY_EXTENSION = [
-        'php' => ['slash', 'hash'],
+        'php' => ['slash', 'php_hash'],
         'js' => ['slash'],
+        'jsx' => ['slash'],
+        'mjs' => ['slash'],
+        'cjs' => ['slash'],
         'ts' => ['slash'],
+        'tsx' => ['slash'],
         'vue' => ['slash'],
+        'java' => ['slash'],
+        'kt' => ['slash'],
+        'swift' => ['slash'],
+        'dart' => ['slash'],
+        'go' => ['slash'],
+        'rs' => ['slash'],
+        'cs' => ['slash'],
+        'c' => ['slash'],
+        'h' => ['slash'],
+        'cpp' => ['slash'],
+        'scss' => ['slash'],
+        'py' => ['hash'],
+        'rb' => ['hash'],
+        'sh' => ['hash'],
+        'yml' => ['hash'],
+        'yaml' => ['hash'],
         'sql' => ['dash'],
     ];
+
+    /** 目印の書き方を説明する文やデータが入るので、目印があっても警告しない拡張子 */
+    private const IGNORED_EXTENSIONS = ['md', 'txt', 'json'];
 
     /** .php より先に判定する */
     private const BLADE_SUFFIX = '.blade.php';
@@ -95,6 +119,8 @@ class MarkerScanner
         foreach ($files as $path) {
             $styles = $this->stylesFor($path);
             if ($styles === null) {
+                $this->warnUnsupported($root, $path, $warnings);
+
                 continue;
             }
             // 名前が UTF-8 でないと JSON に出せない。壊れた所を置き換えた名前で警告にする
@@ -185,7 +211,50 @@ class MarkerScanner
             return ['blade'];
         }
 
-        return self::STYLES_BY_EXTENSION[strtolower(pathinfo($path, PATHINFO_EXTENSION))] ?? null;
+        return self::STYLES_BY_EXTENSION[self::extension($path)] ?? null;
+    }
+
+    private static function extension(string $path): string
+    {
+        return strtolower(pathinfo($path, PATHINFO_EXTENSION));
+    }
+
+    /**
+     * 表にない種類のファイルに目印があれば、行ごとに unsupported_file で警告する（黙って 0 件にしない。#212）。
+     * 画像なども通るので、読めない・大きすぎるファイルは unreadable_file にせずに飛ばす。
+     *
+     * @param  list<array{type: string, file: string, line: int, code?: string}>  $warnings
+     */
+    private function warnUnsupported(string $root, string $path, array &$warnings): void
+    {
+        if (in_array(self::extension($path), self::IGNORED_EXTENSIONS, true)) {
+            return;
+        }
+        $content = $this->readBytes("{$root}/{$path}");
+        if ($content === null || ! str_contains($content, self::MARKER_TRIGGER)) {
+            return;
+        }
+
+        foreach (explode("\n", $content) as $i => $line) {
+            if (str_contains($line, self::MARKER_TRIGGER)) {
+                $warnings[] = $this->lineWarning('unsupported_file', mb_scrub($path, 'UTF-8'), $i + 1, $line);
+            }
+        }
+    }
+
+    /**
+     * 目印の行の警告。番号が読めれば code も入れる。
+     * 読めるのは目印と同じ規則の番号だけ（範囲外の番号で K2 が仮置きを作らないように）
+     *
+     * @return array{type: string, file: string, line: int, code?: string}
+     */
+    private function lineWarning(string $type, string $path, int $lineNumber, string $line): array
+    {
+        if (preg_match('/KARI\(('.self::CODE.')\)/', $line, $m) === 1) {
+            return ['type' => $type, 'code' => $m[1], 'file' => $path, 'line' => $lineNumber];
+        }
+
+        return ['type' => $type, 'file' => $path, 'line' => $lineNumber];
     }
 
     /**
@@ -193,17 +262,24 @@ class MarkerScanner
      */
     private function read(string $fullPath): ?string
     {
-        $size = @filesize($fullPath);
-        if ($size === false || $size > self::MAX_FILE_BYTES) {
-            return null;
-        }
-
-        $content = is_readable($fullPath) ? @file_get_contents($fullPath) : false;
-        if ($content === false || ! mb_check_encoding($content, 'UTF-8')) {
+        $content = $this->readBytes($fullPath);
+        if ($content === null || ! mb_check_encoding($content, 'UTF-8')) {
             return null;
         }
 
         return str_starts_with($content, self::UTF8_BOM) ? substr($content, strlen(self::UTF8_BOM)) : $content;
+    }
+
+    /** ファイルの中身をそのまま返す。権限がない・大きすぎるときは null */
+    private function readBytes(string $fullPath): ?string
+    {
+        $size = @filesize($fullPath);
+        if ($size === false || $size > self::MAX_FILE_BYTES) {
+            return null;
+        }
+        $content = is_readable($fullPath) ? @file_get_contents($fullPath) : false;
+
+        return $content === false ? null : $content;
     }
 
     /**
@@ -225,13 +301,8 @@ class MarkerScanner
 
             $marker = $this->parseMarker($line, $styles);
             if ($marker === null) {
-                // 番号が読めれば code も入れる（K2 が「消えた」でなく「要確認」にできるように）。
-                // 読めるのは目印と同じ規則の番号だけ（範囲外の番号で K2 が仮置きを作らないように）
-                $warning = ['type' => 'invalid_format', 'file' => $path, 'line' => $i + 1];
-                if (preg_match('/KARI\(('.self::CODE.')\)/', $line, $m) === 1) {
-                    $warning = ['type' => 'invalid_format', 'code' => $m[1], 'file' => $path, 'line' => $i + 1];
-                }
-                $warnings[] = $warning;
+                // 番号が読めれば code も入る（K2 が「消えた」でなく「要確認」にできるように）
+                $warnings[] = $this->lineWarning('invalid_format', $path, $i + 1, $line);
 
                 continue;
             }

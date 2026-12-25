@@ -262,7 +262,7 @@ erDiagram
       - 2 か所以上 → **要確認**。行は作らず、`imports.warnings` に `removal_unclear`（`code`・`file`・`line` 付き）を K2 が足す。
       - 0 か所 → 行を作らない（**目印ごと消えた**）。
 5. 前回 2 か所以上に記録されていた番号（`duplicate_code`）で、今回どこにもないときは、前回の**すべての場所**の前後 10 行で探し、見つかった行を合わせて 4 の数え方にする（同じ行は 1 回だけ数える。K2 #30 で決めた）。`removal_unclear` の `file`・`line` は、前回の最初の場所。
-6. `warnings` は `imports.warnings` にそのまま入れる（K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file` と、K2 が足す `removal_unclear`）。
+6. `warnings` は `imports.warnings` にそのまま入れる（K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file`・`unsupported_file` と、K2 が足す `removal_unclear`）。`unsupported_file` は、`code` が付いていても `karis` を作らず、要確認にも使わない（#212）。
 7. `manifest_sha256`（取り込んだファイル一覧の指紋）は `App\Support\ImportManifest` で作る。G1 も同じクラスで計算し直して比べる（Issue #29 の 12/12 の案・5 節）。対象は全ファイル（読まないフォルダとシンボリックリンクは K1 と同じく入れない）。相対パスのバイト順に、1 ファイルごとに `パス + "\0" + 中身の SHA-256（16 進小文字） + "\n"` をつなぎ、全体の SHA-256 を取る。中身は元のバイト列のまま。読めないファイルは、中身のハッシュの代わりに空文字を入れる。
 8. 分かっている限界：ファイルを移動すると「目印ごと消えた」になる。値を定数に切り出すと、目印と値が離れる（サンプルの `refactored/` の Q-006）。グラフで精度を上げる。X2 #44 は 9 で、回答の後に直ったかの判定に使っている。
 9. **回答の後に直ったか（X2 #44）**：取込みのたびに、`answered` の仮置きで、4 の判定が「目印ごと消えた」になったものだけを見る。
@@ -379,3 +379,4 @@ stateDiagram-v2
 | 2026-12-16 | §3 に、公開する run の `coverage_detail` が持つ形（`unsupported`・`unresolved_references` の一覧など）を書いた。G5 の読む側（PR #121）がこの形を求め、満たさない run は 500 になるため（#121 のレビュー）。`complete_for_declared_scope` でも `diagnostics` が空とは限らないことも書いた。列は変えない |
 | 2026-12-19 | §4 に 9（X2 #44・PR #158・担当B：回答の後に git の差分で直ったかを判定し、`fixed` にする）を足し、§4 の 8・§5・§6 をそろえた。列は変えない |
 | 2026-12-24 | #231（#219 のサブ Issue）で、回答 URL を質問ごとからプロジェクトに 1 つへ変えた。`projects` に `answer_token`・`answer_token_hash` を足した（§1・§3・§6）。`questions.answer_token_hash` は残すが使わない。`answer_token_expires_at` は質問の期限として使い続ける |
+| 2026-12-25 | §4 の 6 に、K1 #212 で足した警告 `unsupported_file` の扱い（仮置きを作らず、要確認にも使わない）を書いた。列は変えない |

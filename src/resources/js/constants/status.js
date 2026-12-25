@@ -18,6 +18,8 @@ export const KARI_WARNING = {
     invalid_format: { label: '要確認（書式が違う）', tone: 'amber' },
     unreadable_file: { label: '要確認（読み取り不能）', tone: 'amber' },
     removal_unclear: { label: '要確認（目印だけ消えたか判断できない）', tone: 'amber' },
+    // 取込みの結果にだけ出る（仮置きは作らない）
+    unsupported_file: { label: '目印を読めない種類のファイル', tone: 'amber' },
 };
 
 export const QUESTION_STATUS = {
