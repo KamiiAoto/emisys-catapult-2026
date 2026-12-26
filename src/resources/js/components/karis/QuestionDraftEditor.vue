@@ -7,7 +7,7 @@
 // - 保存・送る・AI で作っている間は、入力欄も触れないようにする（返事で書きかけが消えないように）
 // - 保存中・送っている間の印は、仮置きごとに部品の外に持つ（composables/useKariPending.js・PR #73 のレビュー 1）
 // - 7-3・7-4 には、画面が見ていた下書きの draft_version を送る。ほかの人が直していたら 409（draft_changed）になる（A2 #32・PR #115）
-import { computed, nextTick, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { api } from '../../api/client';
 import { confirmDialog } from '../../composables/useConfirm';
 import { useKariPending, withKariPending } from '../../composables/useKariPending';
@@ -271,6 +271,12 @@ async function saveDraft() {
     });
 }
 
+// この欄を離れたか（別の仮置き・ほかの画面へ移った）。離れた後も、送っている途中の頼みは続いている
+let left = false;
+onBeforeUnmount(() => {
+    left = true;
+});
+
 async function send() {
     if (locked.value || !checkBody()) {
         return;
@@ -310,10 +316,12 @@ async function send() {
                 latest.value = null;
                 emit('saved', question);
             }
-            // AI の案が古いときは、送る前に確かめる（7-4）。送るなら accept_stale を true にする
+            // AI の案が古いときは、送る前に確かめる（7-4）。送るなら accept_stale を true にする。
+            // 保存を待つ間にほかの画面へ移っていたら、窓を出さずに、追加するのをやめる（移った先の画面に、前の仮置きの窓を出さないため）。
+            // 下書きは保存してあり、戻ると「仮置きの情報が変わりました」が出る
             let acceptStale = false;
             if (question.ai_stale) {
-                acceptStale = await confirmDialog({
+                acceptStale = !left && await confirmDialog({
                     title: 'このまま回答ページに追加しますか？',
                     text: 'AI の案を作った後に、仮置きの情報が変わりました。',
                     ok: 'このまま追加する',
