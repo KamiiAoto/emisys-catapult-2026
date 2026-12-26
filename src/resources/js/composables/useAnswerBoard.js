@@ -180,7 +180,7 @@ export function useAnswerBoard(token) {
         note.err = { 404: 'link', 422: 'invalid' }[e.status] ?? 'net';
     }
 
-    // フォルダの中を 1 つずつ送る。1 つが受け付けられなくても、残りは送る。通信が切れたら（状態コードが無い）、そこで止める
+    // フォルダの中を 1 つずつ送る。1 つが受け付けられなくても、残りは送る。通信が切れたら（状態コードが 0）、そこで止める
     // 返す数は、このとき送れた件数・返事は無かったが届いていた件数・まだ送れていない付箋（前から理由が付いて残っている物も）
     async function send(name) {
         sending.value = true;
@@ -195,7 +195,7 @@ export function useAnswerBoard(token) {
                 await sendOne(note, serverTrim(name));
             } catch (e) {
                 markFailed(note, e);
-                offline = e.status === undefined;
+                offline = !e.status;
             }
         }
         if (offline) {
