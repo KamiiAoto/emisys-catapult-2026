@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
+import ConfirmDialog from './components/ui/ConfirmDialog.vue';
 import AppLayout from './layouts/AppLayout.vue';
 import BoardLayout from './layouts/BoardLayout.vue';
 import PlainLayout from './layouts/PlainLayout.vue';
@@ -15,4 +16,5 @@ const layout = computed(() => LAYOUTS[route.meta.layout] ?? AppLayout);
     <component :is="layout">
         <RouterView />
     </component>
+    <ConfirmDialog />
 </template>

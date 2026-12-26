@@ -1,18 +1,21 @@
 <script setup>
 // 質問の下書きを書く・直す・送る欄（仮置き詳細 F4 の中で使う・API 仕様 7-2〜7-4）。
 // - question が null なら、新しく手で書く（7-2）。下書きがあれば、それを直す（7-3）
-// - 「お客様に送る」は、直した所があれば先に保存してから送る（7-4）。送ると回答用のリンクが返る
+// - 「回答ページに追加」は、直した所があれば先に保存してから、7-4（send）を呼ぶ。質問は、プロジェクトに 1 つの回答ページに出る。アプリはメールなどを送らない＝お客様には開発者が知らせる
 // - AI の案（ai_body）と注意（ai_warnings）は、送る前に読めるように出す。仮置きの情報が変わった（ai_stale）ときは知らせる
-// 親に知らせること：saved（保存した下書き）・sent（7-4 の返事）・send-failed（送る前に保存したが、送れなかった。保存した下書きを渡す）・regenerate（AI で作り直したい）・cancel（新しく書くのをやめた）
+// 親に知らせること：saved（保存した下書き）・sent（回答ページに追加した）・send-failed（送る前に保存したが、送れなかった。保存した下書きを渡す）・regenerate（AI で作り直したい）・cancel（新しく書くのをやめた）
 // - 保存・送る・AI で作っている間は、入力欄も触れないようにする（返事で書きかけが消えないように）
-// - 送っている途中に、ほかの画面（別の仮置きも）へ移ろうとしたら・タブを閉じようとしたら確かめる（回答用のリンクは、送った時の返事にしか無い）
 // - 保存中・送っている間の印は、仮置きごとに部品の外に持つ（composables/useKariPending.js・PR #73 のレビュー 1）
 // - 7-3・7-4 には、画面が見ていた下書きの draft_version を送る。ほかの人が直していたら 409（draft_changed）になる（A2 #32・PR #115）
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { api } from '../../api/client';
+import { confirmDialog } from '../../composables/useConfirm';
 import { useKariPending, withKariPending } from '../../composables/useKariPending';
+import { serverTrim } from '../../utils/serverTrim';
 import BaseButton from '../ui/BaseButton.vue';
+import InfoTip from '../ui/InfoTip.vue';
+import StatusBadge from '../ui/StatusBadge.vue';
+import UiIcon from '../ui/UiIcon.vue';
 
 const props = defineProps({
     kariId: { type: Number, required: true },
@@ -22,6 +25,8 @@ const props = defineProps({
     owner: { type: Symbol, required: true },
     // 親が AI で作った・作り直した回数。変わったら、入力欄を AI の案（question）に置き換える
     aiRevision: { type: Number, default: 0 },
+    // AI の案が入ったばかりか（親が、今の下書きの版で決める）
+    aiFilled: { type: Boolean, default: false },
     // 親が AI で作り直している間は、ボタンを押せないようにする
     busy: { type: Boolean, default: false },
     // 親が AI で作り直している間は、「AI で作り直す」のボタンに「作っています」を出す
@@ -67,6 +72,19 @@ watch([() => props.question, () => props.aiRevision], ([next, revision], [prev, 
 
 const LABELS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
+// 開発者のメモの欄を開いたか（書いてあるときは、いつも出す）
+const noteOpened = ref(false);
+const noteInput = ref(null);
+
+async function openNote() {
+    noteOpened.value = true;
+    await nextTick();
+    noteInput.value?.focus();
+}
+
+// AI が最初に作った文から直したか（直したときだけ、元の文を見比べられるように出す）
+const aiBodyDiffers = computed(() => !!props.question?.ai_body && serverTrim(props.question.ai_body) !== serverTrim(form.body));
+
 function addOption() {
     form.options.push({ key: nextKey++, body: '' });
 }
@@ -98,11 +116,10 @@ const changed = computed(() => {
 const pending = useKariPending(props.kariId);
 const saving = computed(() => !!pending.draftSaving);
 const sending = computed(() => !!pending.sending);
-// この画面で送っているか（前の画面から送った物は、この画面ではリンクを出せない）
-const sendingHere = computed(() => pending.sending === props.owner);
 const message = ref('');
 const errorText = ref('');
 const fieldErrors = ref({});
+const bodyInput = ref(null);
 
 // 入力欄の下に出せる 422 の項目。選択肢の中身（options.0.body など）は、選択肢の欄の下に出す
 function fieldOf(name) {
@@ -112,7 +129,11 @@ function fieldOf(name) {
     return name === 'options' || name.startsWith('options.') ? 'options' : null;
 }
 
-function showError(e, action) {
+// 開発者が見て決めた下書きから変わっていたので、追加しなかったとき（7-4 の 409 の draft_changed と、下の send）
+const DRAFT_CHANGED = '下書きか仮置きの情報が変わったため、回答ページに追加していません。質問を確認して、もう一度「回答ページに追加」を押してください。';
+
+// failed は「保存できませんでした」など、できなかったことの文
+function showError(e, failed) {
     if (e.status === 422 && e.body?.errors) {
         // 欄の下に出せない名前（dev_note など）は、上のエラーの欄に出す（何も出ない、を無くす＝PR #73 のレビュー 2）
         const byField = {};
@@ -127,24 +148,24 @@ function showError(e, action) {
         }
         fieldErrors.value = byField;
         if (others.length || !Object.keys(byField).length) {
-            errorText.value = `${action}できませんでした：${others.length ? others.join(' ') : e.message}`;
+            errorText.value = `${failed}：${others.length ? others.join(' ') : e.message}`;
         }
         return;
     }
     if (e.status === 409 && e.body?.reason === 'ai_stale') {
         // 送る前の確かめ（下の send）が抜けたときの守り（7-4）。親が下書きを読み直すので、もう一度押すと確かめが出る
-        errorText.value = '送っていません。仮置きの情報が変わり、AI の案が古くなっていました。もう一度「お客様に送る」を押すと、古い案のまま送るかを確かめます。';
+        errorText.value = '仮置きの情報が変わったため、回答ページに追加していません。質問を確認して、もう一度「回答ページに追加」を押してください。';
         return;
     }
     if (e.status === 409 && e.body?.reason === 'draft_changed') {
-        errorText.value = '送っていません。送る前に、下書きか仮置きの情報が変わりました。今の中身を出したので、確かめてからもう一度送ってください。';
+        errorText.value = DRAFT_CHANGED;
         return;
     }
     if (e.status === 409) {
-        errorText.value = `${action}できませんでした。もう送ってあるか、ほかの人が下書きを作りました。画面を読み直してください。`;
+        errorText.value = `${failed}。ほかの人が先に変更した可能性があります。ページを再読み込みしてください。`;
         return;
     }
-    errorText.value = `${action}できませんでした：${e.message}`;
+    errorText.value = `${failed}：${e.message}`;
 }
 
 // 保存する。新しければ作り（7-2）、あれば直した所だけ送る（7-3）。保存した下書きを返す。
@@ -169,16 +190,16 @@ function isDraftChanged(e) {
     return e.status === 409 && e.body?.reason === 'draft_changed';
 }
 async function showLatest() {
-    errorText.value = 'ほかの人が下書きを直しました。書きかけの入力は残しています。下の「今の下書き」と比べて、どちらを残すか選んでください。';
+    errorText.value = 'ほかの人が先に下書きを変更しました。「ほかの人が直した下書き」で、どちらを使うか選んでください。';
     try {
         const res = await api.get(`/api/questions/${props.question.id}`);
         latest.value = res.data.status === 'draft' ? res.data : null;
         if (!latest.value) {
-            errorText.value = 'この質問は、もう送られていました。画面を読み直してください。';
+            errorText.value = 'この質問は、もう回答ページに追加されています。ページを再読み込みしてください。';
         }
-    } catch (e) {
+    } catch {
         latest.value = null;
-        errorText.value = `ほかの人が下書きを直しましたが、今の下書きを読めませんでした：${e.message}`;
+        errorText.value = 'ほかの人が下書きを変更しましたが、読み込めませんでした。もう一度「下書きを保存」を押してください。';
     }
 }
 // 今の下書きに切り替える（書きかけの入力は消える）。親が下書きを置き換え、入力欄もその中身にする。
@@ -200,13 +221,13 @@ async function overwriteLatest() {
         try {
             const saved = await save(version);
             latest.value = null;
-            message.value = '✓ 書きかけの入力で上書きしました（まだ送っていません）。';
+            message.value = '自分の入力で上書きしました';
             emit('saved', saved);
         } catch (e) {
             if (isDraftChanged(e)) {
                 await showLatest();
             } else {
-                showError(e, '保存');
+                showError(e, '保存できませんでした');
             }
         }
     });
@@ -221,7 +242,10 @@ function checkBody() {
     errorText.value = '';
     message.value = '';
     if (!form.body.trim()) {
-        fieldErrors.value = { body: ['お客様に送る文を入れてください。'] };
+        fieldErrors.value = { body: ['質問を入力してください。'] };
+        // 長い下書きで、欄が画面の外にあっても気づけるように
+        bodyInput.value?.focus();
+        bodyInput.value?.scrollIntoView?.({ block: 'center' });
         return false;
     }
     return true;
@@ -235,13 +259,13 @@ async function saveDraft() {
         try {
             const saved = await save();
             latest.value = null;
-            message.value = '✓ 下書きを保存しました（まだ送っていません）。';
+            message.value = '下書きを保存しました';
             emit('saved', saved);
         } catch (e) {
             if (isDraftChanged(e)) {
                 await showLatest();
             } else {
-                showError(e, '保存');
+                showError(e, '保存できませんでした');
             }
         }
     });
@@ -251,10 +275,19 @@ async function send() {
     if (locked.value || !checkBody()) {
         return;
     }
-    const ok = window.confirm(
-        'この質問をお客様に送りますか？\n送ると回答用のリンクが出ます。送った後は、文を直せません。',
-    );
-    if (!ok) {
+    const seen = props.question?.draft_version;
+    const ok = await confirmDialog({
+        title: '回答ページに追加しますか？',
+        text: '追加した後は、質問と選択肢を変更できません。',
+        ok: '追加する',
+    });
+    // 窓を出している間に、下書きの読み直しなどが終わることがあるので、送れるかをもう一度見る
+    if (!ok || locked.value || !checkBody()) {
+        return;
+    }
+    // 窓を出している間に、ほかの人の直しが画面に入っていたら、送らない（まだ見ていない中身を、お客様に出さないため）
+    if (props.question?.draft_version !== seen) {
+        errorText.value = DRAFT_CHANGED;
         return;
     }
     await withKariPending(pending, 'sending', props.owner, async () => {
@@ -280,11 +313,12 @@ async function send() {
             // AI の案が古いときは、送る前に確かめる（7-4）。送るなら accept_stale を true にする
             let acceptStale = false;
             if (question.ai_stale) {
-                acceptStale = window.confirm(
-                    '仮置きの情報が変わりました。古い案のまま送りますか？\n作り直すときは「キャンセル」を押して、「AI で作り直す」を押してください。',
-                );
+                acceptStale = await confirmDialog({
+                    title: 'このまま回答ページに追加しますか？',
+                    text: 'AI の案を作った後に、仮置きの情報が変わりました。',
+                    ok: 'このまま追加する',
+                });
                 if (!acceptStale) {
-                    message.value = '送っていません。';
                     if (saved) {
                         emit('send-failed', saved);
                     }
@@ -292,13 +326,13 @@ async function send() {
                 }
             }
             // 送るのは、保存の返事（保存しなかったときは見ていた下書き）の draft_version（7-4）
-            const res = await api.post(`/api/questions/${question.id}/send`, {
+            await api.post(`/api/questions/${question.id}/send`, {
                 draft_version: question.draft_version,
                 ...(acceptStale ? { accept_stale: true } : {}),
             });
-            emit('sent', res.data);
+            emit('sent');
         } catch (e) {
-            showError(e, '送ることが');
+            showError(e, '回答ページに追加できませんでした');
             // 送る前に保存してから送れなかったときは、保存した下書きを渡して、親に読み直してもらう。
             // 親は送る途中の保存の後に読み直さない（送った後に読み直すため）ので、このままだと保存の返事のまま残る。
             // 保存を待つ間に理由を保存していると、保存の返事は「AI の案が古い」（ai_stale）を知らない（PR #73 の任意の指摘）。
@@ -313,52 +347,30 @@ async function send() {
 
 const locked = computed(() => saving.value || sending.value || props.busy);
 
-// 送っている途中に、ほかの画面へ移ろうとしたら確かめる。移っても送信は進むが、
-// 回答用のリンクは送った時の返事にしか無いので、見られなくなる（PR #73 のレビュー G）
-function confirmLeave() {
-    if (!sendingHere.value) {
-        return true;
-    }
-    return window.confirm(
-        'お客様に送っている途中です。\n今ほかの画面へ移ると、回答用のリンクが見られなくなります（後から出し直すことはできません）。移りますか？',
-    );
-}
-onBeforeRouteUpdate(confirmLeave);
-onBeforeRouteLeave(confirmLeave);
-
-// タブを閉じる・ページを読み直すときも、ブラウザに確かめてもらう（PR #73 のレビュー 5）。
-// ブラウザが出す確認の文は決まっていて、こちらの文は出せない
-function onBeforeUnload(event) {
-    if (sendingHere.value) {
-        event.preventDefault();
-        event.returnValue = '';
-    }
-}
-onMounted(() => window.addEventListener('beforeunload', onBeforeUnload));
-onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload));
-
-const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600';
+const inputClass = 'mt-1.5 block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600';
 </script>
+
 
 <template>
     <form
-        class="space-y-4"
+        class="space-y-5"
         novalidate
         @submit.prevent="saveDraft"
     >
         <div
             v-if="question?.ai_stale"
-            class="rounded bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-300"
+            class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-300"
             role="status"
         >
-            <p>
-                ⚠ AI が案を作った後で、仮置きの情報（理由・ほかの候補など）が変わりました。
-                今の情報に案が合っているかを確かめて、AI で作り直すか、このまま直して使うかを選んでください。
-                理由とほかの候補は AI に送らないので、作り直しても案には入りません。
+            <p class="flex gap-2">
+                <UiIcon
+                    name="warning"
+                    class="mt-0.5"
+                />
+                AI の案を作った後に、仮置きの情報が変わりました。
             </p>
             <BaseButton
                 variant="secondary"
-                class="mt-2"
                 :loading="generating"
                 :disabled="locked"
                 @click="emit('regenerate')"
@@ -370,15 +382,15 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
         <!-- ほかの人が直した、今の下書き（7-3 の 409）。書きかけの入力は下の欄に残っている -->
         <div
             v-if="latest"
-            class="rounded bg-blue-50 p-3 text-sm text-blue-950 ring-1 ring-blue-300"
+            class="rounded-md bg-blue-50 p-4 text-sm text-blue-950 ring-1 ring-blue-300"
             role="status"
             data-testid="latest-draft"
         >
             <p class="font-semibold">
-                今の下書き（ほかの人が直した中身）
+                ほかの人が直した下書き
             </p>
             <p class="mt-1 whitespace-pre-wrap">
-                {{ latest.body || '（文は空です）' }}
+                {{ latest.body || '（未入力）' }}
             </p>
             <ul
                 v-if="latest.options.length"
@@ -391,35 +403,62 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                     {{ option.label }}. {{ option.body }}
                 </li>
             </ul>
-            <div class="mt-2 flex flex-wrap gap-2">
+            <div class="mt-3 flex flex-wrap gap-2">
                 <BaseButton
                     variant="secondary"
                     :disabled="locked"
                     @click="useLatest"
                 >
-                    今の下書きに切り替える（書きかけの入力は消える）
+                    この下書きに切り替える（自分の入力は消える）
                 </BaseButton>
                 <BaseButton
                     variant="secondary"
                     :disabled="locked"
                     @click="overwriteLatest"
                 >
-                    書きかけの入力で上書きする
+                    自分の入力で上書きする
                 </BaseButton>
             </div>
         </div>
 
         <div>
-            <label
-                for="question-body"
-                class="block text-sm font-medium"
-            >
-                お客様に送る文（必ず入れる）
-            </label>
+            <div class="flex flex-wrap items-center gap-2">
+                <label
+                    for="question-body"
+                    class="text-sm font-semibold"
+                >
+                    お客様への質問
+                </label>
+                <StatusBadge
+                    v-if="question"
+                    kind="question"
+                    value="draft"
+                />
+                <p
+                    v-if="aiFilled && !latest"
+                    class="flex items-center gap-1 text-sm text-green-800"
+                    role="status"
+                >
+                    <UiIcon name="check" />
+                    AI の案を入れました
+                </p>
+                <button
+                    v-if="question && !question.ai_stale"
+                    type="button"
+                    class="ml-auto rounded text-sm font-medium text-blue-700 hover:underline focus-visible:outline-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+                    :disabled="locked"
+                    :aria-busy="generating || undefined"
+                    @click="emit('regenerate')"
+                >
+                    {{ generating ? 'AI が作っています…' : 'AI で作り直す' }}
+                </button>
+            </div>
             <textarea
                 id="question-body"
+                ref="bodyInput"
                 v-model="form.body"
-                rows="4"
+                rows="3"
+                class="field-sizing-content min-h-20"
                 :class="inputClass"
                 :disabled="locked"
                 :aria-invalid="fieldErrors.body ? 'true' : undefined"
@@ -432,14 +471,42 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
             </p>
         </div>
 
+        <!-- AI が付けた注意（ai_warnings）。送る前に目に入るように、開かずに読める形で出す -->
+        <div
+            v-if="question?.ai_warnings?.length"
+            class="flex gap-2 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        >
+            <UiIcon
+                name="warning"
+                class="mt-0.5"
+            />
+            <div>
+                <p class="font-semibold">
+                    AI からの注意
+                </p>
+                <ul class="mt-0.5 space-y-0.5">
+                    <li
+                        v-for="warning in question.ai_warnings"
+                        :key="warning"
+                    >
+                        {{ warning }}
+                    </li>
+                </ul>
+            </div>
+        </div>
+
         <fieldset>
-            <legend class="text-sm font-medium">
-                選択肢（なくてもよい）
+            <legend class="flex items-center gap-1.5 text-sm font-semibold">
+                選択肢
+                <span class="font-normal text-gray-500">任意</span>
+                <InfoTip label="選択肢">
+                    お客様は、選択肢のほかに自由に書くこともできます。「その他」は入れなくてかまいません。
+                </InfoTip>
             </legend>
-            <p class="text-xs text-gray-500">
-                お客様の回答フォームには、選択肢のほかに、いつも自由に書ける欄が出ます。「その他」は入れなくてよいです。
-            </p>
-            <ol class="mt-2 space-y-2">
+            <ol
+                v-if="form.options.length"
+                class="mt-1.5 space-y-2"
+            >
                 <li
                     v-for="(option, index) in form.options"
                     :key="option.key"
@@ -447,9 +514,9 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                 >
                     <label
                         :for="`option-${option.key}`"
-                        class="w-6 shrink-0 text-sm font-semibold"
+                        class="w-4 shrink-0 text-sm font-medium text-gray-600"
                     >
-                        {{ LABELS[index] }}.
+                        {{ LABELS[index] }}
                     </label>
                     <input
                         :id="`option-${option.key}`"
@@ -458,15 +525,15 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                         class="block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600"
                         :disabled="locked"
                     >
-                    <BaseButton
-                        variant="secondary"
-                        class="shrink-0 whitespace-nowrap"
-                        :aria-label="`選択肢 ${LABELS[index]} を外す`"
+                    <button
+                        type="button"
+                        class="inline-flex size-9 shrink-0 items-center justify-center rounded text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+                        :aria-label="`選択肢 ${LABELS[index]} を削除`"
                         :disabled="locked"
                         @click="removeOption(index)"
                     >
-                        外す
-                    </BaseButton>
+                        <UiIcon name="close" />
+                    </button>
                 </li>
             </ol>
             <p
@@ -475,82 +542,82 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
             >
                 {{ fieldErrors.options[0] }}
             </p>
-            <BaseButton
-                variant="secondary"
-                class="mt-2"
+            <button
+                type="button"
+                class="mt-1.5 inline-flex items-center gap-1 rounded py-1.5 text-sm font-medium text-blue-700 hover:underline focus-visible:outline-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
                 :disabled="locked || form.options.length >= LABELS.length"
                 @click="addOption"
             >
-                選択肢を足す
-            </BaseButton>
+                <UiIcon name="plus" />
+                選択肢を追加
+            </button>
         </fieldset>
 
-        <div>
+        <!-- 開発者のメモは、書く時だけ欄を出す -->
+        <div v-if="noteOpened || form.dev_note">
             <label
                 for="question-dev-note"
-                class="block text-sm font-medium"
+                class="flex items-center gap-1.5 text-sm font-semibold"
             >
-                開発者のメモ（なくてもよい・お客様には見えません）
+                開発者のメモ
+                <span class="font-normal text-gray-500">任意</span>
             </label>
             <textarea
                 id="question-dev-note"
+                ref="noteInput"
                 v-model="form.dev_note"
                 rows="2"
                 :class="inputClass"
                 :disabled="locked"
+                @input="noteOpened = true"
             />
         </div>
-
-        <details
-            v-if="question?.ai_body"
-            class="rounded bg-gray-50 p-3 text-sm ring-1 ring-gray-200"
+        <button
+            v-else
+            type="button"
+            class="inline-flex items-center gap-1 rounded text-sm font-medium text-blue-700 hover:underline focus-visible:outline-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+            :disabled="locked"
+            @click="openNote"
         >
-            <summary class="cursor-pointer font-medium">
-                AI の案と注意
+            <UiIcon name="plus" />
+            開発者のメモを書く
+        </button>
+
+        <!-- AI の元の文は、直した後だけ見比べられるように出す（直していなければ、上の欄と同じ文なので出さない） -->
+        <details
+            v-if="aiBodyDiffers"
+            class="text-sm"
+        >
+            <summary class="cursor-pointer text-gray-700">
+                AI が最初に作った文
             </summary>
-            <p class="mt-2 text-xs text-gray-500">
-                AI が作った文（お客様には見えません）
-            </p>
-            <p class="mt-1 whitespace-pre-line">
+            <p class="mt-1.5 whitespace-pre-line rounded bg-gray-50 p-3 text-gray-800">
                 {{ question.ai_body }}
             </p>
-            <template v-if="question.ai_warnings.length">
-                <p class="mt-3 text-xs text-gray-500">
-                    AI が付けた注意（送る前に読んでください）
-                </p>
-                <ul class="mt-1 list-disc space-y-1 pl-5">
-                    <li
-                        v-for="warning in question.ai_warnings"
-                        :key="warning"
-                    >
-                        {{ warning }}
-                    </li>
-                </ul>
-            </template>
         </details>
 
-        <p
-            v-if="message"
-            class="text-sm text-green-800"
-            role="status"
-        >
-            {{ message }}
-        </p>
-        <p
-            v-if="errorText"
-            class="text-sm text-red-700"
-            role="alert"
-        >
-            {{ errorText }}
-        </p>
-
-        <div class="flex flex-wrap items-center gap-2">
+        <!-- 長い下書きでも、ボタンがいつも見えるように、画面の下に貼り付ける。押した結果の文も、隠れないようにこの中に出す -->
+        <div class="sticky bottom-0 -mx-4 -mb-4 flex flex-wrap items-center gap-2 rounded-b-md border-t border-gray-200 bg-white px-4 py-3 sm:-mx-5 sm:-mb-5 sm:px-5">
+            <p
+                v-if="message"
+                class="basis-full text-sm text-green-800"
+                role="status"
+            >
+                {{ message }}
+            </p>
+            <p
+                v-if="errorText"
+                class="basis-full text-sm text-red-700"
+                role="alert"
+            >
+                {{ errorText }}
+            </p>
             <BaseButton
                 :loading="sending"
                 :disabled="locked"
                 @click="send"
             >
-                お客様に送る
+                回答ページに追加
             </BaseButton>
             <BaseButton
                 type="submit"
@@ -561,21 +628,12 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                 下書きを保存
             </BaseButton>
             <BaseButton
-                v-if="question && !question.ai_stale"
-                variant="secondary"
-                :loading="generating"
-                :disabled="locked"
-                @click="emit('regenerate')"
-            >
-                {{ generating ? 'AI が作っています…' : 'AI で作り直す' }}
-            </BaseButton>
-            <BaseButton
                 v-if="!question"
                 variant="secondary"
                 :disabled="locked"
                 @click="emit('cancel')"
             >
-                やめる
+                キャンセル
             </BaseButton>
         </div>
     </form>
