@@ -90,7 +90,7 @@ const linkText = computed(() => ({
             </p>
             <div
                 v-else
-                class="overflow-auto rounded border border-gray-300"
+                class="overflow-auto rounded border border-gray-200"
                 style="max-height: 32rem"
             >
                 <svg

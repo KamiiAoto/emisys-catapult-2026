@@ -1,5 +1,5 @@
 <script setup>
-// 共通の部品（ボタン・表・状態バッジ）の見本。開発中だけ開ける（/ui）。
+// 共通の部品（ボタン・状態バッジ・カード・表）の見本。開発中だけ開ける（/ui）。
 // 表の中身は、モックの例の JSON（仮置きの一覧）。
 import { computed, ref } from 'vue';
 import { useApiGet } from '../composables/useApiGet';
@@ -35,7 +35,7 @@ function pretendSave() {
 </script>
 
 <template>
-    <div class="space-y-10">
+    <div class="space-y-10 break-words">
         <h1 class="text-2xl font-semibold">
             共通の部品
         </h1>
@@ -67,6 +67,11 @@ function pretendSave() {
                 >
                     to（画面の移動）
                 </BaseButton>
+                <div class="rounded bg-primary p-2">
+                    <BaseButton variant="inverse">
+                        inverse
+                    </BaseButton>
+                </div>
             </div>
         </section>
 
@@ -90,6 +95,15 @@ function pretendSave() {
                         :value="value"
                     />
                 </div>
+            </div>
+        </section>
+
+        <section class="space-y-3">
+            <h2 class="text-lg font-semibold">
+                カード（class="card"。中身は resources/css/app.css）
+            </h2>
+            <div class="card p-4 text-sm">
+                白い面・薄い枠・薄い影。余白は使う所で足す（例：<code class="rounded bg-gray-100 px-1">class="card p-4"</code>）
             </div>
         </section>
 

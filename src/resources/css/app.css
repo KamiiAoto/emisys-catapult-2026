@@ -4,7 +4,123 @@
 @source '../../storage/framework/views/*.php';
 @source '../**/*.vue';
 
+/*
+ * 画面の見た目（字体・文字の大きさ・色・カード）は、このファイルでまとめて決める（#222）。
+ * Tailwind にある名前（text-sm・gray-300 など）の中身を入れ替えているので、画面では今までどおりのクラスを書けばよい。
+ *
+ * 色の使い方
+ * - primary … 上の帯と、主のボタン（黒に近い灰色）。青・黄・緑・赤は、状態・警告・リンクだけに使う
+ * - gray-200 … カードと表の枠。まとまりを示すだけの薄い線
+ * - gray-300 … 入力欄とボタンの枠。押せる所が分かるように、白とのコントラスト比を 3 以上にしている
+ * - gray-500 … 補足の文字。これより薄い灰色は、文字に使わない（白とのコントラスト比 4.5 以上が目安）
+ */
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+    /* 字体は resources/views/app.blade.php で読み込む。太さは 400・500・600 だけ。
+       英字の IBM Plex Sans を先に書く：行の中の文字の高さが先頭の字体で決まり、JP を先にすると日本語が 2px ほど上に寄るため */
+    --font-sans: 'IBM Plex Sans', 'IBM Plex Sans JP', system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', 'IBM Plex Sans JP', monospace;
+
+    --text-xs: 0.8125rem;
+    --text-xs--line-height: 1.5;
+    --text-sm: 0.9375rem;
+    --text-sm--line-height: 1.6;
+    --text-base: 1rem;
+    --text-base--line-height: 1.7;
+    --text-lg: 1.1875rem;
+    --text-lg--line-height: 1.5;
+    --text-xl: 1.375rem;
+    --text-xl--line-height: 1.45;
+
+    --shadow-card: 0 1px 2px rgb(30 30 28 / 0.09);
+
+    --color-primary: oklch(29% 0.008 260);
+    --color-primary-hover: oklch(18% 0.006 260);
+
+    --color-gray-50: oklch(97% 0.003 95);
+    --color-gray-100: oklch(92.8% 0.004 95);
+    --color-gray-200: oklch(85.5% 0.005 95);
+    --color-gray-300: oklch(63.8% 0.006 95);
+    --color-gray-400: oklch(57% 0.006 95);
+    --color-gray-500: oklch(50% 0.006 95);
+    --color-gray-600: oklch(43% 0.006 95);
+    --color-gray-700: oklch(36% 0.006 95);
+    --color-gray-800: oklch(30% 0.006 260);
+    --color-gray-900: oklch(23% 0.007 260);
+    --color-gray-950: oklch(16% 0.006 260);
+
+    --color-blue-50: oklch(96% 0.018 250);
+    --color-blue-100: oklch(93.5% 0.03 250);
+    --color-blue-200: oklch(88% 0.05 250);
+    --color-blue-300: oklch(80% 0.07 250);
+    --color-blue-400: oklch(60% 0.12 250);
+    --color-blue-500: oklch(56% 0.14 250);
+    --color-blue-600: oklch(48% 0.13 252);
+    --color-blue-700: oklch(45% 0.12 252);
+    --color-blue-800: oklch(39% 0.11 252);
+    --color-blue-900: oklch(34% 0.09 252);
+    --color-blue-950: oklch(28% 0.07 252);
+
+    --color-amber-50: oklch(96.6% 0.034 88);
+    --color-amber-100: oklch(94% 0.062 88);
+    --color-amber-200: oklch(88% 0.09 85);
+    --color-amber-300: oklch(80% 0.11 82);
+    --color-amber-400: oklch(77% 0.15 76);
+    --color-amber-500: oklch(69% 0.145 72);
+    --color-amber-600: oklch(60% 0.13 67);
+    --color-amber-700: oklch(52% 0.115 63);
+    --color-amber-800: oklch(45% 0.1 60);
+    --color-amber-900: oklch(40% 0.09 58);
+    --color-amber-950: oklch(29% 0.065 56);
+
+    --color-green-50: oklch(96.2% 0.026 155);
+    --color-green-100: oklch(94% 0.045 155);
+    --color-green-200: oklch(87% 0.07 155);
+    --color-green-300: oklch(78% 0.09 155);
+    --color-green-400: oklch(69% 0.11 153);
+    --color-green-500: oklch(60% 0.125 152);
+    --color-green-600: oklch(52% 0.115 153);
+    --color-green-700: oklch(45% 0.1 154);
+    --color-green-800: oklch(38% 0.085 155);
+    --color-green-900: oklch(34% 0.075 155);
+    --color-green-950: oklch(26% 0.055 155);
+
+    --color-red-50: oklch(96.4% 0.015 20);
+    --color-red-100: oklch(94.3% 0.028 20);
+    --color-red-200: oklch(88% 0.055 21);
+    --color-red-300: oklch(79% 0.09 22);
+    --color-red-400: oklch(68% 0.14 24);
+    --color-red-500: oklch(58% 0.17 26);
+    --color-red-600: oklch(50% 0.17 27);
+    --color-red-700: oklch(47% 0.165 27);
+    --color-red-800: oklch(42% 0.145 27);
+    --color-red-900: oklch(38% 0.125 27);
+    --color-red-950: oklch(28% 0.09 27);
+}
+
+/* カード（白い面・薄い枠・薄い影）。余白は使う所で足す。例：<div class="card p-4"> */
+@utility card {
+    @apply rounded-md bg-white shadow-card ring-1 ring-gray-200;
+}
+
+@layer base {
+    /* 日本語は文節で折り返し、最後の 1 文字だけが次の行に落ちないようにする（使えないブラウザでは今までどおり）。
+       1 つの文節が幅に入らない時（長い漢字やカタカナの名前）は、その途中でも折り返す */
+    h1,
+    h2,
+    h3 {
+        word-break: auto-phrase;
+        overflow-wrap: anywhere;
+        text-wrap: pretty;
+    }
+    p {
+        text-wrap: pretty;
+    }
+
+    ::placeholder {
+        color: var(--color-gray-500);
+    }
+
+    input:is([type='radio'], [type='checkbox']) {
+        accent-color: var(--color-primary);
+    }
 }
