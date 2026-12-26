@@ -1,26 +1,36 @@
 <script setup>
 // 仮置き詳細と質問作成（F4 #17・API 仕様 6-2〜6-4・7-1〜7-4）。困りごと③「直す場所」と、必須条件1「理由」の画面。
-// - 場所（ファイル・行・抜粋）と目印の説明。警告は、言葉のバッジと「何をすればよいか」の一言（utils/kariAdvice.js）で出す
+// - 上から、状態と警告・目印の説明・「何をすればよいか」の一言（utils/kariAdvice.js）・直す場所（KariPlaces.vue）。
+//   その下は、質問・理由・履歴（KariHistory.vue）・コード構造グラフのタブ。選んだタブと場所は URL の ?tab= と ?location_id= に入れる
 // - 理由とほかの候補は、コードのコメントには書かず、この画面で入れる（PR #54）。お客様には見せず、AI にも送らない
 //   （AI に送るのは、仮置きの説明と目印のすぐ下のコードの 1 行だけ＝docs/ai.md 2.3・PR #56）
-// - 質問：AI で作る（7-1）か、手で書く（7-2）→ 下書きを直す（7-3）→ 送る（7-4）。AI で作れなかったときは、手で書く欄を開く
-//   1つの仮置きに、終わっていない質問（下書き・回答待ち）は1つまで。送った後の中身は質問詳細（F5）で見る。
-//   お客様の回答は、この画面にも出す（「修正済みにする」を押す画面で、直す中身を読めるように＝#196）
-// - 「修正済みにする」と、その取消し（6-4）。状態の履歴（いつ・誰が・何から何へ）
+// - 質問：AI で作る（7-1）か、手で書く（7-2）→ 下書きを直す（7-3）→ 回答ページに追加する（7-4）。AI で作れなかったときは、手で書く欄を開く
+//   1つの仮置きに、終わっていない質問（下書き・回答待ち）は1つまで。
+//   回答待ちの間は、回答が来たかを数秒ごとに確かめる。お客様の回答は、この画面にも出す（「修正済みにする」を押す画面で、直す中身を読めるように＝#196）
+// - 「修正済みにする」と、その取消し（6-4）
 // - コード構造グラフ（G5 #39・6-5）。取って描くのは KariGraphPanel.vue（描く部品は担当D の components/graph/KariGraph.vue）
 import { computed, reactive, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { api } from '../../api/client';
+import { useAnswerCheck } from '../../composables/useAnswerCheck';
 import { useApiGet } from '../../composables/useApiGet';
+import { confirmDialog } from '../../composables/useConfirm';
+import { useExpired } from '../../composables/useExpired';
 import { KARI_PENDING_KINDS, useKariPending, withKariPending } from '../../composables/useKariPending';
-import { KARI_HISTORY_CAUSE } from '../../constants/status';
+import { useMediaQuery } from '../../composables/useMediaQuery';
+import { questionStatus } from '../../constants/status';
 import { formatDateTime } from '../../utils/datetime';
 import { kariAdvice } from '../../utils/kariAdvice';
 import { serverTrim } from '../../utils/serverTrim';
 import BackLink from '../ui/BackLink.vue';
 import BaseButton from '../ui/BaseButton.vue';
-import DataTable from '../ui/DataTable.vue';
+import InfoTip from '../ui/InfoTip.vue';
 import StatusBadge from '../ui/StatusBadge.vue';
+import TabList from '../ui/TabList.vue';
+import UiIcon from '../ui/UiIcon.vue';
 import KariGraphPanel from './KariGraphPanel.vue';
+import KariHistory from './KariHistory.vue';
+import KariPlaces from './KariPlaces.vue';
 import QuestionAnswer from './QuestionAnswer.vue';
 import QuestionDraftEditor from './QuestionDraftEditor.vue';
 
@@ -59,7 +69,7 @@ KARI_PENDING_KINDS.forEach((kind) => {
 
 // A → B → A と戻った画面は、前の画面の頼みが終わって読み直すまで、ボタンと入力欄をすべて止める（PR #73 のレビュー）。
 // 印が外れてから読み直しが画面に入るまでの間に、古い下書きのまま送る・AI の案で手書きを置き換える・書いた物が読み直しで消える、を防ぐ。
-// 読み直しに失敗したときも、前に読んだ内容のまま止めておき、「読み直す」で読めたら外す。ふだんの1画面の操作では止まらない
+// 読み直しに失敗したときも、前に読んだ内容のまま止めておき、「再読み込み」で読めたら外す。ふだんの1画面の操作では止まらない
 const othersPending = computed(() => KARI_PENDING_KINDS.some((kind) => pending[kind] && pending[kind] !== owner));
 const refreshing = ref(0);
 const refreshFailed = ref(false);
@@ -111,7 +121,7 @@ const errorText = computed(() => {
         return 'この仮置きは見つかりません。';
     }
     if (error.value.status === 403) {
-        return 'この仮置きは見られません（このプロジェクトのメンバーではありません）。';
+        return 'このプロジェクトのメンバーだけが見られます。';
     }
     return `読み込めませんでした：${error.value.message}`;
 });
@@ -144,7 +154,7 @@ function fillReasonForm() {
 
 // 触れていない欄が、今のサーバの値と違うときは、今のサーバの値に入れ直す。書きかけの欄・変換している欄は残す。
 // 触れていない欄＝書き始めたサーバの値（reasonBase）のまま、か、変わる前のサーバの値（prev。読み直しで変わったときだけ渡す）のまま。
-// 入れ直したときは、前に保存した「✓ 保存しました。」を消す（欄に見えるのは、もう保存した値ではない＝#169）。
+// 入れ直したときは、前に保存した「保存しました」を消す（欄に見えるのは、もう保存した値ではない＝#169）。
 // 書きかけの欄を元の文に戻した後は、戻したときには入れ直さず、欄から離れたとき（blur）か、次にサーバの値が変わったときに入れ直す（#170）
 function followServer(key, prev) {
     const now = kari.value?.[key] ?? '';
@@ -239,7 +249,7 @@ async function saveReason() {
             put(res);
             // 入力欄と書き始めの値（reasonBase）を、サーバが入れた値にする。欄は、前後の空白を除く前の文のままなので、除いた後の値にそろえる
             fillReasonForm();
-            reasonMessage.value = '✓ 保存しました。';
+            reasonMessage.value = '保存しました';
             // 下書きがあれば読み直す（AI の案の下書きは、理由を直すと「古い」になる＝6-3）。
             // 書きかけの下書きの入力は、下書きの欄（QuestionDraftEditor）が残す
             await loadDraft();
@@ -289,28 +299,35 @@ async function loadDraft() {
 }
 watch(() => draftSummary.value?.id, loadDraft, { immediate: true });
 
-// 回答の中身（7-5）。仮置きの questions には回答が来たかしか無い（6-2）ので、回答が来た質問を読む。
-// 質問は1往復で終わり、回答は後から変わらないので、仮置きを読み直しても、同じ質問の回答は読み直さない（URL が同じ間は呼ばない）
-const answeredSummary = computed(() => questions.value.find((q) => q.answered) ?? null);
-const { data: answeredQuestion, loading: answerLoading } = useApiGet(
-    () => (answeredSummary.value ? `/api/questions/${answeredSummary.value.id}` : ''),
+// 今の質問（回答待ちか、回答が来た物）の中身（7-5）。仮置きの questions には、文と、回答が来たかしか無い（6-2）ので、
+// 送った日・期限・回答は質問の API で読む。回答は後から変わらないので、読み直すのは、回答待ちだった質問に回答が来たときだけ
+const currentSummary = computed(() => sentSummary.value ?? questions.value.find((q) => q.answered) ?? null);
+const { data: currentData, loading: currentLoading, reload: reloadCurrent } = useApiGet(
+    () => (currentSummary.value ? `/api/questions/${currentSummary.value.id}` : ''),
 );
-const answer = computed(() => answeredQuestion.value?.data.answer ?? null);
+const currentQuestion = computed(() => currentData.value?.data ?? null);
+watch(() => [currentSummary.value?.id, currentSummary.value?.answered], ([id, answered], [prevId, prevAnswered]) => {
+    if (id !== undefined && id === prevId && answered !== prevAnswered) {
+        reloadCurrent();
+    }
+});
+// ほかの質問（取り下げた物など）。下書きは上の欄に出ているので入れない
+const pastQuestions = computed(() => questions.value.filter((q) => q.status !== 'draft' && q.id !== currentSummary.value?.id));
 
-// AI で作れなかった理由（7-1 の ai_status。値は docs/api.md 7-1 の 6 つ）
+// 「AI で質問を作れませんでした。」の後ろに出す文（7-1 の ai_status。値は docs/api.md 7-1 の 6 つ）
 const AI_FAILURE = {
-    not_configured: 'AI を使う設定がありません',
-    invalid_input: '仮置きの情報を AI に渡せませんでした',
-    invalid_output: 'AI の返事が読めない形でした',
-    timeout: 'AI の返事が時間内に来ませんでした',
-    provider_error: 'AI のサービスでエラーが起きました',
-    budget_exceeded: 'AI を使える量の上限を超えました',
+    not_configured: 'AI を使う設定がありません。',
+    invalid_input: '目印に説明が無いか、下にコードが無いか、目印が 1 か所ではありません。',
+    invalid_output: 'もう一度お試しください。',
+    timeout: '時間がかかりすぎたため、止めました。もう一度お試しください。',
+    provider_error: 'AI のサービスでエラーが起きました。時間をおいて、もう一度お試しください。',
+    budget_exceeded: 'AI を使える回数の上限に達しました。',
 };
 
 // 7-1 の 409 で、reason があるとき（AI の案は入っていない）
 const GENERATE_CONFLICT = {
-    draft_changed: 'ほかの人が下書きを作ったか直したので、AI では作りませんでした。今の下書きを確かめてください。',
-    changed_during_generation: '作っている間に、下書きか仮置きの情報が変わったので、AI の案は使いませんでした。',
+    draft_changed: 'ほかの人が下書きを変更したため、AI では作りませんでした。今の下書きを確認してください。',
+    changed_during_generation: '作っている間に内容が変わったため、AI の案は入れていません。',
 };
 
 const createError = ref('');
@@ -330,6 +347,7 @@ async function generate() {
     createError.value = '';
     aiFailure.value = '';
     aiFilledVersion.value = null;
+    const startedAt = kari.value.updated_at;
     await withKariPending(pending, 'generating', owner, async () => {
         try {
             // 下書きが出ているときだけ、その draft_version を送る（7-1。見ていない下書きを AI の案で上書きしないため）
@@ -343,6 +361,10 @@ async function generate() {
             aiFilledVersion.value = res.data.draft_version;
             writingByHand.value = false;
             await reload();
+            // 作っている間に理由が保存されていたら、返事の ai_stale は古い。「仮置きの情報が変わりました」を出せるように読み直す
+            if (!error.value && kari.value.updated_at !== startedAt) {
+                await loadDraft();
+            }
         } catch (e) {
             if (e.status === 503) {
                 // 下書きは作られない・変わらない。手で書く欄を開く（下書きがあれば、その欄で直せる）
@@ -356,7 +378,7 @@ async function generate() {
                     await loadDraft();
                 }
             } else if (e.status === 409) {
-                createError.value = '今は質問を作れません。もう質問を送ったか、回答が来ています。画面を読み直してください。';
+                createError.value = 'この仮置きの質問は、もう作られています。ページを再読み込みしてください。';
             } else {
                 createError.value = `質問を作れませんでした：${e.message}`;
             }
@@ -364,13 +386,22 @@ async function generate() {
     });
 }
 
-function regenerate() {
-    const ok = window.confirm(
-        'AI で作り直しますか？\n今の「お客様に送る文」と選択肢は、新しい案に置き換わります（開発者のメモは、保存していない分も残ります）。',
-    );
-    if (ok) {
-        generate();
+async function regenerate() {
+    const seen = draft.value?.draft_version;
+    const ok = await confirmDialog({
+        title: 'AI で作り直しますか？',
+        text: '今の質問と選択肢は、新しい案に置き換わります。開発者のメモは残ります。',
+        ok: '作り直す',
+    });
+    if (!ok) {
+        return;
     }
+    // 窓を出している間に、ほかの人の直しが画面に入っていたら、作り直さない（まだ見ていない下書きを、AI の案で消さないため）
+    if (draft.value?.draft_version !== seen) {
+        createError.value = GENERATE_CONFLICT.draft_changed;
+        return;
+    }
+    generate();
 }
 
 async function onSaved(question) {
@@ -409,26 +440,49 @@ async function onSendFailed(question) {
     }
 }
 
-// 送った後に出す回答用のリンク（7-4）。この返事の中でしか見られないので、画面を離れるまで出しておく
-const sentLink = ref(null);
-const copied = ref(false);
-async function onSent(res) {
+// 質問を回答ページに追加したばかりか。回答待ちの間、この画面を離れるまで、お客様に知らせるように出しておく。
+// 回答ページのリンクはプロジェクトに 1 つで、いつでも見られる（5-3 の answer_url）ので、この画面には出さない（#219）
+const justAdded = ref(false);
+async function onSent() {
     draftLoad++;
-    sentLink.value = res;
-    copied.value = false;
+    justAdded.value = true;
     draft.value = null;
     await reload();
 }
 
-async function copyLink() {
-    try {
-        await navigator.clipboard.writeText(sentLink.value.answer_url);
-        copied.value = true;
-    } catch {
-        copied.value = false;
-        window.alert('コピーできませんでした。リンクの欄を選んで、コピーしてください。');
+// ---- お客様の回答を待つ ----
+// 回答の期限を過ぎたか。過ぎると、お客様の回答ページに出なくなる（8-1）。状態は「回答待ち」のまま変わらない
+const expired = useExpired(() => (currentQuestion.value?.status === 'sent' ? currentQuestion.value.answer_url_expires_at : null));
+// 期限を過ぎると、下の確かめが止まる。タブが隠れている間やスリープの間に、回答と期限の両方が来ても
+// 「回答がありませんでした」と出さないように、過ぎた時に 1 回だけ読み直す（開いた時にもう過ぎていた物は、読んだばかりなので読まない）
+watch([() => currentQuestion.value?.id, expired], ([id, now], [prevId]) => {
+    if (now && id === prevId && !waitingOther.value) {
+        reload();
     }
-}
+});
+// その読み直しに失敗したら、読めるまで 1 分ごとに試す（ほかのタブから戻った時は、すぐに）
+useAnswerCheck(
+    () => (expired.value && error.value && !waitingOther.value ? `/api/karis/${props.kariId}` : ''),
+    () => false, // つながったら、いつも読み直す
+    reload,
+    60 * 1000,
+);
+// 回答待ちの間は、回答が来たかを数秒ごとに確かめる。前の画面の頼みが終わるのを待っている間は、その後の読み直し（refreshAfterOther）に任せる
+// 質問の id も比べる。ほかの人が取り下げて別の質問を追加すると、状態は「回答待ち」のまま、質問だけが替わるため
+useAnswerCheck(
+    () => (kari.value?.status === 'asked' && !expired.value && !waitingOther.value ? `/api/karis/${props.kariId}` : ''),
+    (now) => now.status === 'asked' && now.questions.find((q) => q.status === 'sent')?.id === sentSummary.value?.id,
+    reload,
+);
+
+// 開いている間に、その質問の回答待ちが終わったら（別の質問に替わった時も）、「回答ページに追加しました」を片付け、回答が来たのなら知らせる
+const answerArrived = ref(false);
+watch([() => kari.value?.status, () => sentSummary.value?.id], ([now], [before]) => {
+    answerArrived.value = before === 'asked' && now === 'answered';
+    if (before === 'asked') {
+        justAdded.value = false;
+    }
+});
 
 // ---- 状態（6-4）と履歴 ----
 const STATUS_ACTIONS = {
@@ -436,13 +490,11 @@ const STATUS_ACTIONS = {
         to: 'fixed',
         label: '修正済みにする',
         variant: 'primary',
-        help: '回答どおりにコードを直したら押してください。',
     },
     fixed: {
         to: 'answered',
         label: '修正済みを取り消す',
         variant: 'secondary',
-        help: '押し間違えた・まだ直っていなかったときに押します。「回答済み・未修正」に戻ります。',
     },
 };
 const statusAction = computed(() => STATUS_ACTIONS[kari.value?.status] ?? null);
@@ -467,29 +519,50 @@ async function changeStatus() {
             statusNote.value = '';
         } catch (e) {
             statusError.value = e.status === 409
-                ? '今の状態では変えられませんでした。ほかの人が変えたかもしれません。画面を読み直してください。'
-                : `変えられませんでした：${e.message}`;
+                ? '状態を変更できませんでした。ほかの人が先に変更した可能性があります。ページを再読み込みしてください。'
+                : `状態を変更できませんでした：${e.message}`;
         }
     });
 }
 
-const historyColumns = [
-    { key: 'created_at', label: '日時' },
-    { key: 'change', label: '変わり方' },
-    { key: 'cause', label: 'きっかけ' },
-    { key: 'changed_by', label: '変えた人' },
-    { key: 'note', label: 'メモ' },
-];
+// ---- タブ ----
+// 選んだタブは URL の ?tab= に入れる（読み直しても・質問詳細から戻っても、同じタブが開く）。
+// 広い画面（Tailwind の lg から）では、理由の欄を右に並べるので、理由のタブは出さない
+const route = useRoute();
+const router = useRouter();
+const isWide = useMediaQuery('(min-width: 64rem)');
+const tabs = computed(() => [
+    { key: 'question', label: '質問' },
+    ...(isWide.value ? [] : [{ key: 'reason', label: '理由' }]),
+    { key: 'history', label: '履歴', count: kari.value?.history.length },
+    { key: 'graph', label: 'コード構造グラフ' },
+]);
+const shownTab = computed(() => (tabs.value.some((item) => item.key === route.query.tab) ? route.query.tab : 'question'));
+const tab = computed({
+    get: () => shownTab.value,
+    set: (key) => router.replace({ query: { ...route.query, tab: key === 'question' ? undefined : key } }),
+});
+// 選んだ場所（?location_id=）。構造マップ（G5 #39）は、押した場所を付けてこの画面を開く。グラフのタブで場所を選んだときも入れる
+const chosenLocationId = computed({
+    get: () => Number(route.query.location_id) || null,
+    set: (id) => router.replace({ query: { ...route.query, location_id: id } }),
+});
+// グラフは、タブを開いたときに初めて取りに行く（開いた後は、ほかのタブへ移っても残す）
+const graphOpened = ref(false);
+watch(shownTab, (key) => {
+    graphOpened.value ||= key === 'graph';
+}, { immediate: true });
 
-const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600';
-const cardClass = 'card space-y-3 p-4';
+const inputClass = 'mt-1.5 block w-full rounded border-0 bg-white px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600';
 </script>
 
+
 <template>
-    <section class="space-y-6">
+    <!-- 説明や質問に長い URL が入っても横にはみ出さず、日本語は文節で折る -->
+    <section class="space-y-5 wrap-anywhere [word-break:auto-phrase]">
         <p
             v-if="loading && !kari"
-            class="text-sm text-gray-500"
+            class="text-sm text-gray-600"
         >
             読み込んでいます…
         </p>
@@ -503,511 +576,443 @@ const cardClass = 'card space-y-3 p-4';
 
         <template v-else-if="kari">
             <BackLink :to="{ name: 'karis.index', params: { project: kari.project_id } }">
-                仮置き一覧に戻る
+                仮置き一覧
             </BackLink>
 
-            <!-- 読み直し（reload）だけが失敗したとき。前に読んだ内容と、送った後の回答用のリンクは出したままにする（PR #73 のレビュー F） -->
+            <!-- 読み直し（reload）だけが失敗したとき。前に読んだ内容は出したままにする（PR #73 のレビュー F） -->
             <p
                 v-if="error"
                 class="text-sm text-red-700"
                 role="alert"
             >
-                {{ errorText }} 下は、前に読んだ内容です。
+                {{ errorText }} 前に読み込んだ内容を表示しています。
             </p>
 
             <!-- A → B → A と戻った画面で、前の画面の頼みが終わって読み直すまでの間（PR #73 のレビュー） -->
-            <p
+            <div
                 v-if="refreshFailed && !othersPending && !refreshing"
-                class="rounded bg-red-50 p-3 text-sm text-red-900 ring-1 ring-red-300"
+                class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-red-50 px-4 py-3 text-sm text-red-900 ring-1 ring-red-300"
                 role="alert"
             >
-                前の画面で出した頼みの結果を読めませんでした。下は前に読んだ内容なので、ボタンと入力欄を止めています。
+                <p>前の操作の結果を読み込めませんでした。</p>
                 <BaseButton
                     variant="secondary"
-                    class="ml-2"
                     @click="retryRefresh"
                 >
-                    読み直す
+                    再読み込み
                 </BaseButton>
-            </p>
+            </div>
             <p
                 v-else-if="waitingOther"
-                class="rounded bg-gray-50 p-3 text-sm text-gray-700 ring-1 ring-gray-200"
+                class="rounded-md bg-gray-100 px-4 py-3 text-sm text-gray-700"
                 role="status"
             >
-                前の画面の処理が終わるのを待っています…（終わったら読み直して、結果を出します。それまでは、ボタンと入力欄を止めています）
+                前の操作が終わるのを待っています…
             </p>
 
-            <header class="space-y-2">
-                <div class="flex flex-wrap items-center gap-3">
-                    <h1 class="font-mono text-2xl font-semibold">
-                        {{ kari.code }}
-                    </h1>
-                    <StatusBadge
-                        kind="kari"
-                        :value="kari.status"
-                    />
-                    <StatusBadge
-                        v-for="warning in kari.warnings"
-                        :key="warning"
-                        kind="warning"
-                        :value="warning"
-                    />
-                </div>
-                <p class="text-sm text-gray-800">
-                    {{ kari.description || '（目印に説明がありません）' }}
-                </p>
-                <p class="text-xs text-gray-500">
-                    最初に見つかった日：{{ formatDateTime(kari.first_seen_at) }}・更新：{{ formatDateTime(kari.updated_at) }}
-                </p>
+            <header>
+                <StatusBadge
+                    kind="kari"
+                    :value="kari.status"
+                />
+                <h1 class="mt-1.5 text-xl font-semibold leading-snug">
+                    {{ kari.description || '（説明なし）' }}
+                </h1>
             </header>
 
             <p
                 v-if="advice"
-                class="rounded p-3 text-sm ring-1"
+                class="flex gap-2 rounded-md px-4 py-3 text-sm ring-1"
                 :class="ADVICE_BOX[advice.tone]"
                 role="status"
             >
-                ⚠ {{ advice.text }}
+                <UiIcon
+                    :name="advice.tone === 'blue' ? 'info' : 'warning'"
+                    class="mt-0.5"
+                />
+                {{ advice.reason }}{{ advice.text }}
             </p>
 
-            <!-- 場所（6-1 の locations） -->
-            <section
-                :class="cardClass"
-                aria-labelledby="kari-locations"
+            <!-- この画面を開いている間に、回答が届いたとき -->
+            <p
+                v-if="answerArrived"
+                class="flex flex-wrap items-center gap-2 rounded-md bg-green-50 px-4 py-3 text-sm font-medium text-green-900 ring-1 ring-green-300"
+                role="status"
             >
-                <h2
-                    id="kari-locations"
-                    class="text-base font-semibold"
+                <UiIcon name="check" />
+                お客様の回答が届きました
+                <button
+                    v-if="shownTab !== 'question'"
+                    type="button"
+                    class="font-normal text-blue-700 hover:underline"
+                    @click="tab = 'question'"
                 >
-                    直す場所
-                </h2>
-                <p
-                    v-if="kari.locations.length > 1"
-                    class="text-xs text-gray-600"
-                >
-                    同じ番号の目印が {{ kari.locations.length }} か所にあります。
-                </p>
-                <!-- 初めて見つかった時に書式が違う・目印の下にコードが無いと、場所の記録が無いまま仮置きができる（docs/marker.md 6章） -->
-                <p
-                    v-if="!kari.locations.length"
-                    class="text-sm text-gray-700"
-                >
-                    場所の記録はまだありません。目印の書式が違う・目印の下にコードが無いときは、取込みで場所を残せないためです。目印を直して取り込み直すと、ここに出ます。
-                </p>
-                <ul
-                    v-else
-                    class="space-y-3"
-                >
-                    <li
-                        v-for="location in kari.locations"
-                        :key="location.id"
+                    回答を見る
+                </button>
+            </p>
+
+            <div class="grid items-start gap-x-6 gap-y-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+                <KariPlaces
+                    class="min-w-0"
+                    :code="kari.code"
+                    :locations="kari.locations"
+                    :chosen-id="chosenLocationId"
+                />
+
+                <div class="min-w-0 lg:col-start-1">
+                    <TabList
+                        v-model="tab"
+                        name="kari"
+                        label="仮置きの中身"
+                        :tabs="tabs"
+                    />
+
+                    <!-- 質問（7-1〜7-5）と、状態を変えるボタン（6-4） -->
+                    <div
+                        v-show="shownTab === 'question'"
+                        id="kari-panel-question"
+                        role="tabpanel"
+                        aria-labelledby="kari-tab-question"
+                        class="card space-y-5 rounded-t-none p-4 sm:p-5"
+                        :class="{ 'max-lg:mb-12': statusAction?.to === 'fixed' }"
                     >
-                        <p class="font-mono text-sm">
-                            {{ location.file_path }}:{{ location.line }}
-                        </p>
-                        <pre class="mt-1 overflow-x-auto rounded bg-gray-900 px-3 py-2 text-xs text-gray-100"><code>{{ location.snippet || '（目印の下にコードがありません）' }}</code></pre>
+                        <div
+                            v-if="justAdded"
+                            class="space-y-1 rounded-md bg-green-50 px-4 py-3 text-sm text-green-900 ring-1 ring-green-300"
+                            role="status"
+                        >
+                            <p class="flex items-center gap-1.5 font-semibold">
+                                <UiIcon name="check" />
+                                回答ページに追加しました
+                            </p>
+                            <p>
+                                お客様に、回答ページのリンクを知らせてください。リンクは、<RouterLink
+                                    :to="{ name: 'projects.show', params: { project: kari.project_id } }"
+                                    class="font-medium underline"
+                                >プロジェクトの画面</RouterLink>にあります。
+                            </p>
+                        </div>
+
+                        <!-- まだ聞いていない：AI で作る・自分で書く -->
+                        <div
+                            v-if="canCreate && !draft && !writingByHand"
+                            class="flex flex-wrap items-center gap-2"
+                        >
+                            <BaseButton
+                                :loading="generating"
+                                :disabled="waitingOther"
+                                @click="generate"
+                            >
+                                {{ generating ? 'AI が作っています…' : 'AI で質問を作る' }}
+                            </BaseButton>
+                            <BaseButton
+                                variant="secondary"
+                                :disabled="generating || waitingOther"
+                                @click="writingByHand = true"
+                            >
+                                自分で書く
+                            </BaseButton>
+                            <InfoTip label="AI に送る内容">
+                                AI に送るのは、仮置きの説明と、目印の下のコード 1 行だけです。
+                            </InfoTip>
+                        </div>
+
                         <p
-                            v-if="!location.marker_present"
-                            class="mt-1 text-xs text-red-800"
+                            v-if="aiFailure"
+                            class="flex gap-2 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-300"
+                            role="alert"
                         >
-                            目印のコメントが消えています（コードはこの場所にあります）。
-                        </p>
-                    </li>
-                </ul>
-                <p
-                    v-if="kari.locations.length"
-                    class="text-xs text-gray-500"
-                >
-                    行の番号は、目印のすぐ下のコードの行です。
-                </p>
-            </section>
-
-            <!-- 理由とほかの候補（6-3） -->
-            <form
-                :class="cardClass"
-                aria-labelledby="kari-reason"
-                novalidate
-                @submit.prevent="saveReason"
-            >
-                <h2
-                    id="kari-reason"
-                    class="text-base font-semibold"
-                >
-                    仮に決めた理由とほかの候補
-                </h2>
-                <p class="text-xs text-gray-500">
-                    コードのコメントには書かず、ここに入れます。お客様には見えず、AI にも送りません。AI の案を確かめるときや、質問を手で書くときに見てください。
-                </p>
-                <div>
-                    <label
-                        for="kari-reason-input"
-                        class="block text-sm font-medium"
-                    >
-                        そう仮に決めた理由
-                    </label>
-                    <textarea
-                        id="kari-reason-input"
-                        v-model="reasonForm.reason"
-                        rows="2"
-                        :class="inputClass"
-                        :disabled="reasonSaving || waitingOther"
-                        placeholder="例：お客様に聞く前に画面を作る必要があったので、よくある 30 分刻みで仮に作った"
-                        @blur="followServer('reason')"
-                        @compositionstart="onCompositionStart('reason')"
-                        @compositionend="onCompositionEnd('reason')"
-                        @change="onCompositionEnd('reason')"
-                    />
-                </div>
-                <div>
-                    <label
-                        for="kari-alternatives-input"
-                        class="block text-sm font-medium"
-                    >
-                        ほかの候補
-                    </label>
-                    <textarea
-                        id="kari-alternatives-input"
-                        v-model="reasonForm.alternatives"
-                        rows="2"
-                        :class="inputClass"
-                        :disabled="reasonSaving || waitingOther"
-                        placeholder="例：15 分刻み・60 分刻み"
-                        @blur="followServer('alternatives')"
-                        @compositionstart="onCompositionStart('alternatives')"
-                        @compositionend="onCompositionEnd('alternatives')"
-                        @change="onCompositionEnd('alternatives')"
-                    />
-                </div>
-                <p
-                    v-if="reasonError"
-                    class="text-sm text-red-700"
-                    role="alert"
-                >
-                    {{ reasonError }}
-                </p>
-                <!-- 「✓ 保存しました。」はボタンの右に出す。欄から離れたときに消えても（#169）、押そうとしているボタンが動かないように -->
-                <div class="flex flex-wrap items-center gap-3">
-                    <BaseButton
-                        type="submit"
-                        variant="secondary"
-                        :loading="reasonSaving"
-                        :disabled="!reasonChanged || statusSaving || waitingOther"
-                    >
-                        保存
-                    </BaseButton>
-                    <p
-                        v-if="reasonMessage"
-                        class="text-sm text-green-800"
-                        role="status"
-                    >
-                        {{ reasonMessage }}
-                    </p>
-                </div>
-            </form>
-
-            <!-- 質問（7-1〜7-4） -->
-            <section
-                :class="cardClass"
-                aria-labelledby="kari-questions"
-            >
-                <h2
-                    id="kari-questions"
-                    class="text-base font-semibold"
-                >
-                    お客様への質問
-                </h2>
-
-                <div
-                    v-if="sentLink"
-                    class="space-y-2 rounded bg-green-50 p-3 text-sm ring-1 ring-green-300"
-                    role="status"
-                >
-                    <p class="font-semibold text-green-900">
-                        ✓ 質問を送りました。回答用のリンクを、お客様に知らせてください。
-                    </p>
-                    <div class="flex flex-wrap items-center gap-2">
-                        <label
-                            for="answer-url"
-                            class="sr-only"
-                        >回答用のリンク</label>
-                        <input
-                            id="answer-url"
-                            :value="sentLink.answer_url"
-                            readonly
-                            class="block min-w-0 flex-1 rounded border-0 bg-white px-3 py-2 font-mono text-xs ring-1 ring-inset ring-gray-300"
-                            @focus="$event.target.select()"
-                        >
-                        <BaseButton
-                            variant="secondary"
-                            @click="copyLink"
-                        >
-                            {{ copied ? '✓ コピーしました' : 'リンクをコピー' }}
-                        </BaseButton>
-                    </div>
-                    <p>回答の期限：{{ formatDateTime(sentLink.answer_url_expires_at) }}</p>
-                    <p class="text-xs text-gray-700">
-                        このリンクは、今しか見られません（後からもう一度出すことはできません）。メールは送られないので、ふだんの連絡手段でお客様に送ってください。
-                        コピーしそこねたときは、質問詳細で取り下げて、作り直してください。
-                    </p>
-                </div>
-
-                <!-- まだ聞いていない：AI で作る・手で書く -->
-                <template v-if="canCreate && !draft && !writingByHand">
-                    <p class="text-sm text-gray-700">
-                        AI が、この仮置きの説明と、目印のすぐ下のコードの 1 行から、お客様向けの質問文と選択肢の案を作ります（理由とほかの候補は AI に送りません）。送る前に確かめて、直せます。
-                    </p>
-                    <div class="flex flex-wrap gap-2">
-                        <BaseButton
-                            :loading="generating"
-                            :disabled="waitingOther"
-                            @click="generate"
-                        >
-                            {{ generating ? 'AI が作っています…' : 'AI で質問を作る' }}
-                        </BaseButton>
-                        <BaseButton
-                            variant="secondary"
-                            :disabled="generating || waitingOther"
-                            @click="writingByHand = true"
-                        >
-                            手で書く
-                        </BaseButton>
-                    </div>
-                </template>
-
-                <p
-                    v-if="aiFailure"
-                    class="rounded bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-300"
-                    role="alert"
-                >
-                    ⚠ AI で作れませんでした（{{ aiFailure }}）。{{ draft ? '今の下書きはそのままです。' : '下の欄に、手で書いてください。' }}
-                </p>
-                <p
-                    v-if="createError"
-                    class="text-sm text-red-700"
-                    role="alert"
-                >
-                    {{ createError }}
-                </p>
-                <p
-                    v-if="draftError"
-                    class="text-sm text-red-700"
-                    role="alert"
-                >
-                    {{ draftError }}
-                </p>
-
-                <!-- 下書き（まだ送っていない） -->
-                <div
-                    v-if="draft || (writingByHand && canCreate)"
-                    class="space-y-2"
-                >
-                    <p class="flex flex-wrap items-center gap-2 text-sm">
-                        <StatusBadge
-                            kind="question"
-                            value="draft"
-                        />
-                        <span class="text-gray-700">{{ draft ? 'まだ送っていません。確かめて、直してから送ってください。' : '質問を手で書きます。' }}</span>
-                    </p>
-                    <p
-                        v-if="draft && draft.draft_version === aiFilledVersion"
-                        class="text-sm text-green-800"
-                        role="status"
-                    >
-                        ✓ AI の案が入りました。
-                        <template v-if="draft.ai_warnings.length">
-                            AI が付けた注意が {{ draft.ai_warnings.length }} 件あります。送る前に、下の「AI の案と注意」を開いて読んでください。
-                        </template>
-                    </p>
-                    <QuestionDraftEditor
-                        :key="kari.id"
-                        :kari-id="kari.id"
-                        :question="draft"
-                        :owner="owner"
-                        :ai-revision="aiRevision"
-                        :busy="generating || waitingOther"
-                        :generating="generating"
-                        @saved="onSaved"
-                        @sent="onSent"
-                        @send-failed="onSendFailed"
-                        @regenerate="regenerate"
-                        @cancel="writingByHand = false"
-                    />
-                </div>
-
-                <p
-                    v-else-if="sentSummary && !sentLink"
-                    class="text-sm text-gray-700"
-                >
-                    回答を待っています。回答が来ると、状態が「回答済み・未修正」に変わります。取り下げは、質問詳細の画面でできます。
-                </p>
-                <div
-                    v-else-if="kari.status === 'answered' || kari.status === 'fixed'"
-                    class="space-y-2"
-                >
-                    <h3 class="text-sm font-semibold">
-                        お客様の回答
-                    </h3>
-                    <QuestionAnswer
-                        v-if="answer"
-                        :answer="answer"
-                    />
-                    <p
-                        v-else-if="answerLoading"
-                        class="text-sm text-gray-500"
-                    >
-                        回答を読み込んでいます…
-                    </p>
-                    <p
-                        v-else
-                        class="text-sm text-red-700"
-                        role="alert"
-                    >
-                        回答の中身を読み込めませんでした。下の質問の「質問詳細」で見てください。
-                    </p>
-                </div>
-
-                <div v-if="questions.length">
-                    <h3 class="text-sm font-semibold">
-                        この仮置きの質問
-                    </h3>
-                    <ul class="mt-2 divide-y divide-gray-100 text-sm">
-                        <li
-                            v-for="question in questions"
-                            :key="question.id"
-                            class="flex flex-wrap items-start gap-x-3 gap-y-1 py-2"
-                        >
-                            <StatusBadge
-                                kind="question"
-                                :value="question.status"
+                            <UiIcon
+                                name="warning"
+                                class="mt-0.5"
                             />
-                            <span
-                                v-if="question.status === 'closed'"
-                                class="text-xs text-gray-600"
-                            >（{{ question.answered ? '回答あり' : '取り下げ' }}）</span>
-                            <!-- スマホの幅では、文を次の行に出す（同じ行だと 1〜2 文字しか見えない） -->
-                            <span class="order-last min-w-0 basis-full truncate sm:order-none sm:flex-1">{{ question.body.split('\n')[0] || '（文なし）' }}</span>
-                            <span class="ml-auto text-xs text-gray-500">{{ formatDateTime(question.created_at) }}</span>
-                            <RouterLink
-                                :to="{ name: 'questions.show', params: { question: question.id } }"
-                                class="text-xs text-blue-700 underline hover:text-blue-900"
-                            >
-                                質問詳細
-                            </RouterLink>
-                        </li>
-                    </ul>
-                </div>
-            </section>
+                            AI で質問を作れませんでした。{{ aiFailure }}
+                        </p>
+                        <p
+                            v-if="createError"
+                            class="text-sm text-red-700"
+                            role="alert"
+                        >
+                            {{ createError }}
+                        </p>
+                        <p
+                            v-if="draftError"
+                            class="text-sm text-red-700"
+                            role="alert"
+                        >
+                            {{ draftError }}
+                        </p>
 
-            <!-- 状態（6-4）と履歴 -->
-            <section
-                :class="cardClass"
-                aria-labelledby="kari-status"
-            >
-                <h2
-                    id="kari-status"
-                    class="text-base font-semibold"
-                >
-                    状態と履歴
-                </h2>
-                <div
-                    v-if="statusAction"
-                    class="space-y-2"
-                >
-                    <p class="text-sm text-gray-700">
-                        {{ statusAction.help }}
-                    </p>
-                    <div class="flex flex-wrap items-end gap-2">
-                        <div class="min-w-64 flex-1">
-                            <label
-                                for="kari-status-note"
-                                class="block text-sm font-medium"
+                        <!-- 下書き（まだ送っていない） -->
+                        <p
+                            v-if="draftSummary && !draft && !draftError && !justAdded"
+                            class="text-sm text-gray-600"
+                        >
+                            下書きを読み込んでいます…
+                        </p>
+                        <QuestionDraftEditor
+                            v-if="draft || (writingByHand && canCreate)"
+                            :key="kari.id"
+                            :kari-id="kari.id"
+                            :question="draft"
+                            :owner="owner"
+                            :ai-revision="aiRevision"
+                            :ai-filled="!!draft && draft.draft_version === aiFilledVersion"
+                            :busy="generating || waitingOther"
+                            :generating="generating"
+                            @saved="onSaved"
+                            @sent="onSent"
+                            @send-failed="onSendFailed"
+                            @regenerate="regenerate"
+                            @cancel="writingByHand = false"
+                        />
+
+                        <!-- 送った質問と、お客様の回答 -->
+                        <template v-if="currentSummary">
+                            <section aria-labelledby="kari-question">
+                                <div class="flex items-center justify-between gap-3">
+                                    <h2
+                                        id="kari-question"
+                                        class="text-sm font-semibold"
+                                    >
+                                        お客様への質問
+                                    </h2>
+                                    <RouterLink
+                                        :to="{ name: 'questions.show', params: { question: currentSummary.id } }"
+                                        class="text-sm text-blue-700 hover:underline"
+                                    >
+                                        質問詳細
+                                    </RouterLink>
+                                </div>
+                                <p class="mt-1.5 whitespace-pre-line text-sm text-gray-800">
+                                    {{ currentSummary.body }}
+                                </p>
+                                <p
+                                    v-if="currentQuestion?.status === 'sent'"
+                                    class="mt-2 text-sm text-gray-600"
+                                >
+                                    追加 {{ formatDateTime(currentQuestion.sent_at) }}<span class="mx-2 text-gray-300">|</span>回答の期限 {{ formatDateTime(currentQuestion.answer_url_expires_at) }}
+                                </p>
+                                <p
+                                    v-if="expired && !currentSummary.answered"
+                                    class="mt-3 flex gap-2 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-300"
+                                    role="status"
+                                >
+                                    <UiIcon
+                                        name="warning"
+                                        class="mt-0.5"
+                                    />
+                                    期限までに回答がありませんでした。質問詳細で取り下げると、もう一度質問を作れます。
+                                </p>
+                            </section>
+
+                            <section
+                                v-if="currentSummary.answered"
+                                aria-labelledby="kari-answer"
+                                class="border-t border-gray-200 pt-4"
                             >
-                                メモ（なくてもよい・履歴に残ります）
-                            </label>
+                                <h2
+                                    id="kari-answer"
+                                    class="mb-1.5 text-sm font-semibold"
+                                >
+                                    回答
+                                </h2>
+                                <QuestionAnswer
+                                    v-if="currentQuestion?.answer"
+                                    :answer="currentQuestion.answer"
+                                />
+                                <p
+                                    v-else-if="currentLoading"
+                                    class="text-sm text-gray-600"
+                                >
+                                    読み込んでいます…
+                                </p>
+                                <p
+                                    v-else
+                                    class="text-sm text-red-700"
+                                    role="alert"
+                                >
+                                    回答を読み込めませんでした。質問詳細で見てください。
+                                </p>
+                            </section>
+                        </template>
+
+                        <!-- 修正済みにする・取り消す（6-4）。「修正済みにする」は、開いてすぐ押せるように、画面の下に貼り付ける。
+                             狭い画面では、直す場所の分だけこのタブが下にあり、sticky では画面に入らないことがあるので fixed にする -->
+                        <div
+                            v-if="statusAction"
+                            class="flex flex-wrap items-center gap-2"
+                            :class="statusAction.to === 'fixed' && ['z-10 border-t border-gray-200 bg-white px-4 py-3 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 lg:sticky lg:bottom-0 lg:-mx-5 lg:px-5', { 'lg:-mb-5 lg:rounded-b-md': !pastQuestions.length }]"
+                        >
+                            <p
+                                v-if="statusError"
+                                class="basis-full text-sm text-red-700"
+                                role="alert"
+                            >
+                                {{ statusError }}
+                            </p>
                             <input
                                 id="kari-status-note"
                                 v-model="statusNote"
                                 type="text"
-                                :class="inputClass"
+                                aria-label="履歴に残すメモ（任意）"
+                                :placeholder="isWide ? '履歴に残すメモ（任意）' : 'メモ（任意）'"
+                                class="block min-w-0 flex-1 rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600"
                                 :disabled="statusSaving || waitingOther"
-                                :placeholder="statusAction.to === 'fixed' ? '例：15 分刻みに直した' : '例：押し間違えたので戻す'"
                             >
+                            <BaseButton
+                                :variant="statusAction.variant"
+                                :loading="statusSaving"
+                                :disabled="reasonSaving || waitingOther"
+                                @click="changeStatus"
+                            >
+                                {{ statusAction.label }}
+                            </BaseButton>
                         </div>
-                        <BaseButton
-                            :variant="statusAction.variant"
-                            :loading="statusSaving"
-                            :disabled="reasonSaving || waitingOther"
-                            @click="changeStatus"
+
+                        <!-- 前に取り下げた質問など -->
+                        <section
+                            v-if="pastQuestions.length"
+                            aria-labelledby="kari-past"
+                            class="border-t border-gray-200 pt-4"
                         >
-                            {{ statusAction.label }}
-                        </BaseButton>
+                            <h2
+                                id="kari-past"
+                                class="text-sm font-semibold"
+                            >
+                                前の質問
+                            </h2>
+                            <ul class="mt-1 divide-y divide-gray-100 text-sm">
+                                <li
+                                    v-for="question in pastQuestions"
+                                    :key="question.id"
+                                >
+                                    <RouterLink
+                                        :to="{ name: 'questions.show', params: { question: question.id } }"
+                                        class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 hover:text-blue-700"
+                                    >
+                                        <StatusBadge
+                                            kind="question"
+                                            :value="questionStatus(question.status, question.answered)"
+                                        />
+                                        <span class="min-w-0 flex-1 truncate">{{ question.body.split('\n')[0] || '（未入力）' }}</span>
+                                        <span class="shrink-0 text-gray-600">{{ formatDateTime(question.created_at) }}</span>
+                                    </RouterLink>
+                                </li>
+                            </ul>
+                        </section>
+                    </div>
+
+                    <div
+                        v-show="shownTab === 'history'"
+                        id="kari-panel-history"
+                        role="tabpanel"
+                        aria-labelledby="kari-tab-history"
+                        class="card rounded-t-none p-4 sm:p-5"
+                    >
+                        <KariHistory :rows="kari.history" />
+                    </div>
+
+                    <!-- コード構造グラフ（G5 #39・6-5）。タブを開くまで取りに行かない -->
+                    <div
+                        v-show="shownTab === 'graph'"
+                        id="kari-panel-graph"
+                        role="tabpanel"
+                        aria-labelledby="kari-tab-graph"
+                        class="card rounded-t-none p-4 sm:p-5"
+                    >
+                        <KariGraphPanel
+                            v-if="graphOpened"
+                            v-model:chosen-id="chosenLocationId"
+                            :kari-id="kariId"
+                            :locations="kari.locations"
+                        />
+                    </div>
+                </div>
+
+                <!-- 理由とほかの候補（6-3）。広い画面では右に並べ、狭い画面ではタブの中に出す -->
+                <form
+                    v-show="isWide || shownTab === 'reason'"
+                    id="kari-panel-reason"
+                    :role="isWide ? undefined : 'tabpanel'"
+                    :aria-label="isWide ? '理由とほかの候補' : undefined"
+                    :aria-labelledby="isWide ? undefined : 'kari-tab-reason'"
+                    class="space-y-4 max-lg:card max-lg:p-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"
+                    novalidate
+                    @submit.prevent="saveReason"
+                >
+                    <div>
+                        <div class="flex items-center gap-1.5">
+                            <label
+                                for="kari-reason-input"
+                                class="text-sm font-semibold"
+                            >
+                                仮決めの理由
+                            </label>
+                            <InfoTip label="理由とほかの候補">
+                                お客様には表示されず、AI にも送りません。
+                            </InfoTip>
+                        </div>
+                        <textarea
+                            id="kari-reason-input"
+                            v-model="reasonForm.reason"
+                            rows="3"
+                            :class="inputClass"
+                            :disabled="reasonSaving || waitingOther"
+                            placeholder="例：先に画面を作る必要があった"
+                            @blur="followServer('reason')"
+                            @compositionstart="onCompositionStart('reason')"
+                            @compositionend="onCompositionEnd('reason')"
+                            @change="onCompositionEnd('reason')"
+                        />
+                    </div>
+                    <div>
+                        <label
+                            for="kari-alternatives-input"
+                            class="block text-sm font-semibold"
+                        >
+                            ほかの候補
+                        </label>
+                        <textarea
+                            id="kari-alternatives-input"
+                            v-model="reasonForm.alternatives"
+                            rows="2"
+                            :class="inputClass"
+                            :disabled="reasonSaving || waitingOther"
+                            placeholder="例：15 分刻み・60 分刻み"
+                            @blur="followServer('alternatives')"
+                            @compositionstart="onCompositionStart('alternatives')"
+                            @compositionend="onCompositionEnd('alternatives')"
+                            @change="onCompositionEnd('alternatives')"
+                        />
                     </div>
                     <p
-                        v-if="statusError"
+                        v-if="reasonError"
                         class="text-sm text-red-700"
                         role="alert"
                     >
-                        {{ statusError }}
+                        {{ reasonError }}
                     </p>
-                </div>
-                <p
-                    v-else
-                    class="text-sm text-gray-600"
-                >
-                    「修正済み」にできるのは、お客様の回答が来た後です。
-                </p>
-                <DataTable
-                    :columns="historyColumns"
-                    :rows="kari.history"
-                    empty-text="まだ履歴はありません"
-                >
-                    <template #cell-created_at="{ row }">
-                        <span class="whitespace-nowrap">{{ formatDateTime(row.created_at) }}</span>
-                    </template>
-                    <template #cell-change="{ row }">
-                        <span class="inline-flex flex-wrap items-center gap-1">
-                            <template v-if="row.from_status">
-                                <StatusBadge
-                                    kind="kari"
-                                    :value="row.from_status"
-                                />
-                                <span aria-label="から">→</span>
-                            </template>
-                            <StatusBadge
-                                kind="kari"
-                                :value="row.to_status"
-                            />
-                        </span>
-                    </template>
-                    <template #cell-cause="{ row }">
-                        {{ KARI_HISTORY_CAUSE[row.cause] ?? row.cause }}
-                    </template>
-                    <template #cell-changed_by="{ row }">
-                        {{ row.changed_by?.name ?? '—' }}
-                    </template>
-                    <template #cell-note="{ row }">
-                        {{ row.note || '—' }}
-                    </template>
-                </DataTable>
-            </section>
-
-            <!-- コード構造グラフ（G5 #39・6-5） -->
-            <section
-                :class="cardClass"
-                aria-labelledby="kari-graph"
-            >
-                <h2
-                    id="kari-graph"
-                    class="text-base font-semibold"
-                >
-                    コード構造グラフ
-                </h2>
-                <KariGraphPanel
-                    :kari-id="kariId"
-                    :locations="kari.locations"
-                />
-            </section>
+                    <!-- 「保存しました」はボタンの右に出す。欄から離れたときに消えても（#169）、押そうとしているボタンが動かないように -->
+                    <div class="flex flex-wrap items-center gap-3">
+                        <BaseButton
+                            type="submit"
+                            variant="secondary"
+                            :loading="reasonSaving"
+                            :disabled="!reasonChanged || statusSaving || waitingOther"
+                        >
+                            保存
+                        </BaseButton>
+                        <p
+                            v-if="reasonMessage"
+                            class="text-sm text-green-800"
+                            role="status"
+                        >
+                            {{ reasonMessage }}
+                        </p>
+                    </div>
+                </form>
+            </div>
         </template>
     </section>
 </template>
