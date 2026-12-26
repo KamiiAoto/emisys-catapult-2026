@@ -93,7 +93,7 @@ dialog {
 }
 
 dialog::backdrop {
-    background: #14211fb3;
+    background: rgb(30 30 28 / 0.7);
 }
 
 h2 {
