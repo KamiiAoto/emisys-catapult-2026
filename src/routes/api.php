@@ -49,6 +49,7 @@ Route::middleware('auth:sanctum')->group(function () {
 });
 
 // docs/api.md 8 章（B6 #25・B5 #24）。お客様はログインしないので、auth の外に置く
-// 見る方はセッションを使わない（使うと、リンクの文字が sessions の表に平文で残る。routes/web.php も同じ）
-Route::get('/answer/{token}', [AnswerController::class, 'show'])->withoutMiddleware(EnsureFrontendRequestsAreStateful::class);
-Route::post('/answer/{token}/questions/{question}', [AnswerController::class, 'store'])->whereNumber('question');
+// リンクの文字は、アクセスログに残らないように、URL でなく X-Answer-Token ヘッダーで受け取る（#244）
+// throttle:answer：同じ IP からの回数の上限（AppServiceProvider）。ここにルートを足すときは OpenApiRoutesTest も直す
+Route::get('/answer', [AnswerController::class, 'show'])->middleware('throttle:answer')->withoutMiddleware(EnsureFrontendRequestsAreStateful::class);
+Route::post('/answer/questions/{question}', [AnswerController::class, 'store'])->whereNumber('question')->middleware('throttle:answer');

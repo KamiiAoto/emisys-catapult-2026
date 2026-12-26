@@ -7,6 +7,7 @@ use App\Enums\QuestionStatus;
 use App\Exceptions\AnswerLinkGoneException;
 use App\Models\Project;
 use App\Models\Question;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 
 /**
@@ -17,6 +18,9 @@ use Illuminate\Support\Carbon;
  */
 final class AnswerLink
 {
+    /** 回答ページが、リンクの文字を入れて送るヘッダー（docs/api.md 8 章） */
+    public const HEADER = 'X-Answer-Token';
+
     /** 質問に答えられる長さ（日）。切れたら、取り下げて作り直す（docs/api.md 7-4・8 章） */
     public const EXPIRES_IN_DAYS = 14;
 
@@ -39,6 +43,14 @@ final class AnswerLink
     public static function hash(string $token): string
     {
         return hash('sha256', $token);
+    }
+
+    /**
+     * ヘッダーの文字からプロジェクトを探す。ヘッダーが無ければ 404
+     */
+    public static function fromRequest(Request $request): Project
+    {
+        return self::find((string) $request->header(self::HEADER));
     }
 
     /**
@@ -84,8 +96,11 @@ final class AnswerLink
         return Carbon::now()->addDays(self::EXPIRES_IN_DAYS);
     }
 
+    /**
+     * 文字は「#」の後ろに置く。ブラウザは「#」から後ろをサーバへ送らないので、アクセスログに残らない（#244）
+     */
     public static function url(string $token): string
     {
-        return rtrim((string) config('app.url'), '/').'/answer/'.$token;
+        return rtrim((string) config('app.url'), '/').'/answer#'.$token;
     }
 }

@@ -164,7 +164,7 @@ watch(() => route.params.question, () => {
                 {{ closeError }}
             </p>
 
-            <div class="rounded bg-white p-4 ring-1 ring-gray-200">
+            <div class="card p-4">
                 <p class="mb-1 text-xs text-gray-500">
                     仮置き
                 </p>
@@ -194,7 +194,7 @@ watch(() => route.params.question, () => {
                 です。
             </p>
 
-            <dl class="grid gap-4 rounded bg-white p-4 text-sm ring-1 ring-gray-200 sm:grid-cols-3">
+            <dl class="card grid gap-4 p-4 text-sm sm:grid-cols-3">
                 <div>
                     <dt class="text-xs text-gray-500">
                         送った日
@@ -233,7 +233,7 @@ watch(() => route.params.question, () => {
                 </div>
             </dl>
 
-            <div class="space-y-4 rounded bg-white p-4 ring-1 ring-gray-200">
+            <div class="card space-y-4 p-4">
                 <div>
                     <h2 class="text-base font-semibold">
                         {{ question.status === 'draft' ? 'お客様に送る文' : 'お客様に送った文' }}
@@ -275,7 +275,7 @@ watch(() => route.params.question, () => {
                 </div>
             </div>
 
-            <div class="rounded bg-white p-4 ring-1 ring-gray-200">
+            <div class="card p-4">
                 <h2 class="text-base font-semibold">
                     回答
                 </h2>
@@ -294,7 +294,7 @@ watch(() => route.params.question, () => {
 
             <div
                 v-if="question.dev_note"
-                class="rounded bg-white p-4 ring-1 ring-gray-200"
+                class="card p-4"
             >
                 <h2 class="text-base font-semibold">
                     開発者のメモ
@@ -309,7 +309,7 @@ watch(() => route.params.question, () => {
 
             <details
                 v-if="question.ai_body"
-                class="rounded bg-white p-4 text-sm ring-1 ring-gray-200"
+                class="card p-4 text-sm"
             >
                 <summary class="cursor-pointer font-semibold">
                     AI の案と注意

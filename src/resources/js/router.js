@@ -49,8 +49,9 @@ const routes = [
         meta: { title: '質問詳細' },
     },
     {
-        // 質問を送ると出る回答用のリンク（API 仕様 7-4 の answer_url）と同じ形。お客様はログインしない
-        path: '/answer/:token',
+        // 質問を送ると出る回答用のリンク（API 仕様 5-3 の answer_url＝/answer#文字）と同じ形。お客様はログインしない
+        // 前の形の URL（/answer/文字。#244 でやめた）と、「#」が %23 に変わった URL でも、お客様向けの「リンクが正しいか確認してください」を出す
+        path: '/answer:old([/%].*)?',
         name: 'answer.show',
         component: () => import('./pages/AnswerPage.vue'),
         meta: { layout: 'board', public: true, title: 'ご回答のお願い' },

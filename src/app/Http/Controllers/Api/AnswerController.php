@@ -26,9 +26,9 @@ class AnswerController extends Controller
     /**
      * 8-1 答えられる質問を全部見る。無いリンクは 404。質問が 1 つも無くても 200（空の一覧）
      */
-    public function show(string $token): AnswerFormResource
+    public function show(Request $request): AnswerFormResource
     {
-        return new AnswerFormResource(AnswerLink::find($token)->load('openQuestions.options', 'sentQuestions.answer'));
+        return new AnswerFormResource(AnswerLink::fromRequest($request)->load('openQuestions.options', 'sentQuestions.answer'));
     }
 
     /**
@@ -39,10 +39,10 @@ class AnswerController extends Controller
      * - 仮置き → 質問の順にロックし、読み直した質問をもう一度 ensureUsable() に渡す。
      *   同時に 2 回送られても、2 回目は 410（answered）になる（B6 #95 の約束）
      */
-    public function store(Request $request, string $token, string $question): JsonResponse
+    public function store(Request $request, string $question): JsonResponse
     {
         // int で受けると、桁の大きすぎる番号が 500 になる。(int) なら上限の値になり、見つからない（404）
-        $question = $this->sentQuestion(AnswerLink::find($token), (int) $question);
+        $question = $this->sentQuestion(AnswerLink::fromRequest($request), (int) $question);
         AnswerLink::ensureUsable($question);
 
         $input = $this->validated($request, $question);

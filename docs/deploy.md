@@ -80,6 +80,27 @@ GitHub の **Settings → Developer settings → OAuth Apps → New OAuth App** 
 
 - Client secret は作ったときに 1 回だけ表示される。リポジトリ・Discord には貼らない。
 
+## 安全対策の確認（O3 #36）
+公開する前に、次を満たしているかを確かめる。コードを変えたら、ここも見直す。
+
+| 項目 | 満たし方 | 確かめる場所 |
+|---|---|---|
+| API はログインが必須 | お客様の回答の 2 本（`GET /api/answer`・`POST /api/answer/questions/{question}`）のほかは、`auth:sanctum` の中に置く。プロジェクトの物は、メンバーでなければ 403 | `src/routes/api.php`、`OpenApiRoutesTest`、`ProjectPolicyTest` |
+| 回答 URL は推測されにくい | `random_bytes(32)` から作る 64 文字 | `src/app/Support/AnswerLink.php` の `issue()`、`AnswerLinkApiTest` |
+| 回答 URL を DB に平文で置かない | 探すのは SHA-256（`projects.answer_token_hash`）。メンバーに見せるための元の文字は、暗号化して `projects.answer_token` に入れる | `AnswerLink.php`、`src/app/Models/Project.php` |
+| 回答 URL を止められる | 作り直すと、前の URL はその時から 404 になる。質問ごとに、期限は 14 日・回答は 1 回だけ | `AnswerLink.php` の `ensureUsable()`、`AnswerLinkApiTest`、`AnswerStoreApiTest` |
+| 回答 URL の文字をログに残さない | `/answer#文字` の形にし、API へは `X-Answer-Token` ヘッダーで送る。Laravel Cloud の例外報告では、このヘッダーを伏せる | 下の「回答 URL とログ」、`src/bootstrap/app.php`、`CloudExceptionReportTest` |
+| 回答の API の回数 | 2 本を合わせて、同じ IP から 1 分に 300 回まで。超えたら 429。同時に来た分だけ、300 回を少し超えることがある。CSRF が合わない POST は、数える前に 419 で断る（回答は保存されないが、`sessions` の行は増える） | `src/app/Providers/AppServiceProvider.php`、`AnswerLinkApiTest` |
+| AI の呼び出し回数 | プロジェクトごとに月 100 回、1 人 1 日 20 回、アプリ全体で 1 日 90 回 | `src/config/ai.php`、`AiDailyLimitTest`、`A1GroqQuestionGeneratorTest` |
+| 部品の脆弱性 | `composer audit --locked`・`npm audit` が 0 件 | 公開の前に打つ |
+| キーは環境変数だけ | 本番のキーとパスワードは、Laravel Cloud の環境変数だけに置く。Git に入れるのは、`.env.example` の項目名と、手元の開発用 DB のパスワード（`.env.example`・`compose.yaml`）だけ。利用者の GitHub のトークンは、DB に暗号化して入れ、API では返さない | `src/config/ai.php`、`src/app/Models/User.php` |
+
+## 回答 URL とログ
+お客様用の回答 URL の文字は、ログインの代わりの鍵になる。`/answer#文字` の形にして、Laravel Cloud の Access logs（手元では nginx のログ）に残らないようにしている（#244。`docs/api.md` 8章）。Laravel Cloud の例外報告はリクエストのヘッダーも送るので、`X-Answer-Token` は伏せる設定にしている（`src/bootstrap/app.php`）。
+
+- お客様のブラウザの履歴には残る。URL を知った人は、だれでも開ける。漏れたと思ったら、URL を作り直す（`docs/api.md` 5-8）。
+- #244 より前に渡した `/answer/文字` の形の URL は開けない。`/answer/` を `/answer#` に書き換えて渡し直す。前の形で開かれた文字はログに残っているので、本番で使った URL は作り直す。
+
 ## 費用
 - 最初の 1 か月（31 日）は無料（$5 分の利用クレジット付き）。その後は Starter プラン（月額＋使った分）。最新の料金は [料金ページ](https://laravel.com/cloud/pricing) で確認する。
 - 使っていないときに止まる設定（アプリ・データベースのスケールトゥゼロ）をオンにすると安く済む。最初のアクセスが少し遅くなる。

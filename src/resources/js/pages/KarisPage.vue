@@ -158,7 +158,7 @@ function openKari(row, event) {
 
         <div
             v-if="nextCode"
-            class="rounded bg-white p-4 text-sm ring-1 ring-gray-200"
+            class="card p-4 text-sm"
         >
             <p>
                 次の番号の目安：<span class="font-mono text-base font-semibold">{{ nextCode }}</span>
@@ -173,7 +173,7 @@ function openKari(row, event) {
             </p>
         </div>
 
-        <div class="space-y-3 rounded bg-white p-4 ring-1 ring-gray-200">
+        <div class="card space-y-3 p-4">
             <fieldset>
                 <legend class="text-sm font-medium">
                     状態で絞る（いくつでも選べます）

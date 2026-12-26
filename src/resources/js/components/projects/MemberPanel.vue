@@ -55,7 +55,7 @@ async function addMember() {
 </script>
 
 <template>
-    <div class="space-y-4 rounded bg-white p-4 ring-1 ring-gray-200">
+    <div class="card space-y-4 p-4">
         <h2 class="text-base font-semibold">
             メンバー（{{ members.length }} 人）
         </h2>

@@ -16,6 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Concerns\UsesAnswerLink;
 use Tests\TestCase;
 
 /**
@@ -24,6 +25,7 @@ use Tests\TestCase;
 class DemoSeederTest extends TestCase
 {
     use RefreshDatabase;
+    use UsesAnswerLink;
 
     /** created_at・updated_at を持つ、シーダーが入れる表 */
     private const TIMESTAMPED_TABLES = ['users', 'projects', 'imports', 'karis', 'kari_locations', 'kari_status_histories', 'questions', 'question_options', 'answers', 'ai_requests'];
@@ -77,11 +79,11 @@ class DemoSeederTest extends TestCase
             );
         }
 
-        $this->getJson('/api/answer/demo-token')->assertOk()->assertJsonCount(1, 'data.questions');
+        $this->getAnswerForm('demo-token')->assertOk()->assertJsonCount(1, 'data.questions');
 
         // シードしてから 12 日たっても、まだ開ける（期限は、シードした前日に送った時から 14 日）
         $this->travel(AnswerLink::EXPIRES_IN_DAYS - 2)->days();
-        $this->getJson('/api/answer/demo-token')->assertOk()->assertJsonCount(1, 'data.questions');
+        $this->getAnswerForm('demo-token')->assertOk()->assertJsonCount(1, 'data.questions');
     }
 
     #[Test]
