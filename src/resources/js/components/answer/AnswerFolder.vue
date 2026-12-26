@@ -228,7 +228,7 @@ onUnmounted(() => {
     color: #fff;
     font-size: 1.125rem;
     font-weight: 900;
-    box-shadow: 0 10px 14px -6px #14211f99;
+    box-shadow: 0 10px 14px -6px rgb(30 30 28 / 0.6);
 }
 
 .folder::before {
@@ -367,7 +367,7 @@ onUnmounted(() => {
     width: 132px;
     height: 88px;
     margin: 14px auto;
-    border: 3px dashed #8fb3ac;
+    border: 3px dashed var(--color-gray-300);
     rotate: -2deg;
 }
 
