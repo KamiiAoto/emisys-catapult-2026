@@ -28,8 +28,11 @@ class ImportApplier
     /** 目印が消えたとき、前回の行の前後何行で同じコードを探すか（docs/marker.md 6 章） */
     public const SEARCH_RADIUS = 10;
 
-    /** 「要確認」にする、番号つきの読み取りの警告（docs/db.md §4 の 4-2） */
-    private const NEEDS_CHECK_TYPES = ['duplicate_code', 'no_snippet', 'invalid_format'];
+    /**
+     * 「要確認」にする、番号つきの読み取りの警告（docs/db.md §4 の 4-2）。
+     * 読める場所に目印が無い番号にだけ使うので、unsupported_file も入れてよい（目印が残っているのに「修正済み」にしない）
+     */
+    private const NEEDS_CHECK_TYPES = ['duplicate_code', 'no_snippet', 'invalid_format', 'unsupported_file'];
 
     /** 番号つきで出ていたら、まだ DB にない番号でも仮置きを作る警告（docs/db.md §4 の 3） */
     private const CREATES_KARI_TYPES = ['no_snippet', 'invalid_format', 'duplicate_code'];

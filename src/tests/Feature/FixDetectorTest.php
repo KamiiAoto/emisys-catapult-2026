@@ -119,6 +119,20 @@ class FixDetectorTest extends TestCase
     }
 
     #[Test]
+    public function 目印ごと読まない種類のファイルへ動かしたら_修正済みにせず_要確認にする(): void
+    {
+        $before = $this->tree(['public/a.js' => "// KARI(Q-001): 仮\nconst n = 30;\n", 'public/a.html' => "<p>x</p>\n"]);
+        $after = $this->tree(['public/a.js' => "\n", 'public/a.html' => "<p>x</p>\n<script>\n// KARI(Q-001): 仮\nconst n = 30;\n</script>\n"]);
+        $base = $this->importFrom($before);
+        $this->answer('Q-001');
+
+        $this->importFrom($after, [$base->id => $this->changes($before, $after)]);
+
+        $this->assertSame(KariStatus::Answered, $this->kari('Q-001')->status);
+        $this->assertSame(['unsupported_file'], KariWarnings::of($this->kari('Q-001')));
+    }
+
+    #[Test]
     public function 仮置きの行をほかのファイルへ動かしても_前の場所では消えたので_修正済みになる_限界(): void
     {
         // 目印を消し、仮置きの行をほかのファイルへ動かした。差分では a.php の行が消えたので、書き換えと見分けられない（docs/db.md §4 の 9）

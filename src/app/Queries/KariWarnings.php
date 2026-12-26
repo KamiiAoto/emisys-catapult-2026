@@ -34,6 +34,7 @@ final class KariWarnings
         'no_snippet',
         'invalid_format',
         'unreadable_file',
+        'unsupported_file',
         'removal_unclear',
     ];
 
@@ -65,7 +66,9 @@ final class KariWarnings
         $previousImportId = $rows->where('import_id', '<', $latest->id)->max('import_id');
         $previous = $previousImportId === null ? collect() : $rows->where('import_id', $previousImportId);
 
-        $needsCheck = self::needsCheck($kari, $latest, $previous);
+        $present = $current->filter(fn (KariLocation $l) => $l->marker_present);
+
+        $needsCheck = self::needsCheck($kari, $latest, $previous, $present->isNotEmpty());
         if ($needsCheck !== []) {
             return self::ordered($needsCheck);
         }
@@ -75,7 +78,6 @@ final class KariWarnings
             return ['marker_only_removed'];
         }
 
-        $present = $current->filter(fn (KariLocation $l) => $l->marker_present);
         if ($present->isEmpty()) {
             // 前に見つかったことがあるのに、最新に無い。
             // 一度も場所の記録が無い仮置き（警告にだけ出てきた番号）は、消えたとは言えないので付けない
@@ -116,7 +118,7 @@ final class KariWarnings
      * @param  Collection<int, KariLocation>  $previous
      * @return list<string>
      */
-    private static function needsCheck(Kari $kari, Import $latest, Collection $previous): array
+    private static function needsCheck(Kari $kari, Import $latest, Collection $previous, bool $hasMarker): array
     {
         /** @var list<array{type?: string, code?: string, file?: string}> $warnings */
         $warnings = $latest->warnings ?? [];
@@ -127,6 +129,11 @@ final class KariWarnings
             $type = $w['type'] ?? null;
             if ($type === 'unreadable_file') {
                 $unreadable[] = (string) ($w['file'] ?? '');
+            } elseif ($type === 'unsupported_file') {
+                // 読める場所に目印があれば、説明の .html などに同じ番号が出てくるだけかもしれないので付けない
+                if (! $hasMarker && ($w['code'] ?? null) === $kari->code) {
+                    $types[] = $type;
+                }
             } elseif (($w['code'] ?? null) === $kari->code && in_array($type, self::NEEDS_CHECK_FROM_IMPORT, true)) {
                 $types[] = (string) $type;
             }

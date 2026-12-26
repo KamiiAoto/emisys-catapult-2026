@@ -255,14 +255,14 @@ erDiagram
    - 警告（`no_snippet`・`code` のある `invalid_format`）にしか出てこない新しい番号も、`karis` を作る（要確認を画面に出すため。`docs/marker.md` 6 章）。場所の行（`kari_locations`）は作らないので、API の `locations` は `[]` になる。
 4. 仮置きごとに、前回（その仮置きの `kari_locations` が最後に記録された取込み）と突き合わせる。**上から順に見て、最初に当てはまった判定にする。要確認は正常な突き合わせより先に見る**（`docs/marker.md` §6 の表と同じ順）。
    1. 前回の場所のファイルが `unreadable_file` → **要確認**（`markers` にこの番号がなくても「消えた」にしない）。
-   2. この番号の警告（`duplicate_code`・`no_snippet`・`code` のある `invalid_format`）がある → **要確認**。正常な目印が 1 か所あっても、こちらを先にする。
+   2. この番号の警告（`duplicate_code`・`no_snippet`・`code` のある `invalid_format`）がある → **要確認**。正常な目印が 1 か所あっても、こちらを先にする。`code` のある `unsupported_file` は、`markers` にこの番号が無いときだけ **要確認** にする（#212）。
    3. `markers` に 1 か所だけある → 変わらず／場所が移った／中身が変わった。
    4. どこにもない → 前回と同じファイルの、前回の行の前後 10 行で、前回の `snippet_hash` と同じ行を探す。
       - ちょうど 1 か所 → その場所を `marker_present = false` で記録する（**目印だけ消えた**）。
       - 2 か所以上 → **要確認**。行は作らず、`imports.warnings` に `removal_unclear`（`code`・`file`・`line` 付き）を K2 が足す。
       - 0 か所 → 行を作らない（**目印ごと消えた**）。
 5. 前回 2 か所以上に記録されていた番号（`duplicate_code`）で、今回どこにもないときは、前回の**すべての場所**の前後 10 行で探し、見つかった行を合わせて 4 の数え方にする（同じ行は 1 回だけ数える。K2 #30 で決めた）。`removal_unclear` の `file`・`line` は、前回の最初の場所。
-6. `warnings` は `imports.warnings` にそのまま入れる（K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file`・`unsupported_file` と、K2 が足す `removal_unclear`）。`unsupported_file` は、`code` が付いていても `karis` を作らず、要確認にも使わない（#212）。
+6. `warnings` は `imports.warnings` にそのまま入れる（K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file`・`unsupported_file` と、K2 が足す `removal_unclear`）。`unsupported_file` は、`code` が付いていても `karis` を作らない（#212）。
 7. `manifest_sha256`（取り込んだファイル一覧の指紋）は `App\Support\ImportManifest` で作る。G1 も同じクラスで計算し直して比べる（Issue #29 の 12/12 の案・5 節）。対象は全ファイル（読まないフォルダとシンボリックリンクは K1 と同じく入れない）。相対パスのバイト順に、1 ファイルごとに `パス + "\0" + 中身の SHA-256（16 進小文字） + "\n"` をつなぎ、全体の SHA-256 を取る。中身は元のバイト列のまま。読めないファイルは、中身のハッシュの代わりに空文字を入れる。
 8. 分かっている限界：ファイルを移動すると「目印ごと消えた」になる。値を定数に切り出すと、目印と値が離れる（サンプルの `refactored/` の Q-006）。グラフで精度を上げる。X2 #44 は 9 で、回答の後に直ったかの判定に使っている。
 9. **回答の後に直ったか（X2 #44）**：取込みのたびに、`answered` の仮置きで、4 の判定が「目印ごと消えた」になったものだけを見る。
@@ -279,7 +279,7 @@ erDiagram
 | 今の目印の場所 | 最新の成功した取込みの `kari_locations`（`marker_present = true`） |
 | 目印が消えた仮置き | 最新の成功した取込みに `marker_present = true` の行がなく、要確認でもない（§4 の 4 を順に見た結果。行がないだけでは「消えた」にしない） |
 | 目印だけ消えた | 最新の成功した取込みに `marker_present = false` の行がある |
-| 要確認 | 最新の取込みの `imports.warnings` に、その番号の警告（`duplicate_code`・`no_snippet`・`invalid_format`・`removal_unclear`）がある／前回の場所のファイルが `unreadable_file` にある |
+| 要確認 | 最新の取込みの `imports.warnings` に、その番号の警告（`duplicate_code`・`no_snippet`・`invalid_format`・`removal_unclear`）がある／前回の場所のファイルが `unreadable_file` にある／最新に `marker_present = true` の行がなく、その番号の `unsupported_file` がある |
 | 中身が変わった | 前回と最新の `snippet_hash` が違う（要確認の番号は除く） |
 | 回答のあとにコードが変わったか | 回答日時より前の最後の取込みのコミットと、最新の取込みのコミットの git の差分（§4 の 9。X2）。直ったと分かったものは `fixed` になっている |
 | 回答済みなのに未修正 | `karis.status = answered` |
@@ -379,4 +379,4 @@ stateDiagram-v2
 | 2026-12-16 | §3 に、公開する run の `coverage_detail` が持つ形（`unsupported`・`unresolved_references` の一覧など）を書いた。G5 の読む側（PR #121）がこの形を求め、満たさない run は 500 になるため（#121 のレビュー）。`complete_for_declared_scope` でも `diagnostics` が空とは限らないことも書いた。列は変えない |
 | 2026-12-19 | §4 に 9（X2 #44・PR #158・担当B：回答の後に git の差分で直ったかを判定し、`fixed` にする）を足し、§4 の 8・§5・§6 をそろえた。列は変えない |
 | 2026-12-24 | #231（#219 のサブ Issue）で、回答 URL を質問ごとからプロジェクトに 1 つへ変えた。`projects` に `answer_token`・`answer_token_hash` を足した（§1・§3・§6）。`questions.answer_token_hash` は残すが使わない。`answer_token_expires_at` は質問の期限として使い続ける |
-| 2026-12-25 | §4 の 6 に、K1 #212 で足した警告 `unsupported_file` の扱い（仮置きを作らず、要確認にも使わない）を書いた。列は変えない |
+| 2026-12-25 | §4 の 6 に、K1 #212 で足した警告 `unsupported_file` の扱い（仮置きは作らず、読める場所に目印が無いときだけ要確認にする）を、§4 の 4・6 と §5 に書いた。列は変えない |

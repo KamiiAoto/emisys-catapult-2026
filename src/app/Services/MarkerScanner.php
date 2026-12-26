@@ -220,7 +220,8 @@ class MarkerScanner
     }
 
     /**
-     * 表にない種類のファイルに目印があれば、行ごとに unsupported_file で警告する（黙って 0 件にしない。#212）。
+     * 表にない種類のファイルに目印があれば、unsupported_file で警告する（黙って 0 件にしない。#212）。
+     * 1 つのファイルで、同じ番号（番号が読めない行はまとめて）につき最初の 1 行だけ。目印だらけのログなどで、警告が増えすぎて取込みが落ちないように。
      * 画像なども通るので、読めない・大きすぎるファイルは unreadable_file にせずに飛ばす。
      *
      * @param  list<array{type: string, file: string, line: int, code?: string}>  $warnings
@@ -235,9 +236,16 @@ class MarkerScanner
             return;
         }
 
+        $seen = [];
         foreach (explode("\n", $content) as $i => $line) {
-            if (str_contains($line, self::MARKER_TRIGGER)) {
-                $warnings[] = $this->lineWarning('unsupported_file', mb_scrub($path, 'UTF-8'), $i + 1, $line);
+            if (! str_contains($line, self::MARKER_TRIGGER)) {
+                continue;
+            }
+            $warning = $this->lineWarning('unsupported_file', mb_scrub($path, 'UTF-8'), $i + 1, $line);
+            $code = $warning['code'] ?? '';
+            if (! isset($seen[$code])) {
+                $seen[$code] = true;
+                $warnings[] = $warning;
             }
         }
     }

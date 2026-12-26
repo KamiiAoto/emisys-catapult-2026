@@ -164,6 +164,23 @@ class MarkerScannerTest extends TestCase
     }
 
     #[Test]
+    public function 表にない種類のファイルの警告は_1つのファイルで同じ番号につき1回だけ(): void
+    {
+        $result = $this->scanFiles([
+            // 目印だらけのファイル 1 つで、取込みのメモリを使い切らないように
+            'a.log' => str_repeat("KARI(Q-001) KARI(Q-\n", 300)."KARI(Q-002)\n".str_repeat("KARI(Q-\n", 100),
+            'b.log' => "KARI(Q-001)\n",
+        ]);
+
+        $this->assertSame([
+            ['type' => 'unsupported_file', 'code' => 'Q-001', 'file' => 'a.log', 'line' => 1],
+            ['type' => 'unsupported_file', 'code' => 'Q-002', 'file' => 'a.log', 'line' => 301],
+            ['type' => 'unsupported_file', 'file' => 'a.log', 'line' => 302],
+            ['type' => 'unsupported_file', 'code' => 'Q-001', 'file' => 'b.log', 'line' => 1],
+        ], $result['warnings']);
+    }
+
+    #[Test]
     public function 表にない種類のファイルは_説明の文書や_読めない物では警告しない(): void
     {
         $result = $this->scanFiles([
