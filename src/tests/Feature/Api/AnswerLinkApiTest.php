@@ -170,6 +170,17 @@ class AnswerLinkApiTest extends TestCase
         $this->assertSame(['1 つ目', '2 つ目'], $this->getAnswerForm(self::answerTokenIn($urls[0]))->assertOk()->json('data.questions.*.body'));
     }
 
+    #[Test]
+    public function リンクの文字は推測されにくい_毎回違う_64_文字(): void
+    {
+        $tokens = [AnswerLink::issue()->token, AnswerLink::issue()->token];
+
+        $this->assertNotSame($tokens[0], $tokens[1]);
+        foreach ($tokens as $token) {
+            $this->assertMatchesRegularExpression('/\A[0-9a-f]{64}\z/', $token);
+        }
+    }
+
     // ---- 5-8 作り直す ----
 
     #[Test]
@@ -313,6 +324,34 @@ class AnswerLinkApiTest extends TestCase
         }
 
         $this->assertSame(0, DB::table('sessions')->count());
+    }
+
+    /**
+     * O3 #36：ログインなしで呼べるので、見る・答えるを合わせて、同じ IP から 1 分に 300 回まで
+     */
+    #[Test]
+    public function 同じ_ip_から_1_分に_300_回を超えると_429_で_回答は残らない(): void
+    {
+        $this->freezeTime();
+        [$question, $token] = $this->sentQuestion();
+        // 無いリンクも数える（リンクの文字を当てようとする人を止めるため）
+        foreach (range(1, 299) as $ignored) {
+            $this->getAnswerForm('no-such-link')->assertNotFound();
+        }
+
+        $this->getAnswerForm($token)->assertOk();
+        $this->getAnswerForm($token)->assertTooManyRequests()->assertHeader('Retry-After', '60');
+        $this->postAnswer($token, $question->id, ['body' => '答え'])->assertTooManyRequests();
+        $this->assertSame(0, Answer::count());
+
+        // ほかの IP のお客様は止めない
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9']);
+        $this->getAnswerForm($token)->assertOk();
+
+        // 1 分たてば、また答えられる
+        $this->withServerVariables([]);
+        $this->travel(61)->seconds();
+        $this->postAnswer($token, $question->id, ['body' => '答え'])->assertCreated();
     }
 
     /**

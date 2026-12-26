@@ -4,13 +4,13 @@
 //   id・question・options・expiresAt … 8-1 の質問
 //   optionId・body … お客様の答え（書きかけ）
 //   boxed … 送るフォルダの中か。held … フォルダから壁へ戻したか（戻した物は、答えを変えるまで集め直さない。書きかけと一緒に残す）
-//   err … 送れない理由（WHY のどれか。無ければ空）。sent … 送れた答え（8-2 の返事から作る）
+//   err … 送れない理由（WHY のどれか。無ければ空）。unsure … 前に通信が切れて、答えが届いたか分からないか。sent … 送れた答え（8-2 の返事から作る）
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api } from '../api/client';
 import { serverTrim } from '../utils/serverTrim';
 import { useApiGet } from './useApiGet';
 
-// 送れない理由の文。net（通信の失敗）と invalid（422）は、もう一度送れる
+// 送れない理由の文。net（通信の失敗）・busy（429。回数の上限）・invalid（422）は、もう一度送れる
 const WHY = {
     expired: '回答期限を過ぎたため、送信できません。開発担当者にお問い合わせください。',
     answered: 'この質問は、すでに回答されています。',
@@ -19,6 +19,7 @@ const WHY = {
     closed: 'この質問は取り下げられました。回答の必要はありません。',
     link: 'このリンクは使用できなくなりました。開発担当者にお問い合わせください。',
     net: '送信できませんでした。通信環境を確認して、もう一度お試しください。',
+    busy: '送信が混み合っています。1 分ほど待ってから、もう一度お試しください。',
     invalid: '送信できませんでした。回答の内容を確認してください。',
 };
 const GONE = ['expired', 'answered', 'closed'];
@@ -96,14 +97,21 @@ export function useAnswerBoard(token) {
             boxed: false,
             held: draft.held === true,
             err: '',
+            unsure: false,
             sent: '',
         };
     }
 
+    // もう一度送れる理由（net・busy・invalid）と、リンクが無い理由（link）を付ける。
+    // 429（busy）は受け付けられなかっただけなので、前に送った答えが届いたか分からないことは変わらない
+    function markRetry(note, err) {
+        note.unsure = err === 'net' || (err === 'busy' && note.unsure);
+        note.err = err;
+    }
+
     // サーバが返した理由（8-1・8-2）を付箋に付ける。通信が切れて送れたか分からなかった付箋が回答済みなら、「届いています」にする
     function markGone(note, reason) {
-        const unsure = ['net', 'arrived'].includes(note.err);
-        note.err = reason === 'answered' && unsure ? 'arrived' : reason;
+        note.err = reason === 'answered' && note.unsure ? 'arrived' : reason;
     }
 
     // 読み直した一覧を付箋に入れる。答えられなくなった付箋は、書いた答えと一緒に残し、理由を付ける
@@ -151,7 +159,7 @@ export function useAnswerBoard(token) {
     }
 
     function takeOut(note) {
-        save(Object.assign(note, { boxed: false, held: true, err: '' }));
+        save(Object.assign(note, { boxed: false, held: true, err: '', unsure: false }));
     }
 
     // 答えた付箋をフォルダに集める。壁へ戻した物は、ほかに送る物が無いときだけ集める
@@ -177,18 +185,24 @@ export function useAnswerBoard(token) {
             markGone(note, GONE.includes(e.body?.reason) ? e.body.reason : 'closed');
             return;
         }
-        note.err = { 404: 'link', 422: 'invalid' }[e.status] ?? 'net';
+        markRetry(note, { 404: 'link', 422: 'invalid', 429: 'busy' }[e.status] ?? 'net');
     }
 
-    // フォルダの中を 1 つずつ送る。1 つが受け付けられなくても、残りは送る。通信が切れたら（状態コードが無い）、そこで止める
+    // フォルダの中を 1 つずつ送る。1 つが受け付けられなくても、残りは送る。通信が切れたとき（状態コードが無い）と、
+    // 回数の上限を超えたとき（429）は、続けても送れないので、そこで止める
     // 返す数は、このとき送れた件数・返事は無かったが届いていた件数・まだ送れていない付箋（前から理由が付いて残っている物も）
     async function send(name) {
         sending.value = true;
         const list = ready.value;
         let offline = false;
+        let busy = false;
         for (const note of list) {
             if (offline) {
-                note.err = 'net';
+                markRetry(note, 'net');
+                continue;
+            }
+            if (busy) {
+                markRetry(note, 'busy');
                 continue;
             }
             try {
@@ -196,6 +210,7 @@ export function useAnswerBoard(token) {
             } catch (e) {
                 markFailed(note, e);
                 offline = e.status === undefined;
+                busy = e.status === 429;
             }
         }
         if (offline) {
