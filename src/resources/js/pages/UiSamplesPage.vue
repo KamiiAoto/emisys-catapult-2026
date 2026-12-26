@@ -1,12 +1,16 @@
 <script setup>
-// 共通の部品（ボタン・状態バッジ・カード・表）の見本。開発中だけ開ける（/ui）。
+// 共通の部品（ボタン・状態バッジ・カード・タブ・確認の窓・ⓘ・アイコン・表）の見本。開発中だけ開ける（/ui）。
 // 表の中身は、モックの例の JSON（仮置きの一覧）。
 import { computed, ref } from 'vue';
 import { useApiGet } from '../composables/useApiGet';
+import { confirmDialog } from '../composables/useConfirm';
 import { STATUS_KINDS } from '../constants/status';
 import BaseButton from '../components/ui/BaseButton.vue';
 import DataTable from '../components/ui/DataTable.vue';
+import InfoTip from '../components/ui/InfoTip.vue';
 import StatusBadge from '../components/ui/StatusBadge.vue';
+import TabList from '../components/ui/TabList.vue';
+import UiIcon from '../components/ui/UiIcon.vue';
 
 const KIND_NAMES = {
     kari: '仮置きの状態（kind="kari"）',
@@ -32,6 +36,17 @@ function pretendSave() {
         saving.value = false;
     }, 1500);
 }
+
+const TABS = [{ key: 'question', label: '質問' }, { key: 'history', label: '履歴', count: 3 }, { key: 'graph', label: 'コード構造グラフ' }];
+const tab = ref('question');
+
+const reply = ref('');
+async function ask(danger) {
+    const ok = await confirmDialog({ title: 'この質問を取り下げますか？', text: 'お客様は回答できなくなります。', ok: '取り下げる', danger });
+    reply.value = ok ? 'true（進めてよい）' : 'false（やめる）';
+}
+
+const ICONS = ['info', 'external', 'check', 'warning', 'close', 'plus', 'copy', 'back'];
 </script>
 
 <template>
@@ -105,6 +120,86 @@ function pretendSave() {
             <div class="card p-4 text-sm">
                 白い面・薄い枠・薄い影。余白は使う所で足す（例：<code class="rounded bg-gray-100 px-1">class="card p-4"</code>）
             </div>
+        </section>
+
+        <section class="space-y-3">
+            <h2 class="text-lg font-semibold">
+                タブ（components/ui/TabList.vue）
+            </h2>
+            <div>
+                <TabList
+                    v-model="tab"
+                    name="sample"
+                    label="タブの見本"
+                    :tabs="TABS"
+                />
+                <div
+                    v-for="item in TABS"
+                    v-show="item.key === tab"
+                    :id="`sample-panel-${item.key}`"
+                    :key="item.key"
+                    role="tabpanel"
+                    :aria-labelledby="`sample-tab-${item.key}`"
+                    class="card rounded-t-none p-4 text-sm"
+                >
+                    「{{ item.label }}」の中身（使う側で書く）
+                </div>
+            </div>
+        </section>
+
+        <section class="space-y-3">
+            <h2 class="text-lg font-semibold">
+                確認の窓（composables/useConfirm.js の confirmDialog）
+            </h2>
+            <div class="flex flex-wrap items-center gap-3">
+                <BaseButton
+                    variant="secondary"
+                    @click="ask(false)"
+                >
+                    ふつう
+                </BaseButton>
+                <BaseButton
+                    variant="secondary"
+                    @click="ask(true)"
+                >
+                    danger: true
+                </BaseButton>
+                <p
+                    v-if="reply"
+                    class="text-sm text-gray-700"
+                    role="status"
+                >
+                    返事＝{{ reply }}
+                </p>
+            </div>
+        </section>
+
+        <section class="space-y-3">
+            <h2 class="text-lg font-semibold">
+                ⓘ の説明（components/ui/InfoTip.vue）
+            </h2>
+            <p class="flex items-center gap-1.5 text-sm">
+                押すと、短い説明が出る
+                <InfoTip label="見本">
+                    毎回読む必要は無いが、知りたい人がいる説明を入れる。読まないと困る物は、画面にそのまま書く。
+                </InfoTip>
+            </p>
+        </section>
+
+        <section class="space-y-3">
+            <h2 class="text-lg font-semibold">
+                アイコン（components/ui/UiIcon.vue）
+            </h2>
+            <ul class="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+                <li
+                    v-for="name in ICONS"
+                    :key="name"
+                    class="inline-flex items-center gap-1.5"
+                >
+                    <UiIcon :name="name" />
+                    {{ name }}
+                </li>
+            </ul>
         </section>
 
         <section class="space-y-3">
