@@ -180,7 +180,7 @@ K3 で決めたこと（#31）：
 
 - `unasked`・`asked` に `marker_removed`・`marker_only_removed` が付いた → 「回答の前に目印が消えた」。直す場所が分からなくなるので、強く出す。
 - `answered` に `marker_removed`・`snippet_changed` が付いた → 直した後かもしれない。「修正済みにする」（6-4）を勧める（git の差分で直ったと分かったものは、取込みで `fixed` になっているので、ここには残らない。X2）。
-- 「要確認」の6つ（`duplicate_code`・`no_snippet`・`invalid_format`・`unreadable_file`・`unsupported_file`・`removal_unclear`）が付いた仮置きは、消えた・移った・変わったの判定をしない。正常な目印が1か所あっても、要確認を先にする（PR #54 の突き合わせの順）。要確認の理由が2つ以上あるときは全部付ける。画面は「コードを見て確かめてください」と出す。
+- 「要確認」の6つ（`duplicate_code`・`no_snippet`・`invalid_format`・`unreadable_file`・`unsupported_file`・`removal_unclear`）が付いた仮置きは、消えた・移った・変わったの判定をしない。正常な目印が1か所あっても、要確認を先にする（PR #54 の突き合わせの順。`unsupported_file` だけは、正常な目印があれば付かない）。要確認の理由が2つ以上あるときは全部付ける。画面は「コードを見て確かめてください」と出す。
 - 「回答済みなのに未修正」は、状態の `answered` で分かるので警告にはしない。
 
 ### 質問の状態（`question.status`）
