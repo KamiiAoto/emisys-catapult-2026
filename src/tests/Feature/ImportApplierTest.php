@@ -131,6 +131,15 @@ class ImportApplierTest extends TestCase
     }
 
     #[Test]
+    public function 読まない種類のファイルの目印は_警告だけ残して仮置きを作らない(): void
+    {
+        $import = $this->importFrom($this->tree(['public/a.html' => "<!-- KARI(Q-001): 説明 -->\n<p>x</p>\n"]));
+
+        $this->assertSame([['type' => 'unsupported_file', 'code' => 'Q-001', 'file' => 'public/a.html', 'line' => 1]], $import->warnings);
+        $this->assertSame(0, Kari::count());
+    }
+
+    #[Test]
     public function 前の場所の近くに同じコードが2か所あれば_記録せず_removal_unclear_を足す(): void
     {
         $this->importFrom($this->tree(['app/a.php' => "<?php\n// KARI(Q-001): 仮\nreturn false;\n"]));

@@ -3,8 +3,8 @@
 // 返す値：{ tone, text }（tone は StatusBadge と同じ色の名前）。当たるものが無いとき・仮置きがまだ無い（null）ときは null。
 // 例：kariAdvice({ status: 'asked', warnings: ['marker_removed'] }) → { tone: 'red', text: '回答の前に目印が消えました。…' }
 
-// 「要確認」の5つ。1つでも付いていたら、消えた・移った・変わったの判定より先に出す（PR #54 の突き合わせの順）
-export const NEEDS_CHECK_WARNINGS = ['duplicate_code', 'no_snippet', 'invalid_format', 'unreadable_file', 'removal_unclear'];
+// 「要確認」の6つ。1つでも付いていたら、消えた・移った・変わったの判定より先に出す（PR #54 の突き合わせの順）
+export const NEEDS_CHECK_WARNINGS = ['duplicate_code', 'no_snippet', 'invalid_format', 'unreadable_file', 'unsupported_file', 'removal_unclear'];
 
 export function kariAdvice(kari) {
     if (!kari) {

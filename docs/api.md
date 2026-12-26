@@ -165,6 +165,7 @@
 | `no_snippet` | 要確認（目印の下にコードがない） | 最新の成功した取込みの警告に、この番号の `no_snippet` がある |
 | `invalid_format` | 要確認（書式が違う） | 最新の成功した取込みの警告に、この番号（`code`）の付いた `invalid_format` がある |
 | `unreadable_file` | 要確認（読み取り不能） | 前回の場所のファイルが、最新の成功した取込みの警告で `unreadable_file` になっている。`/` で終わる `file`（読めないフォルダ）は、そのフォルダの下のファイルがすべて当たる（`docs/marker.md` 6章「前回の取り込みとの突き合わせ」の 1）。目印があるか分からないので、消えた・移った・変わったを決めない |
+| `unsupported_file` | 要確認（目印を読めない種類のファイルにある） | 最新の成功した取込みで、この仮置きの `marker_present` が `true` の記録が無く、警告にこの番号（`code`）の付いた `unsupported_file` がある。読める場所に目印があれば付けない（#212） |
 | `removal_unclear` | 要確認（目印だけ消えたか判断できない） | 最新の成功した取込みの警告（`imports.warnings`）に、この番号の `removal_unclear` がある。K2 が、目印が見つからず、前と同じコードの行が前の場所の近く（前後 10 行）に2か所以上あったときに足す（PR #66 §4 の 4） |
 
 K3 で決めたこと（#31）：
@@ -179,7 +180,7 @@ K3 で決めたこと（#31）：
 
 - `unasked`・`asked` に `marker_removed`・`marker_only_removed` が付いた → 「回答の前に目印が消えた」。直す場所が分からなくなるので、強く出す。
 - `answered` に `marker_removed`・`snippet_changed` が付いた → 直した後かもしれない。「修正済みにする」（6-4）を勧める（git の差分で直ったと分かったものは、取込みで `fixed` になっているので、ここには残らない。X2）。
-- 「要確認」の5つ（`duplicate_code`・`no_snippet`・`invalid_format`・`unreadable_file`・`removal_unclear`）が付いた仮置きは、消えた・移った・変わったの判定をしない。正常な目印が1か所あっても、要確認を先にする（PR #54 の突き合わせの順）。要確認の理由が2つ以上あるときは全部付ける。画面は「コードを見て確かめてください」と出す。
+- 「要確認」の6つ（`duplicate_code`・`no_snippet`・`invalid_format`・`unreadable_file`・`unsupported_file`・`removal_unclear`）が付いた仮置きは、消えた・移った・変わったの判定をしない。正常な目印が1か所あっても、要確認を先にする（PR #54 の突き合わせの順。`unsupported_file` だけは、正常な目印があれば付かない）。要確認の理由が2つ以上あるときは全部付ける。画面は「コードを見て確かめてください」と出す。
 - 「回答済みなのに未修正」は、状態の `answered` で分かるので警告にはしない。
 
 ### 質問の状態（`question.status`）
@@ -372,7 +373,7 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 
 - `source_type`：`git`（GitHub の URL から。GitHub API で読んだときも `git`＝DB 設計の `imports.source_type` の値）か `zip`。`source`：URL かファイル名。`commit_sha`：GitHub から読んだコミット。GitHub からコードを読み終えた（zip を受け取って展開した）後に取込みが失敗しても残る（どのコミットで失敗したかが分かるように。K2 #113）。`zip` のときと、GitHub からコードを読み終える（zip を受け取って展開する）前に失敗したとき、時間切れで失敗にしたときは `""`。
 - `marker_count`：その回に見つかった目印の数。`new_kari_count`：その回に初めて見つかった番号（新しく作った仮置き）の数。途中・失敗は 0。
-- `warnings`：読み取りの警告（DB の `imports.warnings`）。形は `docs/marker.md`（PR #54）の「警告」と同じ（`type`・`file`・`line`。`code` は、番号が読めた警告にだけ付く）。並びもそのまま（`file` の順・同じファイルの中は `line` の順）。K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file` と、K2 が足す `removal_unclear`（`code`・`file`・`line` 付き）が入る（DB 設計 §4 の 6）。画面は、プロジェクトの画面に「書式に合わない目印があります」のように出す。
+- `warnings`：読み取りの警告（DB の `imports.warnings`）。形は `docs/marker.md`（PR #54）の「警告」と同じ（`type`・`file`・`line`。`code` は、番号が読めた警告にだけ付く）。並びもそのまま（`file` の順・同じファイルの中は `line` の順）。K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file`・`unsupported_file` と、K2 が足す `removal_unclear`（`code`・`file`・`line` 付き）が入る（DB 設計 §4 の 6）。`unsupported_file` は、1 つのファイルで同じ番号につき 1 つだけ入る。この警告だけでは仮置きを作らない（#212）。画面は、プロジェクトの画面に「書式に合わない目印があります」のように出す。
 - `error_message`：失敗した理由（画面にそのまま出す文。DB の `imports.error_message`）。失敗でなければ `""`。
 
 ### 5-8. お客様用の回答リンクを作り直す　`POST /api/projects/{project}/answer-link`
@@ -771,3 +772,4 @@ AI を使わずに下書きを作る。
 | 2026-12-24 | #233（#219 のサブ Issue）で、回答ページを付箋のボードにした。8-1 に `gone_questions` を足した（画面に出していた質問が一覧から消えたとき、付箋に理由を出すため）。8-2 の両方空の 422 の文を、画面の欄の名前（「その他・補足」・「ご回答」）に合わせた |
 | 2026-12-25 | #244（O3 #36 のサブ Issue）で、回答リンクの文字をサーバのアクセスログに残さないようにした。`answer_url` を `/answer/{token}` から `/answer#文字` に、8-1 を `GET /api/answer`、8-2 を `POST /api/answer/questions/{question}` に変え、文字は `X-Answer-Token` ヘッダーで送る。前の形の URL は 404 |
 | 2026-12-25 | O3 #36 で、お客様の回答の API（8-1・8-2）に、同じ IP から 1 分に 300 回までの上限を付けた。超えたら 429 |
+| 2026-12-25 | K1 #212 で、5-7 の `warnings` に `unsupported_file`（読まない種類のファイルに目印がある）と、2章の仮置きの警告に `unsupported_file`（要確認）を足した |
