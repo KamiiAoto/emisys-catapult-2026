@@ -90,7 +90,7 @@ GitHub の **Settings → Developer settings → OAuth Apps → New OAuth App** 
 | 回答 URL を DB に平文で置かない | 探すのは SHA-256（`projects.answer_token_hash`）。メンバーに見せるための元の文字は、暗号化して `projects.answer_token` に入れる | `AnswerLink.php`、`src/app/Models/Project.php` |
 | 回答 URL を止められる | 作り直すと、前の URL はその時から 404 になる。質問ごとに、期限は 14 日・回答は 1 回だけ | `AnswerLink.php` の `ensureUsable()`、`AnswerLinkApiTest`、`AnswerStoreApiTest` |
 | 回答 URL の文字をログに残さない | `/answer#文字` の形にし、API へは `X-Answer-Token` ヘッダーで送る。Laravel Cloud の例外報告では、このヘッダーを伏せる | 下の「回答 URL とログ」、`src/bootstrap/app.php`、`CloudExceptionReportTest` |
-| 回答の API の回数 | 2 本を合わせて、同じ IP から 1 分に 300 回まで。超えたら 429。同時に来た分だけ、300 回を少し超えることがある。CSRF が合わない POST は、数える前に 419 で断る（回答は保存されないが、`sessions` の行は増える）。`GET /sanctum/csrf-cookie` には回数の上限が無く、クッキーなしで呼ぶたびに `sessions` の行が 1 つ増える | `src/app/Providers/AppServiceProvider.php`、`AnswerLinkApiTest` |
+| 回答の API の回数 | 2 本を合わせて、同じ IP から 1 分に 300 回まで。超えたら 429。同時に来た分だけ、300 回を少し超えることがある。CSRF が合わない POST は、数える前に 419 で断る（回答は保存されないが、`sessions` の行は増える）。`GET /sanctum/csrf-cookie` と、回答ページのほかの画面の URL には回数の上限が無く、クッキーなしで開くたびに `sessions` の行が 1 つ増える | `src/app/Providers/AppServiceProvider.php`、`AnswerLinkApiTest` |
 | AI の呼び出し回数 | プロジェクトごとに月 100 回、1 人 1 日 20 回、アプリ全体で 1 日 90 回 | `src/config/ai.php`、`AiDailyLimitTest`、`A1GroqQuestionGeneratorTest` |
 | 部品の脆弱性 | `composer audit --locked`・`npm audit` が 0 件 | 公開の前に打つ |
 | キーは環境変数だけ | 本番のキーとパスワードは、Laravel Cloud の環境変数だけに置く。Git に入れるのは、`.env.example` の項目名と、手元の開発用 DB のパスワード（`.env.example`・`compose.yaml`）だけ。利用者の GitHub のトークンは、DB に暗号化して入れ、API では返さない | `src/config/ai.php`、`src/app/Models/User.php` |
