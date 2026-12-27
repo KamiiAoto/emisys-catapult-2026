@@ -1,5 +1,5 @@
 <script setup>
-// 開発者の画面の枠：上の帯（アプリの名前・メニュー・ログイン中の人・ログアウト）＋中身。
+// 開発者の画面の枠：上の帯（アプリの名前・ログイン中の人・ログアウト）＋中身。アプリの名前を押すと、プロジェクト一覧へ移る。
 // ログインしていないときにログイン画面へ戻すのは router.js（F1 #14）。
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -44,16 +44,6 @@ async function logout() {
                 >
                     {{ appName }}
                 </RouterLink>
-                <!-- スマホの幅では出さない（左の名前を押すと、同じ画面へ移れる） -->
-                <nav class="hidden shrink-0 gap-4 text-sm sm:flex">
-                    <RouterLink
-                        to="/projects"
-                        class="text-gray-100 hover:text-white"
-                        active-class="font-semibold text-white"
-                    >
-                        プロジェクト
-                    </RouterLink>
-                </nav>
                 <div class="ml-auto flex min-w-0 items-center gap-3 text-sm">
                     <span
                         v-if="isMock"
