@@ -30,7 +30,7 @@ class StoreProjectRequest extends FormRequest
             'name.required' => '名前は必ず入力してください。',
             'name.max' => '名前は 255 文字までにしてください。',
             'repository_url.max' => 'URL は 1024 文字までにしてください。',
-            'repository_url.url' => 'URL の形で入力してください。',
+            'repository_url.url' => 'https:// から始まる URL を入力してください。',
         ];
     }
 }

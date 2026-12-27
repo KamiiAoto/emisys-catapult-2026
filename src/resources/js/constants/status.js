@@ -13,11 +13,11 @@ export const KARI_WARNING = {
     marker_removed: { label: '目印が消えた', tone: 'red' },
     marker_only_removed: { label: '目印だけ消えた', tone: 'red' },
     snippet_changed: { label: 'コードが変わった', tone: 'amber' },
-    duplicate_code: { label: '要確認（2 か所にある）', tone: 'amber' },
-    no_snippet: { label: '要確認（目印の下にコードがない）', tone: 'amber' },
-    invalid_format: { label: '要確認（書式が違う）', tone: 'amber' },
-    unreadable_file: { label: '要確認（読み取り不能）', tone: 'amber' },
-    removal_unclear: { label: '要確認（目印だけ消えたか判断できない）', tone: 'amber' },
+    duplicate_code: { label: '目印の番号が重複', tone: 'amber' },
+    no_snippet: { label: '目印の下にコードがない', tone: 'amber' },
+    invalid_format: { label: '目印の書き方が違う', tone: 'amber' },
+    unreadable_file: { label: 'ファイルを読めない', tone: 'amber' },
+    removal_unclear: { label: '目印の場所が分からない', tone: 'amber' },
 };
 
 export const QUESTION_STATUS = {
@@ -38,9 +38,9 @@ export function questionStatus(status, hasAnswer) {
 
 // 取込みの状態は、仕様に「画面に出す言葉」が無いので、ここで決めた
 export const IMPORT_STATUS = {
-    processing: { label: '取込み中', tone: 'blue' },
-    succeeded: { label: '取込み済み', tone: 'green' },
-    failed: { label: '取込み失敗', tone: 'red' },
+    processing: { label: '取り込み中', tone: 'blue' },
+    succeeded: { label: '取り込み済み', tone: 'green' },
+    failed: { label: '取り込み失敗', tone: 'red' },
 };
 
 // StatusBadge の kind で選ぶ
