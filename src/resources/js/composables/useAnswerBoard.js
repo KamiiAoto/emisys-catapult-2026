@@ -3,7 +3,7 @@
 // 付箋 1 枚の中身：
 //   id・question・options・expiresAt … 8-1 の質問
 //   optionId・body … お客様の答え（書きかけ）
-//   boxed … 送るフォルダの中か。held … フォルダから壁へ戻したか（戻した物は、答えを変えるまで集め直さない。書きかけと一緒に残す）
+//   boxed … 送るフォルダの中か。held … フォルダから壁へ戻したか（戻した物は、答えを変えるまで集め直さない）。どちらも書きかけと一緒に残す
 //   err … 送れない理由（WHY のどれか。無ければ空）。unsure … 前に通信が切れて、答えが届いたか分からないか。sent … 送れた答え（8-2 の返事から作る）
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api } from '../api/client';
@@ -59,7 +59,7 @@ export function useAnswerBoard(token) {
 
     function newNote(q) {
         const draft = drafts.read(q.id);
-        return {
+        const note = {
             id: q.id,
             question: q.body,
             options: q.options,
@@ -72,6 +72,9 @@ export function useAnswerBoard(token) {
             unsure: false,
             sent: '',
         };
+        // 選んでいた選択肢が無くなって、答えが空になった付箋は、フォルダに入れない
+        note.boxed = draft.boxed === true && hasAnswer(note);
+        return note;
     }
 
     // もう一度送れる理由（net・busy・invalid）と、リンクが無い理由（link）を付ける。
@@ -118,7 +121,7 @@ export function useAnswerBoard(token) {
             drafts.remove(note.id);
             return;
         }
-        draftsKept.value = drafts.write(note.id, { optionId: note.optionId, body: note.body, held: note.held, until: note.expiresAt });
+        draftsKept.value = drafts.write(note.id, { optionId: note.optionId, body: note.body, boxed: note.boxed, held: note.held, until: note.expiresAt });
     }
 
     function put(note) {
