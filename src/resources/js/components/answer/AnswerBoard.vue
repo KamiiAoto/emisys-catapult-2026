@@ -53,10 +53,21 @@ async function move(change) {
     await document.startViewTransition(update).updateCallbackDone;
 }
 
-// 押した物が消えたり動いたりした直後は、続けて押した 2 回目を受け付けない（下や隣の、別の付箋に当たる）。キーで押したとき（detail が 0）は別
+// 押した物が消えたり動いたりした直後は、同じ所を続けて押した 2 回目を受け付けない（下にあった、別の付箋に当たる）。
+// 離れた所なら、次の付箋を選んだとみなして、すぐに受け付ける。キーで押したとき（detail が 0）は別
 const JUST_MOVED_MS = 500;
-let movedAt = -Infinity;
-const isDoublePress = (event) => Boolean(event?.detail) && performance.now() - movedAt < JUST_MOVED_MS;
+const SAME_PLACE_PX = 48;
+let pressed = { x: 0, y: 0 };
+let moved = { at: -Infinity, x: 0, y: 0 };
+function rememberPress(event) {
+    pressed = { x: event.clientX, y: event.clientY };
+}
+function justMoved() {
+    moved = { at: performance.now(), ...pressed };
+}
+const isDoublePress = (event) => Boolean(event?.detail)
+    && performance.now() - moved.at < JUST_MOVED_MS
+    && Math.hypot(event.clientX - moved.x, event.clientY - moved.y) < SAME_PLACE_PX;
 
 function open(note, event) {
     if (isDoublePress(event)) {
@@ -70,13 +81,13 @@ function open(note, event) {
 let lastId = null;
 
 // from：選んだ選択肢（書いただけなら書いた欄）があった場所。そこから付箋へ、答えが飛んで貼られる。
-// onward：閉じるのを待たずに押された次のキー（向き、または folder）。閉じた後に続けて動く
+// onward：閉じるのを待たずに押された次のキー（向き、または folder）か、次に押された場所（x・y）。閉じた後に続けて動く
 async function close(from, onward) {
     const note = opened.value;
     const toFolder = asking.value && hasAnswer(note) && !isDead(note);
     opened.value = null;
     asking.value = false;
-    movedAt = performance.now();
+    justMoved();
     if (toFolder) {
         put(note);
     }
@@ -95,7 +106,9 @@ async function close(from, onward) {
             { duration: 300, easing: 'cubic-bezier(.3,.7,.3,1)' },
         );
     }
-    if (onward === 'folder') {
+    if (onward?.x !== undefined) {
+        document.elementFromPoint(onward.x, onward.y)?.closest('button')?.click();
+    } else if (onward === 'folder') {
         openFolder();
     } else if (onward && el) {
         noteToward(el, onward)?.focus();
@@ -127,7 +140,7 @@ async function backToWall(note, event) {
     if (isDoublePress(event)) {
         return;
     }
-    movedAt = performance.now();
+    justMoved();
     await move(() => takeOut(note));
     noteEl(note.id)?.focus({ preventScroll: true });
 }
@@ -162,7 +175,7 @@ async function submit() {
         return;
     }
     folderOpen.value = false;
-    movedAt = performance.now();
+    justMoved();
     await nextTick();
     window.scrollTo(0, 0);
     messageEl.value?.focus({ preventScroll: true });
@@ -231,8 +244,14 @@ function stopRepeat(event) {
     }
 }
 
-onMounted(() => document.addEventListener('keydown', onKeydown));
-onUnmounted(() => document.removeEventListener('keydown', onKeydown));
+onMounted(() => {
+    document.addEventListener('keydown', onKeydown);
+    document.addEventListener('pointerdown', rememberPress, true);
+});
+onUnmounted(() => {
+    document.removeEventListener('keydown', onKeydown);
+    document.removeEventListener('pointerdown', rememberPress, true);
+});
 </script>
 
 <template>

@@ -30,6 +30,13 @@ function stay() {
     closing = null;
 }
 onBeforeUnmount(stay);
+
+// 選んでから閉じるまでの間に窓の外を押したら、次の付箋を選んだとみなし、閉じた後にそこを押す（remember）
+let pressedWhileClosing = false;
+function onPointerdown() {
+    pressedWhileClosing = closing !== null;
+    stay();
+}
 function closeSoon() {
     stay();
     closing = setTimeout(() => dialogEl.value?.close(), CLOSE_MS);
@@ -123,7 +130,10 @@ function onInput(event) {
 
 // 選んだ選択肢（書いただけなら書いた欄）の場所。閉じた後では分からないので、閉じる前に取っておく
 let place = null;
-function remember() {
+function remember(outside) {
+    if (outside && pressedWhileClosing) {
+        onward = outside;
+    }
     const from = formEl.value?.querySelector('[aria-pressed=true]') ?? (hasAnswer(props.note) ? textEl.value : null);
     place = from?.getBoundingClientRect() ?? null;
 }
@@ -145,7 +155,7 @@ onMounted(async () => {
         :title="note.question"
         @before-close="remember"
         @close="emit('close', place, onward)"
-        @pointerdown="stay"
+        @pointerdown="onPointerdown"
         @keydown="onKeydown"
         @wheel.passive="stay"
     >
