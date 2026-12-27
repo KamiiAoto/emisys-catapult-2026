@@ -248,7 +248,7 @@ onMounted(async () => {
 .text,
 .written {
     background: var(--answer);
-    box-shadow: 0 1px 0 #0002, 0 9px 9px -7px #14211f99;
+    box-shadow: 0 1px 0 #0002, 0 9px 9px -7px rgb(30 30 28 / 0.6);
     font: var(--hand);
     overflow-wrap: anywhere;
 }
@@ -289,7 +289,7 @@ onMounted(async () => {
 }
 
 .text textarea::placeholder {
-    color: #6b3a48;
+    color: var(--color-gray-600);
     opacity: 1;
 }
 

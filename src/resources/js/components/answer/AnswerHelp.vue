@@ -252,7 +252,7 @@ async function close() {
     font-size: 1.5rem;
     font-weight: 700;
     line-height: 1;
-    box-shadow: 0 0 0 2px var(--ink), 0 8px 12px -4px #14211f99;
+    box-shadow: 0 0 0 2px var(--ink), 0 8px 12px -4px rgb(30 30 28 / 0.6);
 }
 
 .help {
@@ -341,11 +341,11 @@ kbd {
 }
 
 details {
-    border-top: 1px solid #14211f55;
+    border-top: 1px solid rgb(30 30 28 / 0.33);
 }
 
 details:last-of-type {
-    border-bottom: 1px solid #14211f55;
+    border-bottom: 1px solid rgb(30 30 28 / 0.33);
 }
 
 summary {

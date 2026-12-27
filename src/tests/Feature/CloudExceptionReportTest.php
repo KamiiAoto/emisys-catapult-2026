@@ -4,11 +4,13 @@ namespace Tests\Feature;
 
 use App\Support\AnswerLink;
 use Illuminate\Foundation\Cloud\ExceptionReporter;
+use Illuminate\Foundation\CloudBootstrapper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Facade;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use ReflectionMethod;
+use ReflectionProperty;
 use Tests\TestCase;
 
 /**
@@ -42,5 +44,30 @@ class CloudExceptionReportTest extends TestCase
 
         $this->assertSame(['mieru'], $headers['x-other']);
         $this->assertStringNotContainsString('himitsu', (string) json_encode($headers));
+    }
+
+    #[Test]
+    public function 例外報告で伏せるヘッダーに_laravel_の既定が全部入っている(): void
+    {
+        $_SERVER['LARAVEL_CLOUD'] = '1';
+        $_SERVER['LARAVEL_CLOUD_EXCEPTIONS'] = '{}';
+        $this->refreshApplication();
+        $ours = $this->redactHeaders();
+
+        // Laravel の既定だけで作り直して比べる（bootstrap/app.php の書き写しの漏れと、Laravel が既定を増やしたことに気づくため）
+        config(['_cloud.exceptions' => []]);
+        CloudBootstrapper::registerExceptionReporting($this->app);
+        $defaults = $this->redactHeaders();
+
+        $this->assertNotEmpty($defaults);
+        $this->assertNotContains(AnswerLink::HEADER, $defaults);
+        $this->assertSame([], array_values(array_diff($defaults, $ours)));
+    }
+
+    /** @return list<string> */
+    private function redactHeaders(): array
+    {
+        return (new ReflectionProperty(ExceptionReporter::class, 'config'))
+            ->getValue($this->app->make(ExceptionReporter::class))['redact_headers'];
     }
 }

@@ -368,14 +368,16 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown));
 </template>
 
 <style scoped>
-/* 色はここだけに書く。中の部品（フォルダ・開いた付箋・使い方）も、この変数を使う */
+/* 色はここだけに書く。中の部品（フォルダ・開いた付箋・使い方）も、この変数を使う。
+   ほかの画面とそろうように app.css の色を使う。付箋の黄色とピンクだけは app.css に無いので、鮮やかさを抑えた値をここで決める */
 .board {
-    --wall: #a3c9c2;
-    --ink: #14211f;
-    --note: #ffe45c;
-    --answer: #ffc4d3;
-    --folder: #17332f;
-    --red: #8c1610;
+    --wall: var(--color-gray-100);
+    --ink: var(--color-gray-900);
+    --note: oklch(91% 0.1 96);
+    --answer: oklch(87% 0.055 0);
+    --dead: var(--color-gray-200);
+    --folder: var(--color-primary);
+    --red: var(--color-red-700);
     --hand: 600 1.1875rem/1.5 'Klee One', 'Hiragino Maru Gothic ProN', 'BIZ UDPGothic', cursive;
 
     min-height: 100vh;
@@ -444,11 +446,11 @@ h1 {
     display: flex;
     min-height: 14rem;
     background: var(--note);
-    box-shadow: 0 1px 0 #0002, 0 14px 14px -10px #14211f80;
+    box-shadow: 0 1px 0 #0002, 0 14px 14px -10px rgb(30 30 28 / 0.5);
 }
 
 .note:hover {
-    box-shadow: 0 1px 0 #0002, 0 20px 18px -10px #14211f99;
+    box-shadow: 0 1px 0 #0002, 0 20px 18px -10px rgb(30 30 28 / 0.6);
 }
 
 .note:nth-child(5n + 1) { rotate: -1.2deg; }
@@ -466,7 +468,7 @@ h1 {
 }
 
 .note.dead {
-    background: #dcdccf;
+    background: var(--dead);
 }
 
 .note button {
@@ -513,7 +515,7 @@ h1 {
     margin: auto -2px 4px 10px;
     padding: 8px 10px;
     background: var(--answer);
-    box-shadow: 0 1px 0 #0002, 0 7px 8px -5px #14211f90;
+    box-shadow: 0 1px 0 #0002, 0 7px 8px -5px rgb(30 30 28 / 0.56);
     font: var(--hand);
     rotate: 1.4deg;
 }

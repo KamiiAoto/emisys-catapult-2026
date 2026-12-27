@@ -1,22 +1,29 @@
 <script setup>
 // 質問詳細（F5 #18・API 仕様 7-5・7-6）。送った質問1つの状況を追う画面。
-// - 出すもの：送った日・回答の期限・回答が来た日・質問文・選択肢・回答（選んだ選択肢と自由記述）・開発者のメモ
+// - 左に、質問の文・選択肢・回答。右に、仮置き・回答ページに追加した日・回答の期限・開発者のメモ・AI からの注意
+// - 回答待ちの間は、回答が来たかを数秒ごとに確かめ、届いたら画面に出す
 // - 質問は1往復で終わる（2026-12-07 の決定）ので、やりとりの履歴は出さない。
 //   同じ仮置きのほかの質問へは、仮置き詳細（F4）から移る
 // - 下書き（draft）を直す・送るのは仮置き詳細（F4）。この画面でできるのは、送った質問の取り下げ（7-6）だけ
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../api/client';
 import QuestionAnswer from '../components/karis/QuestionAnswer.vue';
 import BackLink from '../components/ui/BackLink.vue';
 import BaseButton from '../components/ui/BaseButton.vue';
 import StatusBadge from '../components/ui/StatusBadge.vue';
+import UiIcon from '../components/ui/UiIcon.vue';
+import { useAnswerCheck } from '../composables/useAnswerCheck';
 import { useApiGet } from '../composables/useApiGet';
-import { formatDateTime, isOlderThanDays } from '../utils/datetime';
+import { confirmDialog } from '../composables/useConfirm';
+import { useExpired } from '../composables/useExpired';
+import { questionStatus } from '../constants/status';
+import { formatDateTime } from '../utils/datetime';
+import { serverTrim } from '../utils/serverTrim';
 
 const route = useRoute();
 // 別の質問へ移ると、新しい質問が返るまで data は null（useApiGet）＝前の質問を出したまま取り下げられることはない
-const { data, error, loading, startPut } = useApiGet(() => `/api/questions/${route.params.question}`);
+const { data, error, loading, reload, startPut } = useApiGet(() => `/api/questions/${route.params.question}`);
 const question = computed(() => data.value?.data ?? null);
 
 const errorText = computed(() => {
@@ -27,57 +34,34 @@ const errorText = computed(() => {
         return 'この質問は見つかりません。';
     }
     if (error.value.status === 403) {
-        return 'この質問は見られません（このプロジェクトのメンバーではありません）。';
+        return 'このプロジェクトのメンバーだけが見られます。';
     }
     return `読み込めませんでした：${error.value.message}`;
 });
 
-// 「終わり」（closed）は、回答が来たか・取り下げたかを answer で見分ける（API 仕様 2章）
-const closedReason = computed(() => {
-    if (question.value?.status !== 'closed') {
-        return '';
-    }
-    return question.value.answer ? '回答あり' : '取り下げ';
-});
+// 終わった質問（closed）は、回答が来たか・取り下げたかで言葉を分ける（answer で見分ける＝API 仕様 2章）
+const shownStatus = computed(() => questionStatus(question.value?.status, !!question.value?.answer));
 
-// 送った質問の回答の期限が過ぎたか。過ぎると、お客様はリンクを開いても回答できない（8-1 の expired）。
-// 状態は「回答待ち」のまま変わらないので、画面で知らせる。
-// 開いたまま期限を過ぎたときも出すように、質問が変わったときのほかに、1 分ごとにも確かめる
-const expired = ref(false);
-function checkExpired() {
-    expired.value = question.value?.status === 'sent' && isOlderThanDays(question.value.answer_url_expires_at, 0);
-}
-watch(question, checkExpired, { immediate: true });
-const expiredTimer = setInterval(checkExpired, 60 * 1000);
-onUnmounted(() => clearInterval(expiredTimer));
-
-// 回答がまだ無いときに、回答の欄に出す文
-const noAnswerText = computed(() => {
-    const q = question.value;
-    if (!q || q.answer) {
-        return '';
-    }
-    if (q.status === 'draft') {
-        return 'まだ送っていません。';
-    }
-    if (q.status === 'sent') {
-        return expired.value
-            ? '期限までに回答はありませんでした。お客様は、このリンクからはもう回答できません。'
-            : 'まだ回答はありません。';
-    }
-    return '回答の前に取り下げました。';
-});
+// 送った質問の回答の期限が過ぎたか。過ぎると、お客様の回答ページに出なくなる（8-1）。
+// 状態は「回答待ち」のまま変わらないので、画面で知らせる
+const expired = useExpired(() => (question.value?.status === 'sent' ? question.value.answer_url_expires_at : null));
 
 const chosenLabel = computed(() => question.value?.answer?.option_label ?? '');
+// AI が最初に作った文は、直してから送ったときだけ出す
+const aiBodyDiffers = computed(() => !!question.value?.ai_body && serverTrim(question.value.ai_body) !== serverTrim(question.value.body));
 
-// 取り下げる（7-6）。送った質問（sent）だけ。取り下げると、回答用のリンクは使えなくなる
+// 取り下げる（7-6）。送った質問（sent）だけ。取り下げると、お客様の回答ページから消える
 const closing = ref(false);
 const closeError = ref('');
 async function closeQuestion() {
-    const ok = window.confirm(
-        'この質問を取り下げますか？\nお客様は回答できなくなり、仮置きは「未質問」に戻ります。',
-    );
-    if (!ok) {
+    const ok = await confirmDialog({
+        title: 'この質問を取り下げますか？',
+        text: 'お客様は回答できなくなり、仮置きは「未質問」に戻ります。',
+        ok: '取り下げる',
+        danger: true,
+    });
+    // 窓を出している間に回答が届いていたら、取り下げない（届いた回答は、もう画面に出ている）
+    if (!ok || question.value?.status !== 'sent') {
         return;
     }
     // 取り下げの返事が返る前に別の質問へ移ったら、その返事で今の画面を書き換えない（PR #74 のレビュー）
@@ -94,7 +78,7 @@ async function closeQuestion() {
         if (question.value?.id === questionId) {
             closeError.value =
                 e.status === 409
-                    ? '取り下げられませんでした。もう回答が来たか、取り下げ済みです。画面を読み直してください。'
+                    ? '取り下げられませんでした。もう回答が来たか、取り下げ済みです。ページを再読み込みしてください。'
                     : `取り下げられませんでした：${e.message}`;
         }
     } finally {
@@ -104,6 +88,36 @@ async function closeQuestion() {
     }
 }
 
+// 期限を過ぎると、下の確かめが止まる。タブが隠れている間やスリープの間に、回答と期限の両方が来ても
+// 「回答がありませんでした」と出さないように、過ぎた時に 1 回だけ読み直す（開いた時にもう過ぎていた物は、読んだばかりなので読まない）
+watch([() => question.value?.id, expired], ([id, now], [prevId]) => {
+    if (now && id === prevId && !closing.value) {
+        reload();
+    }
+});
+// その読み直しに失敗したら、読めるまで 1 分ごとに試す（ほかのタブから戻った時は、すぐに）
+useAnswerCheck(
+    () => (expired.value && error.value && !closing.value ? `/api/questions/${question.value.id}` : ''),
+    () => false, // つながったら、いつも読み直す
+    reload,
+    60 * 1000,
+);
+
+// 回答待ちの間は、回答が来たかを数秒ごとに確かめる。開いている間に届いたら、画面に知らせを出す
+useAnswerCheck(
+    () => (question.value?.status === 'sent' && !expired.value && !closing.value ? `/api/questions/${question.value.id}` : ''),
+    (now) => now.status === 'sent',
+    reload,
+);
+const answerArrived = ref(false);
+watch(() => [question.value?.id, question.value?.status], ([id, now], [prevId, before]) => {
+    answerArrived.value = id === prevId && before === 'sent' && now === 'closed' && !!question.value.answer;
+    // 取り下げられなかった後に、回答や取り下げが画面に出たら、「ページを再読み込みしてください」は要らない
+    if (now === 'closed') {
+        closeError.value = '';
+    }
+});
+
 // 別の質問へ移ったら、前の質問の取り下げの表示を消す
 watch(() => route.params.question, () => {
     closing.value = false;
@@ -111,16 +125,18 @@ watch(() => route.params.question, () => {
 });
 </script>
 
+
 <template>
-    <section class="space-y-6">
+    <!-- 説明や質問に長い URL が入っても横にはみ出さず、日本語は文節で折る -->
+    <section class="space-y-5 wrap-anywhere [word-break:auto-phrase]">
         <p
             v-if="loading && !question"
-            class="text-sm text-gray-500"
+            class="text-sm text-gray-600"
         >
             読み込んでいます…
         </p>
         <p
-            v-else-if="error"
+            v-else-if="error && !question"
             class="text-sm text-red-700"
             role="alert"
         >
@@ -129,27 +145,31 @@ watch(() => route.params.question, () => {
 
         <template v-else-if="question">
             <BackLink :to="{ name: 'karis.show', params: { kari: question.kari.id } }">
-                仮置き {{ question.kari.code }} に戻る
+                仮置き詳細
             </BackLink>
 
-            <header class="flex flex-wrap items-center gap-3">
-                <h1 class="text-2xl font-semibold">
-                    質問
-                </h1>
-                <StatusBadge
-                    kind="question"
-                    :value="question.status"
-                />
-                <span
-                    v-if="closedReason"
-                    class="text-sm text-gray-600"
-                >
-                    （{{ closedReason }}）
-                </span>
+            <!-- 読み直しだけが失敗したとき。前に読んだ内容は出したままにする -->
+            <p
+                v-if="error"
+                class="text-sm text-red-700"
+                role="alert"
+            >
+                {{ errorText }} 前に読み込んだ内容を表示しています。
+            </p>
+
+            <header class="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+                <div>
+                    <StatusBadge
+                        kind="question"
+                        :value="shownStatus"
+                    />
+                    <h1 class="mt-1.5 text-xl font-semibold leading-snug">
+                        お客様への質問
+                    </h1>
+                </div>
                 <BaseButton
                     v-if="question.status === 'sent'"
-                    variant="danger"
-                    class="ml-auto"
+                    variant="secondary"
                     :loading="closing"
                     @click="closeQuestion"
                 >
@@ -164,180 +184,129 @@ watch(() => route.params.question, () => {
                 {{ closeError }}
             </p>
 
-            <div class="card p-4">
-                <p class="mb-1 text-xs text-gray-500">
-                    仮置き
-                </p>
-                <p class="flex flex-wrap items-center gap-2">
-                    <span class="font-mono font-semibold">{{ question.kari.code }}</span>
-                    <StatusBadge
-                        kind="kari"
-                        :value="question.kari.status"
-                    />
-                </p>
-                <p class="mt-1 text-sm text-gray-700">
-                    {{ question.kari.description }}
-                </p>
-            </div>
-
+            <!-- この画面を開いている間に、回答が届いたとき -->
             <p
-                v-if="question.status === 'draft'"
-                class="rounded bg-gray-100 px-4 py-3 text-sm text-gray-800"
+                v-if="answerArrived"
+                class="flex items-center gap-2 rounded-md bg-green-50 px-4 py-3 text-sm font-medium text-green-900 ring-1 ring-green-300"
+                role="status"
             >
-                下書きです。文を直す・お客様に送るのは、
-                <RouterLink
-                    :to="{ name: 'karis.show', params: { kari: question.kari.id } }"
-                    class="text-blue-700 underline"
-                >
-                    仮置き詳細の画面
-                </RouterLink>
-                です。
+                <UiIcon name="check" />
+                お客様の回答が届きました
+            </p>
+            <p
+                v-if="expired"
+                class="flex gap-2 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-300"
+                role="status"
+            >
+                <UiIcon
+                    name="warning"
+                    class="mt-0.5"
+                />
+                期限までに回答がありませんでした。取り下げると、もう一度質問を作れます。
             </p>
 
-            <dl class="card grid gap-4 p-4 text-sm sm:grid-cols-3">
-                <div>
-                    <dt class="text-xs text-gray-500">
-                        送った日
-                    </dt>
-                    <dd class="mt-1">
-                        <template v-if="question.sent_at">
-                            {{ formatDateTime(question.sent_at) }}
-                            <span class="text-gray-600">（{{ question.sent_by?.name }}）</span>
-                        </template>
-                        <template v-else>
-                            まだ送っていません
-                        </template>
-                    </dd>
-                </div>
-                <div>
-                    <dt class="text-xs text-gray-500">
-                        回答の期限
-                    </dt>
-                    <dd class="mt-1">
-                        {{ formatDateTime(question.answer_url_expires_at) }}
-                        <span
-                            v-if="expired"
-                            class="ml-1 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900"
-                        >
-                            過ぎています
-                        </span>
-                    </dd>
-                </div>
-                <div>
-                    <dt class="text-xs text-gray-500">
-                        回答が来た日
-                    </dt>
-                    <dd class="mt-1">
-                        {{ formatDateTime(question.answer?.created_at) }}
-                    </dd>
-                </div>
-            </dl>
-
-            <div class="card space-y-4 p-4">
-                <div>
-                    <h2 class="text-base font-semibold">
-                        {{ question.status === 'draft' ? 'お客様に送る文' : 'お客様に送った文' }}
-                    </h2>
-                    <p class="mt-2 whitespace-pre-line text-sm">
-                        {{ question.body }}
+            <div class="grid items-start gap-x-6 gap-y-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+                <div class="card min-w-0 space-y-4 p-4 sm:p-5">
+                    <p class="whitespace-pre-line">
+                        {{ question.body || '（未入力）' }}
                     </p>
-                </div>
-                <div>
-                    <h3 class="text-sm font-semibold">
-                        選択肢
-                    </h3>
                     <ul
                         v-if="question.options.length"
-                        class="mt-2 space-y-1 text-sm"
+                        class="space-y-1 text-sm"
+                        aria-label="選択肢"
                     >
                         <li
                             v-for="option in question.options"
                             :key="option.id"
-                            class="flex flex-wrap items-center gap-2 rounded px-2 py-1"
-                            :class="option.label === chosenLabel ? 'bg-green-50 ring-1 ring-inset ring-green-300' : ''"
+                            class="flex items-center gap-2 rounded px-2 py-1.5"
+                            :class="option.label === chosenLabel ? 'bg-green-50 font-medium ring-1 ring-inset ring-green-300' : ''"
                         >
-                            <span class="font-semibold">{{ option.label }}.</span>
-                            <span>{{ option.body }}</span>
+                            <span class="w-4 shrink-0 text-gray-600">{{ option.label }}</span>
+                            <span class="min-w-0">{{ option.body }}</span>
                             <span
                                 v-if="option.label === chosenLabel"
-                                class="text-xs font-medium text-green-800"
+                                class="inline-flex shrink-0 items-center gap-1 text-green-800"
                             >
-                                ✓ お客様が選んだ
+                                <UiIcon name="check" />
+                                <span class="sr-only">お客様が選んだ答え</span>
                             </span>
                         </li>
                     </ul>
-                    <p
-                        v-else
-                        class="mt-2 text-sm text-gray-600"
+                    <section
+                        v-if="question.answer"
+                        aria-labelledby="question-answer"
+                        class="border-t border-gray-200 pt-4"
                     >
-                        選択肢はありません（お客様は自由記述で答えます）。
-                    </p>
+                        <h2
+                            id="question-answer"
+                            class="mb-1.5 text-sm font-semibold"
+                        >
+                            回答
+                        </h2>
+                        <QuestionAnswer
+                            :answer="question.answer"
+                            :option-marked="question.options.some((option) => option.label === chosenLabel)"
+                        />
+                    </section>
+                </div>
+
+                <div class="space-y-4 text-sm">
+                    <dl class="space-y-4 [&_dt]:mb-1 [&_dt]:font-semibold">
+                        <div>
+                            <dt>仮置き</dt>
+                            <dd>
+                                <RouterLink
+                                    :to="{ name: 'karis.show', params: { kari: question.kari.id } }"
+                                    class="text-blue-700 hover:underline"
+                                >
+                                    {{ question.kari.description || '（説明なし）' }}
+                                </RouterLink>
+                                <p
+                                    v-if="question.status === 'draft'"
+                                    class="mt-1 text-gray-600"
+                                >
+                                    下書きは、仮置き詳細で直せます。
+                                </p>
+                            </dd>
+                        </div>
+                        <div>
+                            <dt>{{ question.sent_at ? '追加' : '作成' }}</dt>
+                            <dd>
+                                {{ question.sent_at ? formatDateTime(question.sent_at) : formatDateTime(question.created_at) }}・{{ (question.sent_at ? question.sent_by : question.created_by)?.name }}
+                            </dd>
+                        </div>
+                        <div v-if="question.status === 'sent'">
+                            <dt>回答の期限</dt>
+                            <dd>{{ formatDateTime(question.answer_url_expires_at) }}</dd>
+                        </div>
+                        <div v-if="question.dev_note">
+                            <dt>開発者のメモ</dt>
+                            <dd class="whitespace-pre-line">
+                                {{ question.dev_note }}
+                            </dd>
+                        </div>
+                        <div v-if="question.ai_warnings.length">
+                            <dt>AI からの注意</dt>
+                            <dd>
+                                <p
+                                    v-for="warning in question.ai_warnings"
+                                    :key="warning"
+                                >
+                                    {{ warning }}
+                                </p>
+                            </dd>
+                        </div>
+                    </dl>
+                    <details v-if="aiBodyDiffers">
+                        <summary class="cursor-pointer text-gray-700">
+                            AI が最初に作った文
+                        </summary>
+                        <p class="mt-1.5 whitespace-pre-line">
+                            {{ question.ai_body }}
+                        </p>
+                    </details>
                 </div>
             </div>
-
-            <div class="card p-4">
-                <h2 class="text-base font-semibold">
-                    回答
-                </h2>
-                <p
-                    v-if="noAnswerText"
-                    class="mt-2 text-sm text-gray-600"
-                >
-                    {{ noAnswerText }}
-                </p>
-                <QuestionAnswer
-                    v-else
-                    class="mt-2"
-                    :answer="question.answer"
-                />
-            </div>
-
-            <div
-                v-if="question.dev_note"
-                class="card p-4"
-            >
-                <h2 class="text-base font-semibold">
-                    開発者のメモ
-                </h2>
-                <p class="text-xs text-gray-500">
-                    お客様には見えません
-                </p>
-                <p class="mt-2 whitespace-pre-line text-sm">
-                    {{ question.dev_note }}
-                </p>
-            </div>
-
-            <details
-                v-if="question.ai_body"
-                class="card p-4 text-sm"
-            >
-                <summary class="cursor-pointer font-semibold">
-                    AI の案と注意
-                </summary>
-                <p class="mt-3 text-xs text-gray-500">
-                    AI が最初に作った文（お客様には見えません）
-                </p>
-                <p class="mt-1 whitespace-pre-line">
-                    {{ question.ai_body }}
-                </p>
-                <template v-if="question.ai_warnings.length">
-                    <p class="mt-3 text-xs text-gray-500">
-                        AI が付けた注意
-                    </p>
-                    <ul class="mt-1 list-disc space-y-1 pl-5">
-                        <li
-                            v-for="warning in question.ai_warnings"
-                            :key="warning"
-                        >
-                            {{ warning }}
-                        </li>
-                    </ul>
-                </template>
-            </details>
-
-            <p class="text-xs text-gray-500">
-                作った日：{{ formatDateTime(question.created_at) }}（{{ question.created_by?.name }}）
-            </p>
         </template>
     </section>
 </template>

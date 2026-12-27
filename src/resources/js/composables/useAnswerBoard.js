@@ -188,7 +188,7 @@ export function useAnswerBoard(token) {
         markRetry(note, { 404: 'link', 422: 'invalid', 429: 'busy' }[e.status] ?? 'net');
     }
 
-    // フォルダの中を 1 つずつ送る。1 つが受け付けられなくても、残りは送る。通信が切れたとき（状態コードが無い）と、
+    // フォルダの中を 1 つずつ送る。1 つが受け付けられなくても、残りは送る。通信が切れたとき（状態コードが 0）と、
     // 回数の上限を超えたとき（429）は、続けても送れないので、そこで止める
     // 返す数は、このとき送れた件数・返事は無かったが届いていた件数・まだ送れていない付箋（前から理由が付いて残っている物も）
     async function send(name) {
@@ -209,7 +209,7 @@ export function useAnswerBoard(token) {
                 await sendOne(note, serverTrim(name));
             } catch (e) {
                 markFailed(note, e);
-                offline = e.status === undefined;
+                offline = !e.status;
                 busy = e.status === 429;
             }
         }
