@@ -18,11 +18,15 @@ const KEYS = [
     [['←', '↓', '↑', '→'], '移動'],
     [['h', 'j', 'k', 'l'], '移動'],
     [['Enter'], '開く'],
+    [['Shift', '+', '矢印'], '付箋を動かす'],
+    [['Shift', '+', 'Enter'], '重なった付箋をまとめる'],
     [['1', '〜', '9'], '選択肢を選ぶ'],
     [['Ctrl', '/', '⌘', '+', 'Enter'], '送信内容を開く・送信'],
     [['Esc'], '閉じる'],
     [['?'], '使い方を開く'],
 ];
+
+const isTouch = window.matchMedia('(pointer: coarse)').matches;
 
 const open = ref(false);
 defineExpose({
@@ -211,6 +215,79 @@ async function close() {
                 確認して送信
             </li>
         </ol>
+        <ol class="steps more">
+            <li>
+                <svg
+                    viewBox="0 0 100 84"
+                    aria-hidden="true"
+                >
+                    <path
+                        d="M10 40h32v32h-32z"
+                        fill="none"
+                        stroke="var(--ink)"
+                        stroke-dasharray="4 3"
+                        stroke-width="1.5"
+                    />
+                    <g
+                        class="carry"
+                        style="--from: -46px 26px"
+                    >
+                        <path
+                            d="M56 14h32v32h-32z"
+                            fill="var(--note)"
+                        />
+                        <path
+                            d="M56 14h32v5h-32z"
+                            fill="#00000018"
+                        />
+                        <path
+                            d="M70 30c0-5 7-5 7 0v11l9 2c4 1 5 3 4 7l-2 9h-15l-9-12c-2-3 1-6 4-4l2 2z"
+                            fill="#fff"
+                            stroke="var(--ink)"
+                            stroke-width="1.8"
+                            stroke-linejoin="round"
+                        />
+                    </g>
+                </svg>
+                {{ isTouch ? '長押しして動かす' : 'つかんで動かす' }}
+            </li>
+            <li>
+                <svg
+                    viewBox="0 0 100 84"
+                    aria-hidden="true"
+                >
+                    <path
+                        d="M33 14h36v10h-36z"
+                        fill="#fff"
+                    />
+                    <path
+                        d="M33 24h36v34h-36z"
+                        fill="var(--note)"
+                    />
+                    <g
+                        class="carry"
+                        style="--from: 20px 14px"
+                    >
+                        <path
+                            d="M33 38h36v34h-36z"
+                            fill="var(--note)"
+                        />
+                        <path
+                            d="M33 38h36v5h-36z"
+                            fill="#00000018"
+                        />
+                        <path
+                            d="M52 48c0-5 7-5 7 0v11l9 2c4 1 5 3 4 7l-2 9h-15l-9-12c-2-3 1-6 4-4l2 2z"
+                            fill="#fff"
+                            stroke="var(--ink)"
+                            stroke-width="1.8"
+                            stroke-linejoin="round"
+                        />
+                    </g>
+                </svg>
+                重ねてまとめる
+            </li>
+        </ol>
         <dl class="keys">
             <div
                 v-for="[keys, action] in KEYS"
@@ -281,7 +358,17 @@ async function close() {
     background: var(--wall);
 }
 
-.steps li + li::before {
+.more {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 0;
+}
+
+.more svg {
+    width: 66%;
+    margin-inline: auto;
+}
+
+.steps:not(.more) li + li::before {
     content: '';
     position: absolute;
     top: 32%;
@@ -295,12 +382,21 @@ async function close() {
     .finger {
         animation: press 1.6s 2 both;
     }
+
+    .carry {
+        animation: carry 1.6s 2 both;
+    }
 }
 
 @keyframes press {
     0% { translate: 14px 16px; }
     45%, 60%, 100% { translate: 0 0; }
     70% { translate: 0 3px; }
+}
+
+@keyframes carry {
+    0%, 20% { translate: var(--from); }
+    80%, 100% { translate: 0 0; }
 }
 
 .keys {
