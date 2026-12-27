@@ -2,7 +2,7 @@
 // 直す場所（6-2 の locations）。ファイルと、その行のコード。GitHub から取り込んだときは、同じ行を GitHub で開ける。
 // リンクは、その場所を見つけた取込み（5-7）のリポジトリとコミットから作る（この画面のコードと同じ中身の行が開く）。
 // zip の取込みや、取込みを読めなかったときは、リンクだけ出さない
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useApiGet } from '../../composables/useApiGet';
 import { githubLineUrl } from '../../utils/githubUrl';
 import UiIcon from '../ui/UiIcon.vue';
@@ -24,9 +24,15 @@ const places = computed(() => props.locations.map((location) => ({
     chosen: props.locations.length > 1 && location.id === props.chosenId,
 })));
 
-// 場所が多くて、選んだ場所が画面の外にあるときは、見える所まで動かす
+// 場所が多くて、選んだ場所が画面の外にあるときは、見える所まで動かす。
+// 画面の下には「修正済みにする」のバーが貼り付くので、隠れないように、その分（scroll-mb-24）を空けて止める
 const list = ref(null);
-onMounted(() => list.value?.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest' }));
+function showChosen() {
+    list.value?.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest' });
+}
+onMounted(showChosen);
+// 狭い画面では、取込みを読めて「GitHub で開く」が出ると、上の場所の高さが伸びて下へずれるので、もう一度だけ動かす
+watch(data, showChosen, { flush: 'post', once: true });
 </script>
 
 <template>
@@ -58,6 +64,7 @@ onMounted(() => list.value?.querySelector('[aria-current]')?.scrollIntoView?.({ 
                 v-for="place in places"
                 :key="place.id"
                 :aria-current="place.chosen ? 'location' : undefined"
+                class="scroll-mb-24"
                 :class="place.chosen ? 'rounded-md outline-2 -outline-offset-2 outline-blue-600' : ''"
             >
                 <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2">
@@ -69,7 +76,7 @@ onMounted(() => list.value?.querySelector('[aria-current]')?.scrollIntoView?.({ 
                         :href="place.url"
                         target="_blank"
                         rel="noopener"
-                        class="inline-flex shrink-0 items-center gap-1 text-sm text-blue-700 hover:underline"
+                        class="inline-flex shrink-0 scroll-mb-24 items-center gap-1 text-sm text-blue-700 hover:underline"
                     >
                         GitHub で開く
                         <UiIcon name="external" />

@@ -300,9 +300,9 @@ async function loadDraft() {
 watch(() => draftSummary.value?.id, loadDraft, { immediate: true });
 
 // 今の質問（回答待ちか、回答が来た物）の中身（7-5）。仮置きの questions には、文と、回答が来たかしか無い（6-2）ので、
-// 送った日・期限・回答は質問の API で読む。回答は後から変わらないので、読み直すのは、回答待ちだった質問に回答が来たときだけ
+// 送った日・期限・回答は質問の API で読む。回答は後から変わらないので、読み直すのは、回答待ちだった質問に回答が来たときと、読めなかったときだけ
 const currentSummary = computed(() => sentSummary.value ?? questions.value.find((q) => q.answered) ?? null);
-const { data: currentData, loading: currentLoading, reload: reloadCurrent } = useApiGet(
+const { data: currentData, error: currentError, loading: currentLoading, reload: reloadCurrent } = useApiGet(
     () => (currentSummary.value ? `/api/questions/${currentSummary.value.id}` : ''),
 );
 const currentQuestion = computed(() => currentData.value?.data ?? null);
@@ -386,12 +386,13 @@ async function generate() {
     });
 }
 
-async function regenerate() {
+// filled＝質問か選択肢に、置き換わる物があるか。無ければ確かめずに作る（自分で書く欄を開いただけの時・AI で作れなかった後の作り直し）
+async function regenerate(filled = true) {
     const seen = draft.value?.draft_version;
-    const ok = await confirmDialog({
-        title: 'AI で作り直しますか？',
+    const ok = !filled || await confirmDialog({
+        title: draft.value ? 'AI で作り直しますか？' : 'AI で作りますか？',
         text: '今の質問と選択肢は、新しい案に置き換わります。開発者のメモは残ります。',
-        ok: '作り直す',
+        ok: draft.value ? '作り直す' : '作る',
     });
     if (!ok) {
         return;
@@ -446,6 +447,7 @@ const justAdded = ref(false);
 async function onSent() {
     draftLoad++;
     justAdded.value = true;
+    writingByHand.value = false;
     draft.value = null;
     await reload();
 }
@@ -466,6 +468,12 @@ useAnswerCheck(
     () => false, // つながったら、いつも読み直す
     reload,
     60 * 1000,
+);
+// 今の質問（期限と回答）を読めなかったら、読めるまで数秒ごとに試す。読めないままだと、期限が過ぎたことも、届いた回答も出せない
+useAnswerCheck(
+    () => (currentError.value && currentSummary.value ? `/api/questions/${currentSummary.value.id}` : ''),
+    () => false, // つながったら、いつも読み直す
+    reloadCurrent,
 );
 // 回答待ちの間は、回答が来たかを数秒ごとに確かめる。前の画面の頼みが終わるのを待っている間は、その後の読み直し（refreshAfterOther）に任せる
 // 質問の id も比べる。ほかの人が取り下げて別の質問を追加すると、状態は「回答待ち」のまま、質問だけが替わるため
@@ -652,14 +660,14 @@ const inputClass = 'mt-1.5 block w-full rounded border-0 bg-white px-3 py-2 text
             </p>
 
             <div class="grid items-start gap-x-6 gap-y-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
-                <KariPlaces
-                    class="min-w-0"
-                    :code="kari.code"
-                    :locations="kari.locations"
-                    :chosen-id="chosenLocationId"
-                />
+                <div class="min-w-0">
+                    <KariPlaces
+                        class="mb-5"
+                        :code="kari.code"
+                        :locations="kari.locations"
+                        :chosen-id="chosenLocationId"
+                    />
 
-                <div class="min-w-0 lg:col-start-1">
                     <TabList
                         v-model="tab"
                         name="kari"
@@ -667,14 +675,14 @@ const inputClass = 'mt-1.5 block w-full rounded border-0 bg-white px-3 py-2 text
                         :tabs="tabs"
                     />
 
-                    <!-- 質問（7-1〜7-5）と、状態を変えるボタン（6-4） -->
+                    <!-- 質問（7-1〜7-5） -->
                     <div
                         v-show="shownTab === 'question'"
                         id="kari-panel-question"
                         role="tabpanel"
                         aria-labelledby="kari-tab-question"
                         class="card space-y-5 rounded-t-none p-4 sm:p-5"
-                        :class="{ 'max-lg:mb-12': statusAction?.to === 'fixed' }"
+                        :class="{ 'rounded-b-none': statusAction }"
                     >
                         <div
                             v-if="justAdded"
@@ -751,7 +759,7 @@ const inputClass = 'mt-1.5 block w-full rounded border-0 bg-white px-3 py-2 text
                             下書きを読み込んでいます…
                         </p>
                         <QuestionDraftEditor
-                            v-if="draft || (writingByHand && canCreate)"
+                            v-if="draft || (writingByHand && (canCreate || draftSummary))"
                             :key="kari.id"
                             :kari-id="kari.id"
                             :question="draft"
@@ -764,6 +772,7 @@ const inputClass = 'mt-1.5 block w-full rounded border-0 bg-white px-3 py-2 text
                             @sent="onSent"
                             @send-failed="onSendFailed"
                             @regenerate="regenerate"
+                            @conflict="aiFilledVersion = null"
                             @cancel="writingByHand = false"
                         />
 
@@ -837,39 +846,6 @@ const inputClass = 'mt-1.5 block w-full rounded border-0 bg-white px-3 py-2 text
                             </section>
                         </template>
 
-                        <!-- 修正済みにする・取り消す（6-4）。「修正済みにする」は、開いてすぐ押せるように、画面の下に貼り付ける。
-                             狭い画面では、直す場所の分だけこのタブが下にあり、sticky では画面に入らないことがあるので fixed にする -->
-                        <div
-                            v-if="statusAction"
-                            class="flex flex-wrap items-center gap-2"
-                            :class="statusAction.to === 'fixed' && ['z-10 border-t border-gray-200 bg-white px-4 py-3 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 lg:sticky lg:bottom-0 lg:-mx-5 lg:px-5', { 'lg:-mb-5 lg:rounded-b-md': !pastQuestions.length }]"
-                        >
-                            <p
-                                v-if="statusError"
-                                class="basis-full text-sm text-red-700"
-                                role="alert"
-                            >
-                                {{ statusError }}
-                            </p>
-                            <input
-                                id="kari-status-note"
-                                v-model="statusNote"
-                                type="text"
-                                aria-label="履歴に残すメモ（任意）"
-                                :placeholder="isWide ? '履歴に残すメモ（任意）' : 'メモ（任意）'"
-                                class="block min-w-0 flex-1 rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600"
-                                :disabled="statusSaving || waitingOther"
-                            >
-                            <BaseButton
-                                :variant="statusAction.variant"
-                                :loading="statusSaving"
-                                :disabled="reasonSaving || waitingOther"
-                                @click="changeStatus"
-                            >
-                                {{ statusAction.label }}
-                            </BaseButton>
-                        </div>
-
                         <!-- 前に取り下げた質問など -->
                         <section
                             v-if="pastQuestions.length"
@@ -928,6 +904,40 @@ const inputClass = 'mt-1.5 block w-full rounded border-0 bg-white px-3 py-2 text
                             :locations="kari.locations"
                         />
                     </div>
+
+                    <!-- 修正済みにする・取り消す（6-4）。「修正済みにする」は、開いてすぐ押せるように、画面の下に貼り付ける。
+                         sticky は親の枠の中でしか動かないので、直す場所も入った枠の最後に置く（直す場所が多くても、開いてすぐ画面に入る） -->
+                    <div
+                        v-if="statusAction"
+                        v-show="shownTab === 'question'"
+                        class="card flex flex-wrap items-center gap-2 rounded-t-none px-4 py-3 max-lg:-mx-4 max-lg:rounded-none lg:px-5"
+                        :class="{ 'sticky bottom-0 z-10': statusAction.to === 'fixed' }"
+                    >
+                        <p
+                            v-if="statusError"
+                            class="basis-full text-sm text-red-700"
+                            role="alert"
+                        >
+                            {{ statusError }}
+                        </p>
+                        <input
+                            id="kari-status-note"
+                            v-model="statusNote"
+                            type="text"
+                            aria-label="履歴に残すメモ（任意）"
+                            :placeholder="isWide ? '履歴に残すメモ（任意）' : 'メモ（任意）'"
+                            class="block min-w-0 flex-1 rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600"
+                            :disabled="statusSaving || waitingOther"
+                        >
+                        <BaseButton
+                            :variant="statusAction.variant"
+                            :loading="statusSaving"
+                            :disabled="reasonSaving || waitingOther"
+                            @click="changeStatus"
+                        >
+                            {{ statusAction.label }}
+                        </BaseButton>
+                    </div>
                 </div>
 
                 <!-- 理由とほかの候補（6-3）。広い画面では右に並べ、狭い画面ではタブの中に出す -->
@@ -937,7 +947,7 @@ const inputClass = 'mt-1.5 block w-full rounded border-0 bg-white px-3 py-2 text
                     :role="isWide ? undefined : 'tabpanel'"
                     :aria-label="isWide ? '理由とほかの候補' : undefined"
                     :aria-labelledby="isWide ? undefined : 'kari-tab-reason'"
-                    class="space-y-4 max-lg:card max-lg:p-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"
+                    class="space-y-4 max-lg:card max-lg:p-4"
                     novalidate
                     @submit.prevent="saveReason"
                 >

@@ -3,7 +3,7 @@
 // - question が null なら、新しく手で書く（7-2）。下書きがあれば、それを直す（7-3）
 // - 「回答ページに追加」は、直した所があれば先に保存してから、7-4（send）を呼ぶ。質問は、プロジェクトに 1 つの回答ページに出る。アプリはメールなどを送らない＝お客様には開発者が知らせる
 // - AI の案（ai_body）と注意（ai_warnings）は、送る前に読めるように出す。仮置きの情報が変わった（ai_stale）ときは知らせる
-// 親に知らせること：saved（保存した下書き）・sent（回答ページに追加した）・send-failed（送る前に保存したが、送れなかった。保存した下書きを渡す）・regenerate（AI で作り直したい）・cancel（新しく書くのをやめた）
+// 親に知らせること：saved（保存した下書き）・sent（回答ページに追加した）・send-failed（送る前に保存したが、送れなかった。保存した下書きを渡す）・regenerate（AI で作りたい・作り直したい。置き換わる物があるかを渡す）・conflict（ほかの人が先に変えていた）・cancel（新しく書くのをやめた）
 // - 保存・送る・AI で作っている間は、入力欄も触れないようにする（返事で書きかけが消えないように）
 // - 保存中・送っている間の印は、仮置きごとに部品の外に持つ（composables/useKariPending.js・PR #73 のレビュー 1）
 // - 7-3・7-4 には、画面が見ていた下書きの draft_version を送る。ほかの人が直していたら 409（draft_changed）になる（A2 #32・PR #115）
@@ -33,7 +33,7 @@ const props = defineProps({
     generating: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['saved', 'sent', 'send-failed', 'regenerate', 'cancel']);
+const emit = defineEmits(['saved', 'sent', 'send-failed', 'regenerate', 'conflict', 'cancel']);
 
 // 入力欄。選択肢は、並べた順にサーバが A・B・C… を振る（7-2）
 const form = reactive({ body: '', dev_note: '', options: [] });
@@ -62,6 +62,16 @@ watch([() => props.question, () => props.aiRevision], ([next, revision], [prev, 
         const devNote = form.dev_note;
         toForm(next);
         form.dev_note = devNote;
+        // 置き換える前の文についての知らせと、ほかの人の下書きは消す
+        latest.value = null;
+        fieldErrors.value = {};
+        errorText.value = '';
+        message.value = '';
+        return;
+    }
+    // 新しく書いている間に、ほかの人が下書きを作っていた。書いた物は残し、ほかの人の下書きも見せて、どちらを使うか選んでもらう
+    if (next && prev === null && hasAnyInput() && !sameContent(next, payload())) {
+        latest.value = next;
         return;
     }
     if (next && prev && next.id === prev.id && sameContent(next, prev)) {
@@ -102,6 +112,23 @@ function payload() {
     };
 }
 
+// メモも入れて、何か書いてあるか
+function hasAnyInput() {
+    return hasInput.value || !!form.dev_note.trim();
+}
+
+// 質問か選択肢に、何か書いてあるか
+const hasInput = computed(() => {
+    const now = payload();
+    return !!now.body || now.options.length > 0;
+});
+const aiLabel = computed(() => {
+    if (props.generating) {
+        return 'AI が作っています…';
+    }
+    return props.question ? 'AI で作り直す' : 'AI で作る';
+});
+
 // 保存した下書きと違うか（新しく書くときは、いつも「違う」）
 const changed = computed(() => {
     if (!props.question) {
@@ -134,6 +161,9 @@ const DRAFT_CHANGED = '下書きか仮置きの情報が変わったため、回
 
 // failed は「保存できませんでした」など、できなかったことの文
 function showError(e, failed) {
+    if (e.status === 409) {
+        emit('conflict');
+    }
     if (e.status === 422 && e.body?.errors) {
         // 欄の下に出せない名前（dev_note など）は、上のエラーの欄に出す（何も出ない、を無くす＝PR #73 のレビュー 2）
         const byField = {};
@@ -186,11 +216,13 @@ async function save(version = props.question?.draft_version) {
 // 7-3 が 409（draft_changed）のとき＝ほかの人が下書きを直していた。書きかけの入力は消さずに残し、今の下書き（7-5）も見せる。
 // どちらを残すかは開発者が選ぶ（今の下書きに切り替える／書きかけの入力で上書きする）
 const latest = ref(null);
+const CHOOSE_DRAFT = 'ほかの人が先に下書きを変更しました。「ほかの人が直した下書き」で、どちらを使うか選んでください。';
 function isDraftChanged(e) {
     return e.status === 409 && e.body?.reason === 'draft_changed';
 }
 async function showLatest() {
-    errorText.value = 'ほかの人が先に下書きを変更しました。「ほかの人が直した下書き」で、どちらを使うか選んでください。';
+    emit('conflict');
+    errorText.value = CHOOSE_DRAFT;
     try {
         const res = await api.get(`/api/questions/${props.question.id}`);
         latest.value = res.data.status === 'draft' ? res.data : null;
@@ -233,9 +265,20 @@ async function overwriteLatest() {
     });
 }
 // 別の下書きになったら、前の下書きの「今の下書き」は消す
-watch(() => props.question?.id, () => {
-    latest.value = null;
+watch(() => props.question?.id, (_, before) => {
+    if (before !== undefined) {
+        latest.value = null;
+    }
 });
+// ほかの人の下書きを見せていて、まだどちらを使うか選んでいないか。選ぶまでは、保存も追加もしない。
+// 新しく書いている間に入った下書きや、読み直した後は、画面の draft_version がもう今の下書きの物で、保存しても 409 にならず、黙って上書きしてしまう
+function mustChoose() {
+    if (!latest.value) {
+        return false;
+    }
+    errorText.value = CHOOSE_DRAFT;
+    return true;
+}
 
 function checkBody() {
     fieldErrors.value = {};
@@ -252,7 +295,7 @@ function checkBody() {
 }
 
 async function saveDraft() {
-    if (locked.value || !checkBody()) {
+    if (locked.value || !checkBody() || mustChoose()) {
         return;
     }
     await withKariPending(pending, 'draftSaving', props.owner, async () => {
@@ -278,7 +321,7 @@ onBeforeUnmount(() => {
 });
 
 async function send() {
-    if (locked.value || !checkBody()) {
+    if (locked.value || !checkBody() || mustChoose()) {
         return;
     }
     const seen = props.question?.draft_version;
@@ -451,14 +494,14 @@ const inputClass = 'mt-1.5 block w-full rounded border-0 px-3 py-2 text-sm ring-
                     AI の案を入れました
                 </p>
                 <button
-                    v-if="question && !question.ai_stale"
+                    v-if="!question?.ai_stale"
                     type="button"
                     class="ml-auto rounded text-sm font-medium text-blue-700 hover:underline focus-visible:outline-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
                     :disabled="locked"
                     :aria-busy="generating || undefined"
-                    @click="emit('regenerate')"
+                    @click="emit('regenerate', !!question || hasInput)"
                 >
-                    {{ generating ? 'AI が作っています…' : 'AI で作り直す' }}
+                    {{ aiLabel }}
                 </button>
             </div>
             <textarea
