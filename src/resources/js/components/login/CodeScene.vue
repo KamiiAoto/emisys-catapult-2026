@@ -7,7 +7,7 @@
 // - lost   … 付箋がはがれて、下に落ちる
 // 絵は飾りなので、読み上げには出さない。「動きを減らす」設定では、動かさずに最後の形だけを出す。
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
-import { flyPaperPlane } from './paperPlane';
+import { flyPaperPlane, whereIsPlane } from './paperPlane';
 
 const props = defineProps({
     state: {
@@ -82,7 +82,8 @@ const side = useTemplateRef('side');
 
 let land = null; // 飛んでいる紙飛行機を消す
 let tookOffAt = 0;
-let isRetry = false;
+let takeoff = null; // 失敗の後にもう一度押したとき、紙飛行機がいた所
+const matches = (query) => window.matchMedia(query).matches;
 /** isResize：画面の大きさが変わったとき。道だけを作り直して、続きから動かす */
 function fly(isResize = false) {
     land?.();
@@ -100,8 +101,9 @@ function fly(isResize = false) {
         goal: props.goal,
         alert: props.alert,
         failed: props.state === 'failed',
-        retry: isRetry,
-        narrow: window.matchMedia('(max-width: 760px)').matches, // 下の @media とそろえる
+        takeoff,
+        stacked: matches('(max-width: 559px), (max-width: 760px) and (min-height: 561px)'), // 下の @media とそろえる
+        compact: matches('(max-width: 860px)'),
         still,
         elapsed: isResize ? performance.now() - tookOffAt : 0,
     });
@@ -109,7 +111,8 @@ function fly(isResize = false) {
 
 watch(() => props.state, async (state, before) => {
     stopStory();
-    isRetry = state === 'busy' && before === 'failed';
+    const isRetry = state === 'busy' && before === 'failed';
+    takeoff = isRetry ? whereIsPlane(layer.value, tookOffAt) : null;
     step.value = state === 'failed' || isRetry ? 0 : 3;
     await nextTick(); // ボタンと知らせの位置が決まってから測る
     if (root.value) {
@@ -500,21 +503,30 @@ onBeforeUnmount(() => {
     transform: rotate(34deg); /* 絵の先は右上を向いている。右向きを 0 度にする */
 }
 
-/* スマホ：コードが上、ログインが下。幅は CodeScene の script（narrow）とそろえる */
-@media (max-width: 760px) {
+/* スマホ：コードが上、ログインが下。条件は script の stacked とそろえる */
+@media (max-width: 559px), (max-width: 760px) and (min-height: 561px) {
     .scene {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: minmax(350px, 1fr) auto;
+        /* 低い画面ではコードのほうを縮めて、ボタンが画面の下に隠れないようにする */
+        grid-template-rows: minmax(160px, 1fr) auto;
     }
-
-    /* 知らせの分だけ右の面が高くなる。小さいスマホでも、ボタンが画面の下に隠れないように */
-    .scene.failed { grid-template-rows: minmax(240px, 1fr) auto; }
 
     .code {
         /* 一番長い行（35 文字＋行番号）が必ず収まる大きさ */
         font-size: min(16px, 3.95vw);
     }
 
+    .side { padding: 28px 24px 32px; }
+}
+
+/* 横向きのスマホ：縦に並べるとボタンが隠れるので、左右のまま小さくする */
+@media (min-width: 560px) and (max-width: 760px) and (max-height: 560px) {
+    .scene { grid-template-columns: 54vw minmax(0, 1fr); }
+    .code { font-size: 2.05vw; }
+    .side { padding: 12px 20px; }
+}
+
+@media (max-width: 760px) {
     .line { grid-template-columns: 2.6em 1fr; }
     .line i { padding-right: 0.9em; }
 
@@ -524,8 +536,6 @@ onBeforeUnmount(() => {
         width: 210px;
         font-size: 14px;
     }
-
-    .side { padding: 28px 24px 32px; }
 }
 
 /* 低い画面：行の途中で切れないように、下の薄い行を出さない */

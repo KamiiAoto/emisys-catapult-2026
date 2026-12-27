@@ -6,6 +6,10 @@
 const PI = Math.PI;
 const LAP = 1.9; // 1 周の秒数
 const DOT_GAP = 12; // 点の間隔（px）
+// 失敗：待つ秒数、旋回する回数、落ちる秒数
+const FAIL_DELAY = 0.5;
+const FAIL_TURNS = 1.5;
+const FALL = 0.95;
 
 /** 旋回する輪。寝かせた輪を、遠近をつけて見た形。角度は 0＝右の端、PI/2＝手前、PI＝左の端、-PI/2＝奥 */
 function makeRing({ x, y, radius, size, tilt }) {
@@ -79,6 +83,17 @@ const move = (...points) => `M${points.map((n) => n.toFixed(1)).join(' ')}`;
 const curve = (...points) => `C${points.map((n) => n.toFixed(1)).join(' ')}`;
 const smooth = (...points) => `S${points.map((n) => n.toFixed(1)).join(' ')}`;
 
+/** 今、紙飛行機がいる所（出ていなければ null）。失敗の後にもう一度押したとき、そこから飛び立つため */
+export function whereIsPlane(layer, startedAt) {
+    const style = getComputedStyle(layer.querySelector('[data-plane]'));
+    if (style.visibility === 'hidden' || style.transform === 'none') {
+        return null;
+    }
+    const { a, b, e, f } = new DOMMatrix(style.transform);
+    const flying = performance.now() - startedAt < (FAIL_DELAY + FAIL_TURNS * LAP + FALL) * 1000;
+    return { x: e, y: f, angle: Math.atan2(b, a), flying };
+}
+
 /**
  * 紙飛行機を飛ばす。戻り値を呼ぶと、動きを止めて消す。
  *
@@ -89,12 +104,13 @@ const smooth = (...points) => `S${points.map((n) => n.toFixed(1)).join(' ')}`;
  * @param {HTMLElement} options.goal ログインのボタン
  * @param {HTMLElement|null} options.alert 失敗の知らせ（あれば、その上で旋回する）
  * @param {boolean} options.failed 失敗か（false なら移動中）
- * @param {boolean} options.retry 失敗の後に、もう一度押したか（落ちた所から飛び立つ）
- * @param {boolean} options.narrow スマホの幅か（コードが上、ログインが下に並ぶ）
+ * @param {object|null} options.takeoff 失敗の後にもう一度押したときの、飛び立つ所（whereIsPlane の値）
+ * @param {boolean} options.stacked コードが上、ログインが下に並ぶか（スマホの縦向き）
+ * @param {boolean} options.compact 小さく旋回するか（画面の幅が狭く、アプリ名と重なるとき）
  * @param {boolean} options.still 動かさないか（動きを減らす設定。失敗の最後の形だけを出す）
  * @param {number} options.elapsed 動き始めてからのミリ秒（画面の大きさが変わって作り直すとき、続きから動かす）
  */
-export function flyPaperPlane({ layer, code, note, goal, alert, failed, retry, narrow, still, elapsed }) {
+export function flyPaperPlane({ layer, code, note, goal, alert, failed, takeoff, stacked, compact, still, elapsed }) {
     const svg = layer.querySelector('svg');
     const plane = layer.querySelector('[data-plane]');
     const make = (name) => svg.appendChild(document.createElementNS('http://www.w3.org/2000/svg', name));
@@ -117,14 +133,14 @@ export function flyPaperPlane({ layer, code, note, goal, alert, failed, retry, n
     const width = code.offsetWidth;
     const height = code.offsetHeight;
 
-    const radius = narrow ? 40 : 64;
-    const size = narrow ? 0.46 : 0.56;
+    const radius = compact ? 40 : 64;
+    const size = compact ? 0.46 : 0.56;
     const ring = makeRing({
-        x: Math.min(button.right - radius * 0.75, origin.width - radius - (narrow ? 26 : 36)),
-        y: top - (narrow ? 44 : 66),
+        x: Math.min(button.right - radius * 0.75, origin.width - radius - (compact ? 26 : 36)),
+        y: top - (compact ? 44 : 66),
         radius,
         size,
-        tilt: narrow ? -0.17 : 0.27,
+        tilt: stacked ? -0.17 : 0.27,
     });
 
     const run = (points, delay, seconds, options = {}) => {
@@ -164,17 +180,19 @@ export function flyPaperPlane({ layer, code, note, goal, alert, failed, retry, n
     };
 
     const fail = () => {
-        const exit = narrow ? PI : 0;
+        // ボタンの下に落ちる所が無ければ、知らせの上に落とす
+        const onAlert = stacked || origin.height - button.bottom < 90;
+        const exit = onAlert ? PI : 0;
         const start = ring.at(exit);
         const heading = ring.heading(exit);
-        const ground = narrow ? [width * 0.5, top - 25] : [button.right - 34, origin.height - 27];
-        const turns = 1.5;
+        const ground = onAlert ? [(button.left + button.right) / 2, top - 25] : [button.right - 34, origin.height - 27];
+        const turns = FAIL_TURNS;
         const circling = turns * LAP;
-        const falling = 0.95;
+        const falling = FALL;
 
         const circle = withPose(ring.laps(exit - turns * 2 * PI, turns));
-        const leave = [start.x + heading.x * 70, narrow ? start.y + heading.y * 70 : button.bottom];
-        const into = narrow
+        const leave = [start.x + heading.x * 70, onAlert ? start.y + heading.y * 70 : button.bottom];
+        const into = onAlert
             ? [ground[0] + 4, ground[1] - 95]
             : [start.x + 6, button.bottom + (origin.height - button.bottom) * 0.45];
         const side = Math.sign(circle.at(-1).flip);
@@ -196,7 +214,7 @@ export function flyPaperPlane({ layer, code, note, goal, alert, failed, retry, n
         if (still) {
             return;
         }
-        const delay = 0.5;
+        const delay = FAIL_DELAY;
         run(circle, delay, circling);
         run(fall, delay + circling, falling);
         // 刺さって揺れる
@@ -214,28 +232,33 @@ export function flyPaperPlane({ layer, code, note, goal, alert, failed, retry, n
 
     const go = () => {
         let entry = -PI / 2;
-        if (retry && !narrow) {
+        if (takeoff && !stacked) {
             entry = PI;
-        } else if (!retry && narrow) {
+        } else if (!takeoff && stacked) {
             entry = 0;
         }
         const end = ring.at(entry);
         const heading = ring.heading(entry);
         const before = (distance) => [end.x - heading.x * distance, end.y - heading.y * distance];
-        const delay = retry ? 0.1 : 0.42; // 付箋が折られるのを待つ
-        const seconds = retry ? 1.3 : 2.1;
+        const delay = takeoff ? 0 : 0.42; // 付箋が折られるのを待つ
+        let seconds = 2.1;
 
         let d;
-        if (retry && narrow) {
-            d = move(width * 0.5, button.top - 25) + curve(width * 0.5, button.top - 120, ...before(60), end.x, end.y);
-        } else if (retry) {
-            d = move(button.right - 34, origin.height - 27)
-                + curve(button.right - 14, origin.height - 120, ...before(120), end.x, end.y);
+        if (takeoff) {
+            // 飛んでいる途中なら今の向きのまま、落ちた後なら上へ飛び立つ
+            const x = Math.min(takeoff.x, origin.width - 20);
+            const y = Math.min(takeoff.y, origin.height - 27);
+            const leave = takeoff.flying
+                ? [x + Math.cos(takeoff.angle) * 60, y + Math.sin(takeoff.angle) * 60]
+                : [x, y - 95];
+            d = move(x, y) + curve(...leave, ...before(compact ? 60 : 120), end.x, end.y);
+            road.setAttribute('d', d);
+            seconds = Math.min(1.3, Math.max(0.5, (road.getTotalLength() / heading.speed) * 1.2));
         } else {
             // 折られて縮んでいく途中でも変わらないように、transform の入らない offset で測る
             const x = note.offsetLeft + note.offsetWidth * 0.45;
             const y = note.offsetParent.offsetTop + note.offsetTop + note.offsetHeight * 0.45;
-            d = narrow
+            d = stacked
                 ? move(x, y)
                     + curve(x - width * 0.1, y + height * 0.3, width * 0.1, height * 0.95, width * 0.12, height * 0.55)
                     + smooth(width * 0.8, height * 0.02, width * 0.9, height * 0.5)
@@ -252,7 +275,7 @@ export function flyPaperPlane({ layer, code, note, goal, alert, failed, retry, n
             (t, total) => (t ** 3 - 2 * t ** 2 + t) * 0.5
                 + (3 * t ** 2 - 2 * t ** 3)
                 + ((t ** 3 - t ** 2) * heading.speed * seconds) / total,
-            retry ? size * 1.2 : (narrow ? 0.8 : 1),
+            takeoff ? size * 1.2 : (stacked ? 0.8 : 1),
             end.size,
         ));
         const circle = withPose(ring.laps(entry, 1), true);

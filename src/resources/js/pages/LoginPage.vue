@@ -27,6 +27,7 @@ const button = useTemplateRef('button');
 const alert = useTemplateRef('alert');
 
 let timer = null;
+let leftAt = 0;
 function stay() {
     clearTimeout(timer);
     leaving.value = false;
@@ -37,13 +38,16 @@ function leave(event) {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
         return;
     }
-    // 続けて押して 2 回送ると、GitHub から戻ったときの確かめ（state）が合わなくなることがある
-    if (leaving.value) {
+    // 続けて押して 2 回送ると、GitHub から戻ったときの確かめ（state）が合わなくなることがある。
+    // 読み込みを途中でやめた人が押し直せるように、止めるのは 3 秒だけ（やめたことは、画面からは分からない）
+    if (leaving.value && Date.now() - leftAt < 3000) {
         event.preventDefault();
         return;
     }
     leaving.value = true;
-    // 読み込みを途中でやめたときに、押せないままにしない
+    leftAt = Date.now();
+    // 読み込みを途中でやめたときに、移動中の見た目のままにしない
+    clearTimeout(timer);
     timer = setTimeout(stay, 15000);
 }
 // GitHub の画面から「戻る」で来ると、移る前の見た目のまま出ることがある（bfcache）
@@ -104,9 +108,16 @@ function loginWithMock() {
                 >
                     <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
                 </svg>
-                <span role="status">{{ leaving ? 'GitHub へ移動中…' : 'GitHub でログイン' }}</span>
+                {{ leaving ? 'GitHub へ移動中…' : 'GitHub でログイン' }}
             </BaseButton>
         </div>
+        <!-- 読み上げ用。role="status" をボタンの中に置くと、ボタンの名前が読まれなくなる -->
+        <p
+            class="sr-only"
+            role="status"
+        >
+            {{ leaving ? 'GitHub へ移動中…' : '' }}
+        </p>
 
         <p
             v-if="isMock"

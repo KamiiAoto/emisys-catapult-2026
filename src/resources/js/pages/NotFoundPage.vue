@@ -6,8 +6,9 @@ import BaseButton from '../components/ui/BaseButton.vue';
 
 <template>
     <CodeScene state="lost">
-        <h1 class="text-2xl font-semibold whitespace-nowrap">
-            ページが見つかりません
+        <!-- 狭いときは「ページが」の後でだけ折り返す -->
+        <h1 class="text-2xl font-semibold break-keep">
+            ページが<wbr>見つかりません
         </h1>
         <BaseButton
             to="/projects"
