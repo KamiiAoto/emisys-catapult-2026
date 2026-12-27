@@ -17,7 +17,7 @@ const TAGS = { expired: '期限切れ', answered: '回答済み', arrived: '回�
 <template>
     <li
         class="note"
-        :class="{ dead: isDead(note), covered, answered: hasAnswer(note) }"
+        :class="{ dead: isDead(note), covered, answered: hasAnswer(note), dated: until }"
         :style="{ viewTransitionName: `note-${note.id}` }"
         :data-grab="`note:${note.id}`"
     >
@@ -35,7 +35,7 @@ const TAGS = { expired: '期限切れ', answered: '回答済み', arrived: '回�
             <span
                 v-if="until && !isDead(note)"
                 class="until"
-            >回答期限：{{ until }}</span>
+            >{{ until }} まで</span>
             <span
                 v-if="hasAnswer(note)"
                 class="answer"
@@ -107,7 +107,8 @@ button:focus-visible {
     -webkit-line-clamp: 3;
 }
 
-.answered.dead .question {
+.answered.dead .question,
+.answered.dated .question {
     -webkit-line-clamp: 2;
 }
 

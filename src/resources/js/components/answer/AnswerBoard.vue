@@ -30,6 +30,8 @@ const linkDead = computed(() => error.value?.status === 404);
 // 期限は質問ごと。全部同じなら上に 1 つだけ、違えば付箋ごとに出す
 const deadlines = computed(() => [...new Set(notes.value.filter((n) => !n.sent && !isDead(n)).map((n) => formatDeadline(n.expiresAt)))]);
 
+// ボードに残っている付箋の数（まだ並べていない分も入れる）
+const left = computed(() => items.value.reduce((sum, item) => sum + item.notes.length, padNotes.value.length));
 const deadlineOf = (note) => (deadlines.value.length > 1 ? formatDeadline(note.expiresAt) : '');
 const numberOf = (note) => notes.value.indexOf(note) + 1;
 
@@ -49,6 +51,7 @@ const asking = ref(false);
 
 const boardEl = ref(null);
 const wallEl = ref(null);
+const fieldEl = ref(null);
 const messageEl = ref(null);
 const folderEl = ref(null);
 const helpEl = ref(null);
@@ -169,11 +172,31 @@ function ask(note) {
     opened.value = note;
 }
 
+// 付箋・束の名前・残りの束のどれでも、続けて押した 2 回目は受け付けない
+function guard(event) {
+    if (isDoublePress(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+}
+
 // 残りから次の付箋を並べる
 async function dealMore() {
     const [first] = padNotes.value;
+    justMoved();
     await move(() => deal());
-    noteEl(first.id)?.focus({ preventScroll: true });
+    const el = noteEl(first.id);
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: 'nearest' });
+}
+
+// 1 枚だけの束の名前を消すと、束がただの付箋に戻る。キーで消したときは、その付箋を選んだままにする
+async function renameGroup({ group, notes: [first] }, value, byKey) {
+    rename(group.id, value);
+    await nextTick();
+    if (byKey && !wallEl.value.querySelector(`[data-tape="${group.id}"]`)) {
+        noteEl(first.id)?.focus({ preventScroll: true });
+    }
 }
 
 // つかんだ物を離したとき。フォルダの上なら中へ入れ、ほかの付箋の上なら束にし、それ以外は、その場所に置く
@@ -189,11 +212,15 @@ const { dragging, over } = useNoteDrag(boardEl, ({ key, to, onto, left, top }) =
         join(target, onto);
         return;
     }
-    const box = wallEl.value.getBoundingClientRect();
+    const box = fieldEl.value.getBoundingClientRect();
     moveTo(target, left - box.left, top - box.top);
 });
 
 function putAll(list) {
+    // 送っている間は、フォルダの中身を変えない
+    if (sending.value) {
+        return;
+    }
     const alive = list.filter((n) => !isDead(n));
     const ready = alive.filter(hasAnswer);
     message.value = '';
@@ -280,14 +307,14 @@ async function submit() {
     }
     message.value = '';
     const { ok, arrived, ng } = await send(name.value);
-    const left = answered.value.length;
-    message.value = !ng.length && !arrived && !wall.value.length
+    const unsent = answered.value.length;
+    message.value = !ng.length && !arrived && !left.value
         ? '回答を送信しました。ご協力ありがとうございました。'
         : [
             ok && `${ok} 件の回答を送信しました。`,
             arrived && `${arrived} 件の回答は届いています。`,
             ng.length && `${ng.length} 件は送信できませんでした。`,
-            left && `未送信の回答が ${left} 件あります。`,
+            unsent && `未送信の回答が ${unsent} 件あります。`,
         ].filter(Boolean).join('');
     if (ng.length) {
         await nextTick();
@@ -301,29 +328,33 @@ async function submit() {
     messageEl.value?.focus({ preventScroll: true });
 }
 
-// 矢印キー（h・j・k・l も同じ）で、付箋・束の名前・残りの付箋を移る。押した向きで、いちばん近い物を選ぶ。
-// 左右に何も無ければ、段の端とみなして、番号の順で隣へ移る
+// 矢印キー（h・j・k・l も同じ）で、付箋・束の名前・残りの付箋を移る。
+// 左右は、見た目の順（上の段から、左から右）で隣へ。細かく重ねても、左右だけで必ず全部に行ける。上下は、いちばん近い物へ
 const STOPS = '[data-note], [data-tape], [data-pad]';
 function noteToward(from, key) {
-    const all = [...wallEl.value.querySelectorAll(STOPS)];
-    const center = (el) => {
+    const all = [...wallEl.value.querySelectorAll(STOPS)].map((el) => {
         const box = el.getBoundingClientRect();
-        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-    };
-    const at = center(from);
+        return { el, x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    });
+    const at = all.find(({ el }) => el === from);
     const sign = ['ArrowDown', 'ArrowRight'].includes(key) ? 1 : -1;
-    const sideways = ['ArrowLeft', 'ArrowRight'].includes(key);
-    const gap = (el) => {
-        const to = center(el);
-        const [far, off] = sideways ? [to.x - at.x, to.y - at.y] : [to.y - at.y, to.x - at.x];
-        return { far: far * sign, off: Math.abs(off) };
-    };
-    // 付箋は少し傾いていて、同じ段でも高さが数 px ずれる。それより離れた物だけを、その向きにあるとみなす
-    const near = all
-        .map((el) => ({ el, ...gap(el) }))
-        .filter(({ far, off }) => far > 40 && (!sideways || off < size.value.h / 2))
-        .sort((a, b) => (sideways ? a.far + a.off * 2 - b.far - b.off * 2 : a.far * 10 + a.off - b.far * 10 - b.off))[0];
-    return near?.el ?? (sideways ? all[all.indexOf(from) + sign] : undefined);
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        const order = [];
+        let row = [];
+        for (const stop of all.sort((a, b) => a.y - b.y)) {
+            if (row.length && stop.y - row[0].y > size.value.h / 2) {
+                order.push(...row.sort((a, b) => a.x - b.x));
+                row = [];
+            }
+            row.push(stop);
+        }
+        order.push(...row.sort((a, b) => a.x - b.x));
+        return order[order.indexOf(at) + sign]?.el;
+    }
+    // 付箋は少し傾いていて、同じ段でも高さが数 px ずれる。それより離れた物だけを別の段とみなす
+    const far = (stop) => (stop.y - at.y) * sign;
+    const distance = (stop) => far(stop) * 10 + Math.abs(stop.x - at.x);
+    return all.filter((stop) => far(stop) > 40).sort((a, b) => distance(a) - distance(b))[0]?.el;
 }
 
 // ショートカットキー。開いた付箋の中のキーは AnswerNoteDialog、フォルダの中の上下は AnswerFolder が受ける。
@@ -353,7 +384,7 @@ function onKeydown(event) {
         return;
     }
     const arrow = arrowKey(event);
-    if (!arrow || (!wall.value.length && !folderOpen.value)) {
+    if (!arrow || (!left.value && !folderOpen.value)) {
         return;
     }
     event.preventDefault();
@@ -388,6 +419,8 @@ onUnmounted(() => {
     <div
         ref="boardEl"
         class="board"
+        data-drop="wall"
+        :style="{ '--w': `${size.w}px`, '--h': `${size.h}px`, '--tape': `${size.tape}px`, '--strip': `${size.strip}px` }"
         @keydown.capture="stopRepeat"
     >
         <p
@@ -463,16 +496,15 @@ onUnmounted(() => {
                 </p>
 
                 <h2
-                    v-if="wall.length"
+                    v-if="left"
                     class="sr-only"
                 >
-                    質問 {{ wall.length }} 件
+                    質問 {{ left }} 件
                 </h2>
                 <div
                     ref="wallEl"
                     class="wall"
-                    data-drop="wall"
-                    :style="{ '--w': `${size.w}px`, '--h': `${size.h}px`, '--tape': `${size.tape}px`, '--strip': `${size.strip}px` }"
+                    @click.capture="guard"
                     @focusin="lastId = Number($event.target.dataset.note) || lastId"
                 >
                     <button
@@ -489,6 +521,7 @@ onUnmounted(() => {
                         <b>残り {{ padNotes.length }} 件</b>
                     </button>
                     <ol
+                        ref="fieldEl"
                         class="field"
                         :style="{ height: `${height}px` }"
                     >
@@ -506,7 +539,7 @@ onUnmounted(() => {
                                 <AnswerTape
                                     :group-id="item.group.id"
                                     :name="item.group.name"
-                                    @rename="rename(item.group.id, $event)"
+                                    @rename="(...args) => renameGroup(item, ...args)"
                                 />
                                 <ol>
                                     <AnswerNote

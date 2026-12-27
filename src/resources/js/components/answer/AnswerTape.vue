@@ -19,14 +19,16 @@ async function write() {
     inputEl.value.select();
 }
 
-function finish(keep) {
-    if (!writing.value) {
+// byKey：キーで書き終えた（続けてキーで動けるように、選んでいる所を残す）
+function finish(keep, byKey = false) {
+    if (!writing.value || !inputEl.value) {
         return;
     }
-    if (keep) {
-        emit('rename', inputEl.value.value.trim());
-    }
+    const name = inputEl.value.value.trim();
     writing.value = false;
+    if (keep) {
+        emit('rename', name, byKey);
+    }
 }
 
 // Enter で書き終え、Esc で元の名前に戻す。変換しているあいだの Enter・Esc は、変換のキー
@@ -36,7 +38,7 @@ async function onKeydown(event) {
     }
     event.preventDefault();
     event.stopPropagation();
-    finish(event.key === 'Enter');
+    finish(event.key === 'Enter', true);
     await nextTick();
     buttonEl.value?.focus({ preventScroll: true });
 }
