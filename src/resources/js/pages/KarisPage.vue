@@ -12,7 +12,7 @@ import BaseButton from '../components/ui/BaseButton.vue';
 import DataTable from '../components/ui/DataTable.vue';
 import StatusBadge from '../components/ui/StatusBadge.vue';
 import { useApiGet } from '../composables/useApiGet';
-import { KARI_STATUS } from '../constants/status';
+import { KARI_STATUS, questionStatus } from '../constants/status';
 import { formatDateTime } from '../utils/datetime';
 import { kariAdvice } from '../utils/kariAdvice';
 
@@ -141,7 +141,7 @@ function openKari(row, event) {
 <template>
     <section class="space-y-6">
         <BackLink :to="{ name: 'projects.index' }">
-            プロジェクト一覧に戻る
+            プロジェクト一覧
         </BackLink>
 
         <header>
@@ -329,6 +329,7 @@ function openKari(row, event) {
                         class="text-gray-500"
                     >—</span>
                 </template>
+                <!-- 一覧の API（6-1）は、終わった質問に回答が来たかを返さない。取り下げると仮置きは「未質問」に戻るので、仮置きの状態で見分ける -->
                 <template #cell-latest_question="{ row }">
                     <RouterLink
                         v-if="row.latest_question"
@@ -337,7 +338,7 @@ function openKari(row, event) {
                     >
                         <StatusBadge
                             kind="question"
-                            :value="row.latest_question.status"
+                            :value="questionStatus(row.latest_question.status, row.status !== 'unasked')"
                         />
                         <span class="text-xs">見る</span>
                     </RouterLink>

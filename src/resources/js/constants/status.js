@@ -12,7 +12,7 @@ export const KARI_STATUS = {
 export const KARI_WARNING = {
     marker_removed: { label: '目印が消えた', tone: 'red' },
     marker_only_removed: { label: '目印だけ消えた', tone: 'red' },
-    snippet_changed: { label: '中身が変わった', tone: 'amber' },
+    snippet_changed: { label: 'コードが変わった', tone: 'amber' },
     duplicate_code: { label: '要確認（2 か所にある）', tone: 'amber' },
     no_snippet: { label: '要確認（目印の下にコードがない）', tone: 'amber' },
     invalid_format: { label: '要確認（書式が違う）', tone: 'amber' },
@@ -23,8 +23,18 @@ export const KARI_WARNING = {
 export const QUESTION_STATUS = {
     draft: { label: '下書き', tone: 'gray' },
     sent: { label: '回答待ち', tone: 'blue' },
-    closed: { label: '終わり', tone: 'green' },
+    // API の closed（終わった質問）は、回答が来たか・取り下げたかで言葉を分ける（下の questionStatus で決める）
+    answered: { label: '回答済み', tone: 'green' },
+    withdrawn: { label: '取り下げ', tone: 'gray' },
 };
+
+// API の質問の状態を、QUESTION_STATUS の値にする。例：questionStatus('closed', true) → 'answered'
+export function questionStatus(status, hasAnswer) {
+    if (status !== 'closed') {
+        return status;
+    }
+    return hasAnswer ? 'answered' : 'withdrawn';
+}
 
 // 取込みの状態は、仕様に「画面に出す言葉」が無いので、ここで決めた
 export const IMPORT_STATUS = {
@@ -41,12 +51,12 @@ export const STATUS_KINDS = {
     import: IMPORT_STATUS,
 };
 
-// 仮置きの履歴のきっかけ（API 仕様 2章の cause）。仮置き詳細（F4）の履歴の表に出す
+// 仮置きの履歴のきっかけ（API 仕様 2章の cause）。仮置き詳細（F4）の履歴に出す
 export const KARI_HISTORY_CAUSE = {
     // 取込みで見つかった（→ 未質問）と、取込みで直ったと判定した（→ 修正済み。X2 #44）の両方に使う
-    import: '取込み',
-    question_sent: '質問を送った',
+    import: '取り込み',
+    question_sent: '回答ページに追加した',
     question_withdrawn: '質問を取り下げた',
     answered: 'お客様が回答した',
-    manual: '開発者が変えた',
+    manual: '手動で変更した',
 };

@@ -296,7 +296,7 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
 
         <template v-else-if="project">
             <BackLink :to="{ name: 'projects.index' }">
-                プロジェクト一覧に戻る
+                プロジェクト一覧
             </BackLink>
 
             <header class="space-y-1">

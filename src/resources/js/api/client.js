@@ -21,6 +21,15 @@ function readCookie(name) {
     return hit ? decodeURIComponent(hit.slice(name.length + 1)) : '';
 }
 
+// 通信できなかったとき（fetch が失敗したとき）も ApiError にする。ブラウザの英語の文（"Failed to fetch"）を画面に出さないため
+async function fetchOrThrow(path, options) {
+    try {
+        return await fetch(path, options);
+    } catch {
+        throw new ApiError(0);
+    }
+}
+
 // ログインした後の API は、Sanctum のクッキーで本人を確かめる（API 仕様 4章）。
 // POST などの前に1回、CSRF のクッキーを受け取っておく。
 let csrfReady = false;
@@ -28,7 +37,7 @@ async function ensureCsrfCookie(force = false) {
     if (csrfReady && !force) {
         return;
     }
-    await fetch('/sanctum/csrf-cookie', { credentials: 'same-origin' });
+    await fetchOrThrow('/sanctum/csrf-cookie', { credentials: 'same-origin' });
     csrfReady = true;
 }
 
@@ -41,7 +50,7 @@ function send(method, path, body, extraHeaders) {
     if (xsrf) {
         headers['X-XSRF-TOKEN'] = xsrf;
     }
-    return fetch(path, {
+    return fetchOrThrow(path, {
         method,
         headers,
         credentials: 'same-origin',
