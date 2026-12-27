@@ -155,8 +155,11 @@ async function toggleFolder() {
     await openFolder();
 }
 
-// 答えた付箋を集めて、フォルダを開く（もう開いていれば、集めるだけ）
+// 答えた付箋を集めて、フォルダを開く（もう開いていれば、集めるだけ）。送っている間は、フォルダの中身を変えない
 async function openFolder() {
+    if (sending.value) {
+        return;
+    }
     message.value = '';
     await move(() => {
         gather();
