@@ -65,7 +65,7 @@ class StoreQuestionRequest extends FormRequest
         return [
             'body.required' => '質問の文を入力してください。',
             'body.string' => '質問の文は文字で入力してください。',
-            'body.max' => '質問の文は 10000 文字までにしてください。',
+            'body.max' => '質問は 10000 文字までにしてください。',
             'dev_note.string' => 'メモは文字で入力してください。',
             'dev_note.max' => 'メモは 10000 文字までにしてください。',
             'options.array' => '選択肢の形が違います。',
@@ -74,7 +74,7 @@ class StoreQuestionRequest extends FormRequest
             'options.*.array' => '選択肢の形が違います。',
             'options.*.body.required' => '選択肢の文を入力してください。',
             'options.*.body.string' => '選択肢の文は文字で入力してください。',
-            'options.*.body.max' => '選択肢の文は 1000 文字までにしてください。',
+            'options.*.body.max' => '選択肢は、1 つにつき 1000 文字までにしてください。',
         ];
     }
 
