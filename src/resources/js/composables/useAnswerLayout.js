@@ -2,7 +2,8 @@
 //
 //   groups … 重ねた束（id・name・ids）。ids は上から見える順。フォルダに入れた付箋も、戻せるように残しておく
 //   pad … 数が多いときに、まだ並べていない付箋の ID
-//   layouts … 置いた位置（spots。note:ID・group:ID → x・y・z）。動かしたときのボードの幅（width）ごとに持つ
+//   layouts … 置いた位置（spots。note:ID・group:ID → x・y・z）。ボードの幅（width）と文字の大きさ（rem）ごとに持つ。
+//             auto は、ほかの幅の並びを見せているときに、出てきた付箋を自動で置いただけの写し。お客様が動かしたら、写しではなくなる
 //
 // お客様が動かすまでは、番号の順に並べる（位置を持たない）。一度でも動かしたら、置いた所に留める。
 // 初めての幅では、ほかの幅の並びのうち収まる物を見せ、無ければ番号の順に並べる。そこで動かしたら、その幅の並びを別に作る
@@ -15,7 +16,7 @@ const store = deviceStore('answer-place-');
 // これより多いと、はじめは DEAL 枚だけ並べて、残りは束にする
 const MANY = 12;
 const DEAL = 6;
-// 位置を覚えておく、画面の幅の数
+// お客様が動かした並びを覚えておく、画面の幅の数（自動で置いただけの写しは、これとは別に 1 つだけ持つ）
 const MAX_LAYOUTS = 4;
 // 幅の違いがこれまでなら、同じ画面とみなす（スクロールバーが出たり消えたりすると、幅が 15px ほど変わる）
 const SAME_WIDTH_PX = 24;
@@ -86,17 +87,21 @@ export function useAnswerLayout(notes, wall) {
 
     // 今の幅で動かした並び。無ければ、ほかの幅の並びのうち、今の幅に収まって、幅がいちばん近い物。それも無ければ、番号の順に並べる
     const widthGap = (item) => Math.abs(item.width - width.value);
-    const isSameWidth = (item) => widthGap(item) <= SAME_WIDTH_PX;
-    const layout = computed(() => layouts.value
-        .filter((item) => item.w === size.value.w
-            && (isSameWidth(item) || items.value.every(({ place }) => !item.spots[place] || item.spots[place].x + item.w <= width.value)))
-        .sort((a, b) => widthGap(a) - widthGap(b))[0]);
+    // 狭い画面では、付箋の幅もボードに合わせて少し変わる。付箋の幅が大きく違うとき（2 列と 1 列）は、別の画面とみなす
+    const isSameWidth = (item) => widthGap(item) <= SAME_WIDTH_PX && Math.abs(item.w - size.value.w) <= SAME_WIDTH_PX;
+    const fits = (item) => item.w === size.value.w
+        && items.value.every(({ place }) => !item.spots[place] || item.spots[place].x + item.w <= width.value);
+    const layout = computed(() => {
+        const usable = layouts.value.filter((item) => item.rem === rem.value).sort((a, b) => widthGap(a) - widthGap(b));
+        const own = usable.filter((item) => !item.auto);
+        return own.find(isSameWidth) ?? usable.find(isSameWidth) ?? own.find(fits);
+    });
     const spotOf = (item) => layout.value?.spots[item.place];
     const places = computed(() => {
         const flowed = flow();
         return new Map(items.value.map((item) => {
             const spot = spotOf(item);
-            // 同じ画面とみなした分だけ幅が狭いときも、右へはみ出さないようにする
+            // 同じ画面とみなした分だけ幅が狭いときも、右へはみ出さないようにする。覚えている位置は変えない（元の幅に戻したら、元の所に出す）
             return [item.key, spot ? { ...spot, x: within(spot.x, spot.y).x } : flowed.get(item.key)];
         }));
     });
@@ -106,7 +111,7 @@ export function useAnswerLayout(notes, wall) {
 
     // 2 つの物が重なっている広さ
     function overlap(a, b) {
-        const [p, q] = [spotOf(a), spotOf(b)];
+        const [p, q] = [places.value.get(a.key), places.value.get(b.key)];
         const across = size.value.w - Math.abs(p.x - q.x);
         const down = Math.min(p.y + heightOf(a), q.y + heightOf(b)) - Math.max(p.y, q.y);
         return Math.max(0, across) * Math.max(0, down);
@@ -121,7 +126,7 @@ export function useAnswerLayout(notes, wall) {
             const x = (cell % columns.value) * (w + gap);
             const y = Math.floor(cell / columns.value) * (h + gap);
             const hit = others.some((other) => {
-                const spot = spotOf(other);
+                const spot = places.value.get(other.key);
                 return Math.abs(spot.x - x) < w - 12 && spot.y < y + heightOf(item) - 12 && y < spot.y + heightOf(other) - 12;
             });
             if (!hit) {
@@ -131,33 +136,37 @@ export function useAnswerLayout(notes, wall) {
         }
     }
 
-    // 動かした後に出てきた付箋（新しい質問など）は、空いている所へ置く
+    // 動かした後に出てきた付箋（新しい質問など）は、空いている所へ置く。置いた物があれば true
     function settle() {
-        if (layout.value) {
-            items.value.filter((item) => !spotOf(item)).forEach(placeFree);
+        const fresh = layout.value ? items.value.filter((item) => !spotOf(item)) : [];
+        if (fresh.length) {
+            prepare({ auto: true });
+            fresh.forEach(placeFree);
         }
+        return fresh.length > 0;
     }
 
-    // 今見えている並びを、今の幅の並びにする。動かす前に必ず呼ぶ。ほかの幅の並びを見せていたら、写しを作って、元の並びは変えない
-    function freeze() {
-        const now = items.value.map((item) => [item.place, { ...places.value.get(item.key) }]);
+    // 今の幅の並びに書き込めるようにする。位置を変える前に必ず呼ぶ。ほかの幅の並びを見せていたら、写しを作って、元の並びは変えない。
+    // auto … 自動で置くだけのとき。お客様が動かすとき（auto でない）は、前の写しを捨てる（次にその幅で見るときに、新しい並びから作り直す）
+    function prepare({ auto = false } = {}) {
         let current = layout.value;
         if (!current || !isSameWidth(current)) {
-            const spots = Object.fromEntries(Object.entries(current?.spots ?? {}).map(([place, spot]) => [place, { ...spot }]));
-            layouts.value = [...layouts.value, { w: size.value.w, width: width.value, spots }].slice(-MAX_LAYOUTS);
-            current = layouts.value.at(-1);
+            const shown = items.value.filter((item) => !current || spotOf(item)).map((item) => [item.place, places.value.get(item.key)]);
+            const spots = [...Object.entries(current?.spots ?? {}), ...shown].map(([place, spot]) => [place, { ...spot }]);
+            current = { w: size.value.w, width: width.value, rem: rem.value, auto, spots: Object.fromEntries(spots) };
+        } else if (auto || !current.auto) {
+            if (!auto) {
+                layouts.value = layouts.value.filter((item) => !item.auto);
+            }
+            return;
         }
-        current.width = width.value;
-        Object.assign(current.spots, Object.fromEntries(now));
-        // 今は見えていない物（フォルダの中）も、戻したときに画面からはみ出さないようにする
-        Object.values(current.spots).forEach((spot) => {
-            spot.x = within(spot.x, spot.y).x;
-        });
+        const own = layouts.value.filter((item) => !item.auto);
+        layouts.value = auto ? [...own, current] : [...own, { ...current, auto: false }].slice(-MAX_LAYOUTS);
     }
 
     const spotsOf = (place) => Object.fromEntries(layouts.value
         .filter(({ spots }) => spots[place])
-        .map(({ w, width: board, spots }) => [`${w}/${board}`, spots[place]]));
+        .map(({ w, width: board, rem: unit, auto, spots }) => [[w, board, unit, ...(auto ? ['auto'] : [])].join('/'), spots[place]]));
 
     function save() {
         for (const note of notes.value.filter((n) => !n.sent)) {
@@ -174,13 +183,14 @@ export function useAnswerLayout(notes, wall) {
     // 端末に残した位置を、その幅の並びに戻す
     function restoreSpots(place, saved) {
         for (const [key, spot] of Object.entries(saved ?? {})) {
-            const [w, board] = key.split('/').map(Number);
-            if (!w || !board || !spot) {
+            const [w, board, unit = 16] = key.split('/', 3).map(Number);
+            const auto = key.endsWith('/auto');
+            if (!w || !board || !unit || !spot) {
                 continue;
             }
-            let found = layouts.value.find((l) => l.w === w && l.width === board);
+            let found = layouts.value.find((l) => l.w === w && l.width === board && l.rem === unit && l.auto === auto);
             if (!found) {
-                layouts.value.push({ w, width: board, spots: {} });
+                layouts.value.push({ w, width: board, rem: unit, auto, spots: {} });
                 found = layouts.value.at(-1);
             }
             found.spots[place] = spotFrom(spot);
@@ -207,7 +217,7 @@ export function useAnswerLayout(notes, wall) {
 
     // 付箋（note:ID）か束（group:ID）を動かす。束の中の付箋なら、束から外して置く
     function moveTo(key, x, y) {
-        freeze();
+        prepare();
         const spot = { ...within(x, y), z: topZ() };
         const item = itemOf(key);
         if (!item) {
@@ -219,7 +229,7 @@ export function useAnswerLayout(notes, wall) {
 
     // 付箋か束を、ほかの付箋か束に重ねる
     function join(key, onto) {
-        freeze();
+        prepare();
         const target = itemOf(onto);
         const source = itemOf(key);
         const ids = source ? [...(source.group?.ids ?? [source.notes[0].id])] : [Number(key.slice('note:'.length))];
@@ -267,7 +277,7 @@ export function useAnswerLayout(notes, wall) {
             return;
         }
         settle();
-        freeze();
+        prepare({ auto: true });
         const { w, h } = size.value;
         if (item.notes.length === 1 && items.value.some((other) => other !== item && overlap(item, other) > w * h / 2)) {
             placeFree(item);
@@ -305,15 +315,24 @@ export function useAnswerLayout(notes, wall) {
         pad.value.push(...rest.filter((note) => !hasAnswer(note)).map((note) => note.id));
     }
 
+    // 並べた物が無くなって、残りから次を自動で並べた時刻と、その最初の付箋
+    let refilled = { at: -Infinity, id: null };
+    // 自動で並べてから ms の間なら、その最初の付箋の ID
+    const justRefilled = (ms) => (performance.now() - refilled.at < ms ? refilled.id : null);
+
     // 位置は、画面に出す前に決める。並べた物が無くなったら、残りから次を並べる
     watch([wall, size], () => {
         const list = notes.value.filter((n) => !known.has(n.id));
         list.forEach((n) => known.add(n.id));
         adopt(list);
         if (!items.value.length && padNotes.value.length) {
+            refilled = { at: performance.now(), id: padNotes.value[0].id };
             deal();
         }
-        settle();
+        // 自動で置いた付箋も、開き直したときに同じ所に出す
+        if (settle()) {
+            save();
+        }
     });
 
     // 送った付箋の置き場所は、もう使わない
@@ -326,5 +345,5 @@ export function useAnswerLayout(notes, wall) {
         rem.value = parseFloat(getComputedStyle(document.documentElement).fontSize);
     }
 
-    return { size, items, places, height, padNotes, resize, moveTo, join, rename, deal, putBack };
+    return { size, items, places, height, padNotes, resize, moveTo, join, rename, deal, justRefilled, putBack };
 }
