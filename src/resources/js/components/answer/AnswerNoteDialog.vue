@@ -22,7 +22,7 @@ const warning = ref('');
 // 開いた直後と選んだ直後は、続けて押した 2 回目を受け付けない（付箋を 2 回押して開いたとき、下の選択肢に当たる）
 const DOUBLE_MS = 500;
 const CLOSE_MS = 380;
-const shownAt = performance.now();
+let shownAt = performance.now();
 let chosenAt = -Infinity;
 let closing = null;
 function stay() {
@@ -74,6 +74,8 @@ function closeAndGo(event, next) {
 }
 
 function onKeydown(event) {
+    // 開いてからキーを押したら、次に押すのは続けて押した 2 回目ではない（AnswerDialog と同じ）
+    shownAt = -Infinity;
     if (event.isComposing || isDead(props.note)) {
         return;
     }

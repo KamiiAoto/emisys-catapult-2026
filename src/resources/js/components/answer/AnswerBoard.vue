@@ -114,6 +114,8 @@ let lastId = null;
 async function close(from, onward) {
     const note = opened.value;
     const toFolder = asking.value && hasAnswer(note) && !isDead(note);
+    // フォルダに入れると、残りの付箋が動いて別の物が来ることがあるので、押された物は先に調べる
+    const next = onward?.x === undefined ? null : document.elementFromPoint(onward.x, onward.y)?.closest('button');
     opened.value = null;
     asking.value = false;
     justMoved();
@@ -121,12 +123,12 @@ async function close(from, onward) {
         put(note);
     }
     await nextTick();
+    const el = noteEl(note.id);
     if (note.boxed) {
         folderEl.value.focus();
-        return;
+    } else {
+        el?.focus({ preventScroll: true });
     }
-    const el = noteEl(note.id);
-    el?.focus({ preventScroll: true });
     const answer = el?.querySelector('[data-answer]');
     if (from && answer && !calm.matches) {
         const to = answer.getBoundingClientRect();
@@ -135,8 +137,10 @@ async function close(from, onward) {
             { duration: 300, easing: 'cubic-bezier(.3,.7,.3,1)' },
         );
     }
-    if (onward?.x !== undefined) {
-        document.elementFromPoint(onward.x, onward.y)?.closest('button')?.click();
+    if (next) {
+        // 束の残りが 1 枚になると、付箋の要素は作り直されるので、番号で探し直す
+        const id = next.dataset.note;
+        (id ? noteEl(id) : next)?.click();
     } else if (onward === 'folder') {
         openFolder();
     } else if (onward && el) {
@@ -357,7 +361,7 @@ function noteToward(from, key) {
     // 付箋は少し傾いていて、同じ段でも高さが数 px ずれる。それより離れた物だけを別の段とみなす
     const far = (stop) => (stop.y - at.y) * sign;
     const distance = (stop) => far(stop) * 10 + Math.abs(stop.x - at.x);
-    return all.filter((stop) => far(stop) > 40).sort((a, b) => distance(a) - distance(b))[0]?.el;
+    return all.filter((stop) => far(stop) > size.value.level).sort((a, b) => distance(a) - distance(b))[0]?.el;
 }
 
 // ショートカットキー。開いた付箋の中のキーは AnswerNoteDialog、フォルダの中の上下は AnswerFolder が受ける。

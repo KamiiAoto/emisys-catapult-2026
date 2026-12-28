@@ -5,7 +5,7 @@
 //   layouts … 置いた位置（spots。note:ID・group:ID → x・y・z）。動かしたときのボードの幅（width）ごとに持つ
 //
 // お客様が動かすまでは、番号の順に並べる（位置を持たない）。一度でも動かしたら、置いた所に留める。
-// 狭い画面で、置いた位置が収まらないときは、番号の順に並べて見せる。そこで動かしても、広い画面で置いた位置は変えない
+// 初めての幅では、ほかの幅の並びのうち収まる物を見せ、無ければ番号の順に並べる。そこで動かしたら、その幅の並びを別に作る
 import { computed, onMounted, ref, watch } from 'vue';
 import { deviceStore } from '../utils/deviceStore';
 import { hasAnswer, isDead } from './useAnswerBoard';
@@ -17,6 +17,8 @@ const MANY = 12;
 const DEAL = 6;
 // 位置を覚えておく、画面の幅の数
 const MAX_LAYOUTS = 4;
+// 幅の違いがこれまでなら、同じ画面とみなす（スクロールバーが出たり消えたりすると、幅が 15px ほど変わる）
+const SAME_WIDTH_PX = 24;
 
 const number = (value) => (Number.isFinite(value) ? value : 0);
 const spotFrom = (value) => ({ x: Math.max(0, number(value.x)), y: Math.max(0, number(value.y)), z: number(value.z) });
@@ -28,7 +30,8 @@ export function useAnswerLayout(notes, wall) {
     const pad = ref([]);
     const layouts = ref([]);
 
-    // 付箋の大きさ。文字を大きくする設定に合わせるため、rem から決める。tape は束の名前、strip は束の中で見えている部分の高さ
+    // 付箋の大きさ。文字を大きくする設定に合わせるため、rem から決める。tape は束の名前、strip は束の中で見えている部分の高さ。
+    // level は、キーで移るときに同じ段とみなす、高さの違い（傾きのずれより大きく、束の名前とすぐ下の付箋の間より小さくする）
     const size = computed(() => {
         const unit = rem.value;
         const wide = 13.5 * unit;
@@ -40,6 +43,7 @@ export function useAnswerLayout(notes, wall) {
             gap: isWide ? 22 : 14,
             tape: 2.75 * unit,
             strip: 2.875 * unit,
+            level: 2.5 * unit,
         };
     });
     const columns = computed(() => Math.max(1, Math.floor((width.value + size.value.gap) / (size.value.w + size.value.gap))));
@@ -80,15 +84,21 @@ export function useAnswerLayout(notes, wall) {
         }));
     }
 
-    // 今の幅に収まる並びのうち、いちばん広い画面で動かしたもの。無ければ、番号の順に並べる
+    // 今の幅で動かした並び。無ければ、ほかの幅の並びのうち、今の幅に収まって、幅がいちばん近い物。それも無ければ、番号の順に並べる
+    const widthGap = (item) => Math.abs(item.width - width.value);
+    const isSameWidth = (item) => widthGap(item) <= SAME_WIDTH_PX;
     const layout = computed(() => layouts.value
-        .filter(({ w, spots }) => w === size.value.w
-            && items.value.every(({ place }) => !spots[place] || spots[place].x + w <= width.value))
-        .sort((a, b) => b.width - a.width)[0]);
+        .filter((item) => item.w === size.value.w
+            && (isSameWidth(item) || items.value.every(({ place }) => !item.spots[place] || item.spots[place].x + item.w <= width.value)))
+        .sort((a, b) => widthGap(a) - widthGap(b))[0]);
     const spotOf = (item) => layout.value?.spots[item.place];
     const places = computed(() => {
         const flowed = flow();
-        return new Map(items.value.map((item) => [item.key, spotOf(item) ?? flowed.get(item.key)]));
+        return new Map(items.value.map((item) => {
+            const spot = spotOf(item);
+            // 同じ画面とみなした分だけ幅が狭いときも、右へはみ出さないようにする
+            return [item.key, spot ? { ...spot, x: within(spot.x, spot.y).x } : flowed.get(item.key)];
+        }));
     });
     const height = computed(() => Math.max(0, ...items.value.map((item) => places.value.get(item.key).y + heightOf(item))));
 
@@ -128,12 +138,13 @@ export function useAnswerLayout(notes, wall) {
         }
     }
 
-    // 今見えている並びを、置いた位置にする。動かす前に必ず呼ぶ
+    // 今見えている並びを、今の幅の並びにする。動かす前に必ず呼ぶ。ほかの幅の並びを見せていたら、写しを作って、元の並びは変えない
     function freeze() {
         const now = items.value.map((item) => [item.place, { ...places.value.get(item.key) }]);
         let current = layout.value;
-        if (!current) {
-            layouts.value = [...layouts.value, { w: size.value.w, width: 0, spots: {} }].slice(-MAX_LAYOUTS);
+        if (!current || !isSameWidth(current)) {
+            const spots = Object.fromEntries(Object.entries(current?.spots ?? {}).map(([place, spot]) => [place, { ...spot }]));
+            layouts.value = [...layouts.value, { w: size.value.w, width: width.value, spots }].slice(-MAX_LAYOUTS);
             current = layouts.value.at(-1);
         }
         current.width = width.value;
@@ -185,10 +196,13 @@ export function useAnswerLayout(notes, wall) {
         groups.value = groups.value.filter((group) => group.ids.length);
     }
 
-    const within = (x, y) => ({
-        x: Math.round(Math.min(Math.max(0, x), Math.max(0, width.value - size.value.w))),
-        y: Math.round(Math.max(0, y)),
-    });
+    // ボードからはみ出さない位置。付箋の幅は小数になることがあるので、切り捨てる（切り上げると、右端で収まらなくなる）
+    function within(x, y) {
+        return {
+            x: Math.floor(Math.min(Math.max(0, x), Math.max(0, width.value - size.value.w))),
+            y: Math.floor(Math.max(0, y)),
+        };
+    }
     const itemOf = (key) => items.value.find((item) => item.key === key);
 
     // 付箋（note:ID）か束（group:ID）を動かす。束の中の付箋なら、束から外して置く
@@ -253,6 +267,7 @@ export function useAnswerLayout(notes, wall) {
             return;
         }
         settle();
+        freeze();
         const { w, h } = size.value;
         if (item.notes.length === 1 && items.value.some((other) => other !== item && overlap(item, other) > w * h / 2)) {
             placeFree(item);

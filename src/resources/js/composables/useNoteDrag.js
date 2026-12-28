@@ -54,7 +54,8 @@ export function useNoteDrag(rootEl, onDrop) {
         ghost.classList.add('ghost');
         ghost.inert = true;
         ghost.setAttribute('aria-hidden', 'true');
-        ghost.style.width = `${grab.el.offsetWidth}px`;
+        // 元の置き場所（left・top）と重なりの順も写るので消す。残すと、写しが指から離れた所に出る
+        Object.assign(ghost.style, { left: '', top: '', zIndex: '', width: `${grab.el.offsetWidth}px` });
         [ghost, ...ghost.querySelectorAll('[style]')].forEach((el) => {
             el.style.viewTransitionName = 'none';
         });

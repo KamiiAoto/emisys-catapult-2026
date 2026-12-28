@@ -20,9 +20,13 @@ function close(outside = null) {
 }
 defineExpose({ close: () => close() });
 
-// 開いた直後は、続けて押した 2 回目を受け付けない（付箋を 2 回押して開いたとき、窓の外や × に当たる）。キーで押したとき（detail が 0）は別
+// 開いた直後は、続けて押した 2 回目を受け付けない（付箋を 2 回押して開いたとき、窓の外や × に当たる）。キーで押したとき（detail が 0）は別。
+// 開いてからキーを押していれば、その後に押したのは続けて押した 2 回目ではないので、すぐに受け付ける
 const DOUBLE_MS = 500;
-const shownAt = performance.now();
+let shownAt = performance.now();
+function onKeydown() {
+    shownAt = -Infinity;
+}
 const isDoublePress = (event) => Boolean(event.detail) && performance.now() - shownAt < DOUBLE_MS;
 
 function shut(event, outside) {
@@ -61,6 +65,7 @@ onMounted(() => {
         @close="emit('close')"
         @pointerdown="pressedOutside = isOutside($event)"
         @click="closeOutside"
+        @keydown.capture="onKeydown"
     >
         <button
             type="button"
