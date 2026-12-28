@@ -22,12 +22,19 @@ export function useKariPending(kariId) {
     return byKari[key];
 }
 
-// 頼みを1つ、印を付けて流す。終わったら（失敗しても）印を外す
+// 頼みを1つ、印を付けて流す。終わったら（失敗しても）印を外す。
+// 質問を送っている・下書きを保存している間にページを閉じる・開き直すと、失敗しても知らせられない（保存だけが済んで、追加されないこともある）。
+// その間だけ、ブラウザの確かめ（「このサイトを離れますか？」）を出す
 export async function withKariPending(pending, kind, owner, run) {
+    const warn = (event) => event.preventDefault();
+    if (['draftSaving', 'sending'].includes(kind)) {
+        window.addEventListener('beforeunload', warn);
+    }
     pending[kind] = owner;
     try {
         return await run();
     } finally {
         pending[kind] = null;
+        window.removeEventListener('beforeunload', warn);
     }
 }
