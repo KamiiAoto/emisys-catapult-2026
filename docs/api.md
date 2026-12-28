@@ -206,10 +206,10 @@ K3 で決めたこと（#31）：
 
 | 値 | 画面に出す言葉 | 意味 |
 |---|---|---|
-| `not_generated` | 未生成 | この取込み版の公開可能なグラフがまだ無い（`snapshot` は `null`） |
-| `processing` | 解析中 | この取込み版のグラフを生成している途中 |
-| `failed` | 生成失敗 | グラフの生成に失敗した（理由は `error_message` に返す。通信エラーの 4xx/5xx とは分ける） |
-| `succeeded` | 生成済み | 公開可能なグラフがある。仮置きとの照合が未実施なら `link` は `null`、実施済みなら `link.status`（`linked`・`ambiguous`・`unmatched`・`out_of_scope`）で区別する |
+| `not_generated` | この取り込みのグラフは、まだありません。 | この取込み版の公開可能なグラフがまだ無い（`snapshot` は `null`） |
+| `processing` | グラフを作っています… | この取込み版のグラフを生成している途中 |
+| `failed` | グラフを作れませんでした。 | グラフの生成に失敗した（理由は `error_message` に返す。通信エラーの 4xx/5xx とは分ける） |
+| `succeeded` | なし（グラフを出す。`link` が `null` なら「この仮置きがグラフのどこに当たるかは、まだ調べていません。」） | 公開可能なグラフがある。仮置きとの照合が未実施なら `link` は `null`、実施済みなら `link.status`（`linked`・`ambiguous`・`unmatched`・`out_of_scope`）で区別する |
 
 ---
 
