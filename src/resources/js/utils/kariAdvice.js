@@ -3,12 +3,13 @@
 // 返す値：{ tone, reason, text }（tone は StatusBadge と同じ色の名前）。することが無いとき・仮置きがまだ無い（null）ときは null。
 // 例：kariAdvice({ status: 'asked', warnings: ['marker_removed'] }) → { tone: 'red', reason: '目印が消えています。', text: 'コードの同じ場所に…' }
 
-// 「要確認」の5つ。1つでも付いていたら、消えた・移った・変わったの判定より先に出す（PR #54 の突き合わせの順）
+// 「要確認」の6つ。1つでも付いていたら、消えた・移った・変わったの判定より先に出す（PR #54 の突き合わせの順）
 const NEEDS_CHECK = {
     duplicate_code: '同じ番号の目印が 2 か所以上にあります。',
     no_snippet: '目印の下にコードがありません。',
     invalid_format: '目印の書き方が違います。',
     unreadable_file: '目印のあったファイルを読めませんでした。',
+    unsupported_file: '読めない種類のファイルに目印があります。',
     removal_unclear: '目印が見つからず、元の場所も分かりませんでした。',
 };
 export const NEEDS_CHECK_WARNINGS = Object.keys(NEEDS_CHECK);

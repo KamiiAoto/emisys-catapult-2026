@@ -17,6 +17,7 @@ export const KARI_WARNING = {
     no_snippet: { label: '要確認（目印の下にコードがない）', tone: 'amber' },
     invalid_format: { label: '要確認（書式が違う）', tone: 'amber' },
     unreadable_file: { label: '要確認（読み取り不能）', tone: 'amber' },
+    unsupported_file: { label: '要確認（目印を読めない種類のファイルにある）', tone: 'amber' },
     removal_unclear: { label: '要確認（目印だけ消えたか判断できない）', tone: 'amber' },
 };
 
