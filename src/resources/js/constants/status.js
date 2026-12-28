@@ -17,6 +17,7 @@ export const KARI_WARNING = {
     no_snippet: { label: '目印の下にコードがない', tone: 'amber' },
     invalid_format: { label: '目印の書き方が違う', tone: 'amber' },
     unreadable_file: { label: 'ファイルを読めない', tone: 'amber' },
+    unsupported_file: { label: '読めない種類のファイルに目印がある', tone: 'amber' },
     removal_unclear: { label: '目印の場所が分からない', tone: 'amber' },
 };
 

@@ -146,7 +146,7 @@ class GithubRepository
     {
         $zip = new ZipArchive;
         if ($zip->open($zipPath, ZipArchive::RDONLY) !== true) {
-            throw new ImportFailedException('取り込んだファイルを zip として開けませんでした。');
+            throw new ImportFailedException('GitHub から受け取ったファイルを開けませんでした。もう一度取り込んでください。');
         }
 
         try {
@@ -157,7 +157,7 @@ class GithubRepository
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $stat = $zip->statIndex($i);
                 if ($stat === false || ! $this->isSafeEntry($stat['name'])) {
-                    throw new ImportFailedException('取り込んだ zip に、使えない名前のファイルがありました。');
+                    throw new ImportFailedException('使えない名前のファイル（名前に「\\」がある物など）があるため、取り込めませんでした。');
                 }
                 $total += $stat['size'];
                 if ($total > self::MAX_EXTRACTED_BYTES) {
@@ -165,10 +165,10 @@ class GithubRepository
                 }
             }
             if (! is_dir($dest) && ! mkdir($dest, 0700, true) && ! is_dir($dest)) {
-                throw new ImportFailedException('取り込んだファイルを展開できませんでした。');
+                throw new ImportFailedException('GitHub から受け取ったファイルの中身を取り出せませんでした。もう一度取り込んでください。');
             }
             if (! $zip->extractTo($dest)) {
-                throw new ImportFailedException('取り込んだファイルを展開できませんでした。');
+                throw new ImportFailedException('GitHub から受け取ったファイルの中身を取り出せませんでした。もう一度取り込んでください。');
             }
         } finally {
             $zip->close();
@@ -208,10 +208,10 @@ class GithubRepository
         }
 
         throw new ImportFailedException(match (true) {
-            in_array($response->status(), [401, 404], true) => 'リポジトリが見つからないか、読む権限がありません。URL と、取り込む人がそのリポジトリを読めるかを確かめてください。',
+            in_array($response->status(), [401, 404], true) => 'リポジトリが見つからないか、見る権限がありません。URL と、取り込む人が GitHub でそのリポジトリを開けるかを確認してください。開ける時は、このアプリにログインし直してから、もう一度取り込んでください。',
             $response->status() === 409 => 'リポジトリが空なので、取り込めませんでした。',
-            in_array($response->status(), [403, 429], true) => 'GitHub の回数の上限に達したので、取り込めませんでした。少し待ってから、もう一度取り込んでください。',
-            default => "GitHub から読めませんでした（HTTP {$response->status()}）。少し待ってから、もう一度取り込んでください。",
+            in_array($response->status(), [403, 429], true) => 'GitHub から読み込める回数の上限に達しました。時間をおいて、もう一度取り込んでください。',
+            default => "GitHub から読み込めませんでした（エラー {$response->status()}）。少し待ってから、もう一度取り込んでください。",
         });
     }
 
@@ -228,7 +228,7 @@ class GithubRepository
         try {
             return $http->get($url);
         } catch (HttpClientException $e) {
-            throw new ImportFailedException('GitHub に問い合わせられませんでした。少し待ってから、もう一度取り込んでください。', previous: $e);
+            throw new ImportFailedException('GitHub と通信できませんでした。少し待ってから、もう一度取り込んでください。', previous: $e);
         }
     }
 

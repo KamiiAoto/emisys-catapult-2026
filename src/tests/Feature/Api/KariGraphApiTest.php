@@ -164,7 +164,7 @@ class KariGraphApiTest extends TestCase
         $failed = $this->getJson($url);
         $failed->assertOk()
             ->assertJsonPath('data.status', 'failed')
-            ->assertJsonPath('data.error_message', 'グラフの生成に失敗しました。')
+            ->assertJsonPath('data.error_message', 'グラフを作れませんでした。')
             ->assertJsonPath('data.link', null)
             ->assertJsonPath('data.coverage', null);
         $this->assertMatchesApiExample('karis/graph-failed', $failed);

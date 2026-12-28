@@ -1,18 +1,20 @@
 <script setup>
-// どの画面にも当たらない URL
+// どの画面にも当たらない URL（見た目は #257。ログイン画面と同じ絵を使う）
+import CodeScene from '../components/login/CodeScene.vue';
 import BaseButton from '../components/ui/BaseButton.vue';
 </script>
 
 <template>
-    <section class="space-y-4 text-center">
-        <h1 class="text-2xl font-semibold">
-            ページが見つかりません
+    <CodeScene state="lost">
+        <!-- 狭いときは「ページが」の後でだけ折り返す -->
+        <h1 class="text-2xl font-semibold break-keep">
+            ページが<wbr>見つかりません
         </h1>
-        <p class="text-sm text-gray-600">
-            URL が間違っているか、ページが無くなりました。
-        </p>
-        <BaseButton to="/projects">
+        <BaseButton
+            to="/projects"
+            class="mt-7 min-h-12.5 w-full"
+        >
             プロジェクトの一覧へ
         </BaseButton>
-    </section>
+    </CodeScene>
 </template>
