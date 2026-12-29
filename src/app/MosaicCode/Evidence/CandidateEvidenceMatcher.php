@@ -58,7 +58,7 @@ final class CandidateEvidenceMatcher
         $enclosingScope = isset($candidate['enclosing_scope']) && is_string($candidate['enclosing_scope']) ? $candidate['enclosing_scope'] : null;
 
         $classShort = $this->shortClassName($enclosingScope, $file);
-        $leafSymbol = $this->extractLeafSymbol($originSymbol, $constantName);
+        $leafSymbol = $matchKind === 'literal_direct' || is_numeric($originSymbol) ? '' : $this->extractLeafSymbol($originSymbol, $constantName);
         $qualifiedRef = ($classShort !== '' && $leafSymbol !== '') ? "{$classShort}::{$leafSymbol}" : '';
 
         // Separate config origin check (NEVER conflated with G7 code-position verification!)
@@ -86,18 +86,32 @@ final class CandidateEvidenceMatcher
         $hasScopeMismatch = false;
 
         foreach ($documents as $doc) {
+            if (! $isConfig && ($leafSymbol === '' || ! str_contains($doc['content'], $leafSymbol))) {
+                continue;
+            }
             $matchReasons = [];
             $hitLineNos = [];
             $lines = preg_split("/\r\n|\n|\r/", $doc['content']) ?: [];
 
             // Match strictly on symbols/classes/config path — NEVER on bare numeric values!
-            if ($qualifiedRef !== '' && stripos($doc['content'], $qualifiedRef) !== false) {
-                $matchReasons[] = 'qualified_symbol_match';
-                $this->collectMatchingLines($lines, $qualifiedRef, $hitLineNos);
+            $subject = $isConfig ? $originSymbol : $qualifiedRef;
+            $strong = [];
+            $weak = [];
+            foreach ($lines as $index => $line) {
+                foreach (preg_split('/[。！\n;；]|(?<=？)/u', $line) ?: [] as $sentence) {
+                    if ($subject !== '' && preg_match('/(?<![A-Za-z0-9_:.\\\\])'.preg_quote($subject, '/').'(?![A-Za-z0-9_:.])/', $sentence)) {
+                        $strong[] = $sentence;
+                        $hitLineNos[] = $index + 1;
+                    } elseif (strlen($leafSymbol) >= 3 && preg_match('/(?<![A-Za-z0-9_:.])'.preg_quote($leafSymbol, '/').'(?![A-Za-z0-9_])/', $sentence)) {
+                        $weak[] = $sentence;
+                        $hitLineNos[] = $index + 1;
+                    }
+                }
             }
-            if ($leafSymbol !== '' && strlen($leafSymbol) >= 3 && $this->containsIdentifier($doc['content'], $leafSymbol)) {
+            if ($strong !== []) {
+                $matchReasons[] = $isConfig ? 'origin_symbol_match' : 'qualified_symbol_match';
+            } elseif ($weak !== []) {
                 $matchReasons[] = 'origin_symbol_match';
-                $this->collectMatchingLines($lines, $leafSymbol, $hitLineNos);
             }
             if ($isConfig && $originFile !== '' && str_contains($doc['content'], $originFile)) {
                 $matchReasons[] = 'config_path_match';
@@ -135,7 +149,11 @@ final class CandidateEvidenceMatcher
                 $endLine = $startLine + 10;
             }
             $quote = implode("\n", array_slice($lines, $startLine - 1, $endLine - $startLine + 1));
-            $stance = $this->classifyDocStance($doc['title']."\n".$doc['content']);
+            $stance = $this->classifyDocStance(implode("\n", array_merge($strong, $weak)));
+            if ($stance === 'agreed' && ($originStatus === 'unresolved' || $originValue === null
+                || ! $this->hasExplicitAgreement($strong, $subject, $originValue))) {
+                $stance = 'unclear';
+            }
 
             $exclusionReason = null;
             if ($versionMatch === 'mismatch') {
@@ -175,7 +193,13 @@ final class CandidateEvidenceMatcher
         $assessmentStatus = 'insufficient_evidence';
         $stances = array_column($usable, 'doc_stance');
         if ($usable !== []) {
-            $hasAgreed = in_array('agreed', $stances, true);
+            $hasAgreed = false;
+            foreach ($usable as $record) {
+                if ($record['doc_stance'] === 'agreed' && $record['version_match'] === 'match'
+                    && $record['scope_match'] === 'match' && strcasecmp((string) $targetScope, (string) $record['declared_scope']) === 0) {
+                    $hasAgreed = true;
+                }
+            }
             $hasUndecided = in_array('undecided', $stances, true);
             $hasConflict = in_array('conflicting', $stances, true);
             if ($hasConflict || ($hasAgreed && $hasUndecided)) {
@@ -304,7 +328,9 @@ final class CandidateEvidenceMatcher
             return 'unspecified';
         }
 
-        return strtolower(trim($targetVersion)) === strtolower(trim($docVersion)) ? 'match' : 'mismatch';
+        $normalize = static fn (string $version): string => preg_replace('/\Av(?=\d+(?:\.\d+)*\z)/i', '', trim($version));
+
+        return $normalize($targetVersion) === $normalize($docVersion) ? 'match' : 'mismatch';
     }
 
     private function compareScope(?string $targetScope, ?string $docScope): string
@@ -319,6 +345,38 @@ final class CandidateEvidenceMatcher
         return strtolower(trim($targetScope)) === strtolower(trim($docScope)) ? 'match' : 'mismatch';
     }
 
+    /** @param list<string> $sentences */
+    private function hasExplicitAgreement(array $sentences, string $subject, string $value): bool
+    {
+        // 対象・値・合意を一つの文で解釈できる場合だけ採用する。
+        if ($value === '' || trim($value) !== $value || preg_match('/[\p{C}「」"\x27`]/u', $value)) {
+            return false;
+        }
+        $literal = preg_quote($value, '~');
+        $quoted = '(?:"'.$literal.'"|\x27'.$literal.'\x27|`'.$literal.'`|「'.$literal.'」)';
+        $number = preg_match('/\A[+-]?\d+(?:\.\d+)?\z/', $value) === 1;
+        $token = $number || preg_match('/\A[A-Za-z_][A-Za-z0-9_-]*\z/', $value)
+            ? '(?:'.$quoted.'|'.$literal.')' : $quoted;
+        $name = preg_quote($subject, '~');
+        $pattern = '~\A\s*(?:[-*]\s+)?(?:`'.$name.'`|'.$name.')\s*'
+            .'(?:は|を|=|:|：)\s*(?:仮置きではなく、\s*)?(?:正式仕様として\s*)?'
+            .$token.'\s*'.($number ? '(?:名|人|件|日|時間|時|分|秒|円)?\s*' : '')
+            .'(?:で|に|として|と)?\s*(?:正式合意済み|確定済み|正式に確定|承認が完了)(?:している|です)?\s*\z~u';
+
+        $found = false;
+        foreach ($sentences as $sentence) {
+            if ($this->classifyDocStance($sentence) !== 'agreed') {
+                continue;
+            }
+            if (preg_match($pattern, $sentence) !== 1) {
+                return false;
+            }
+            $found = true;
+        }
+
+        return $found;
+    }
+
     public function classifyDocStance(string $text): string
     {
         if (preg_match('/競合|矛盾|相反|記載が分かれ|食い違い/u', $text) === 1) {
@@ -327,13 +385,12 @@ final class CandidateEvidenceMatcher
         if (preg_match('/純粋な技術パラメータ|業務仕様の暫定値ではない|技術的な内部パラメータ/u', $text) === 1) {
             return 'technical_non_spec';
         }
-        // Check explicit agreed/confirmed statements before bare '仮置き' (handles '仮置きではなく、正式仕様として…')
-        if (preg_match('/正式合意済み|正式仕様として|仮置きではなく|確定済み|正式に確定|承認が完了/u', $text) === 1
-            && preg_match('/承認待ち|回答待ち|決裁がまだ|確定していない|未決/u', $text) !== 1) {
-            return 'agreed';
-        }
-        if (preg_match('/未決|未受領|仮置き|仮値|仮で|暫定|ひとまず|承認待ち|回答待ち|決裁がまだ|確定していない|分からない|わからない|聞いていない|もらっていない|未確認/u', $text) === 1) {
+        $text = str_replace('仮置きではなく', '', $text);
+        if (preg_match('/ではな|ではありませ|じゃな|未合意|未承認|未確定|まだ|ない|未決|承認待ち|回答待ち|未確認|暫定|仮置き|予定|検討|かどうか|疑問|[?？]|未受領|仮値|仮で|ひとまず|撤回|取消|取り消|保留|見込み|済みか/u', $text)) {
             return 'undecided';
+        }
+        if (preg_match('/正式合意済み|確定済み|正式に確定|承認が完了/u', $text)) {
+            return 'agreed';
         }
 
         return 'unclear';
