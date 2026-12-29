@@ -11,9 +11,9 @@ watch(me, () => {
 </script>
 
 <script setup>
-// プロジェクトの中の画面（仮置き一覧・取り込み・メンバー）の上に出す、名前とタブ。
+// プロジェクトの中の画面（仮置き一覧・取り込み・メンバー・構造マップ）の上に出す、名前とタブ。
 // お客様用の回答ページの URL も、どのタブからでもコピーできるように、ここに出す
-// タブは、どれも URL のあるリンク：仮置き＝/projects/1/karis・取り込み＝/projects/1・メンバー＝/projects/1?tab=members
+// タブは、どれも URL のあるリンク：仮置き＝/projects/1/karis・取り込み＝/projects/1・メンバー＝/projects/1?tab=members・構造マップ＝/projects/1/structure-map
 // 取り込み中（importing）は、「取り込み」のタブの日付の代わりに、回る印を出す。渡すのは取り込みの結果を見張っている画面（ProjectPage）だけ。
 // 仮置き一覧は見張っていないので渡さない（渡すと、終わった後も回り続ける）
 // 例：<ProjectHeader :project-id="route.params.project" :project="project" current="karis" />
@@ -31,7 +31,7 @@ const props = defineProps({
     current: {
         type: String,
         required: true,
-        validator: (v) => ['karis', 'import', 'members'].includes(v),
+        validator: (v) => ['karis', 'import', 'members', 'map'].includes(v),
     },
     importing: { type: Boolean, default: false },
     // プロジェクトを読めなかったときの HTTP の番号（読めていれば 0）
@@ -67,6 +67,7 @@ const tabs = computed(() => {
         { key: 'karis', label: '仮置き', note: counts.reduce((sum, count) => sum + count, 0) || '', to: { name: 'karis.index', params } },
         { key: 'import', label: '取り込み', note: shown.value?.last_imported_at ? formatMonthDay(shown.value.last_imported_at) : '', to: { name: 'projects.show', params } },
         { key: 'members', label: 'メンバー', note: shown.value?.member_count ?? '', to: { name: 'projects.show', params, query: { tab: 'members' } } },
+        { key: 'map', label: '構造マップ', note: '', to: { name: 'projects.structure-map', params } },
     ];
 });
 </script>
