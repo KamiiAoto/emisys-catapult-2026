@@ -22,7 +22,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\AssertsApiExample;
 use Tests\Concerns\SendsQuestion;
-use Tests\Concerns\UsesAnswerLink;
 use Tests\TestCase;
 
 /**
@@ -33,7 +32,6 @@ class QuestionFlowApiTest extends TestCase
     use AssertsApiExample;
     use RefreshDatabase;
     use SendsQuestion;
-    use UsesAnswerLink;
 
     // ---- 7-1 AI で作る ----
 
@@ -258,7 +256,7 @@ class QuestionFlowApiTest extends TestCase
     // ---- 7-4 送る ----
 
     #[Test]
-    public function 送ると質問は_sent_仮置きは_asked_になり_リンクを返す(): void
+    public function 送ると質問は_sent_仮置きは_asked_になり_期限を返す(): void
     {
         [$me, $question] = $this->draftOf();
         $this->travelTo('2026-12-12 10:00:00');
@@ -267,13 +265,11 @@ class QuestionFlowApiTest extends TestCase
 
         $response->assertOk();
         $this->assertMatchesApiExample('questions/send', $response);
-        $url = $response->json('data.answer_url');
-        $this->assertStringStartsWith(rtrim((string) config('app.url'), '/').'/answer#', $url);
 
         $question->refresh();
-        $token = self::answerTokenIn($url);
-        // 質問ごとのリンクは作らず、プロジェクトのリンクを返す
-        $this->assertSame($question->kari->project->answer_token, $token);
+        // 質問ごとのリンクは作らず、プロジェクトのリンクは返事に入れない（5-3 で見る）
+        $token = (string) $question->kari->project->answer_token;
+        $this->assertStringNotContainsString($token, (string) $response->getContent());
         $this->assertNull($question->answer_token_hash);
         $this->assertSame(QuestionStatus::Sent, $question->status);
         $this->assertSame($me->id, $question->sent_by);
