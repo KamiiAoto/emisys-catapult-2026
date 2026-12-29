@@ -294,6 +294,8 @@ class AnswerLinkApiTest extends TestCase
         $question = Question::factory()->create(['kari_id' => $kari->id, 'created_by' => $me->id]);
 
         $this->sendQuestion($me, $question)->assertOk();
+        // 質問を送っただけでは作らない
+        $this->assertNull($project->refresh()->answer_token_hash);
 
         $shown = $this->getJson("/api/projects/{$project->id}")->assertOk()->json('data.answer_url');
         $this->assertSame([$question->id], $this->getAnswerForm(self::answerTokenIn($shown))->assertOk()->json('data.questions.*.id'));

@@ -406,6 +406,9 @@ function historyRow(kari, from, to, cause, note, createdAt = nowIso()) {
     };
 }
 
+// 取込みで「修正済み」になった時のメモ（サーバーの FixDetector::NOTE と同じ文）
+const FIXED_BY_IMPORT_NOTE = '以前の取り込みと比べて、この仮置きのコードの行が変わったか無くなっていて、目印も消えていたため、自動で「修正済み」にしました';
+
 async function currentKari(id, { example, recall }) {
     const saved = recall(`/api/karis/${id}`);
     if (saved) {
@@ -421,10 +424,10 @@ async function currentKari(id, { example, recall }) {
     }
     const { latest_question: latest, ...fields } = item;
     const kari = { ...show, ...fields, reason: '', alternatives: '', questions: [] };
-    // 例の履歴は3行（回答が来た・送った・取込み）。今の状態までの分だけ残し、修正済みなら開発者が変えた1行を足す
+    // 例の履歴は3行（回答が来た・送った・取込み）。今の状態までの分だけ残し、修正済みなら、取込みで自動で変わった1行を足す（取込み #3 の fixed_kari_count の 1 個）
     kari.history = show.history.slice(-{ unasked: 1, asked: 2, answered: 3, fixed: 3 }[kari.status]);
     if (kari.status === 'fixed') {
-        kari.history.unshift(historyRow(kari, 'answered', 'fixed', 'manual', '', kari.updated_at));
+        kari.history.unshift(historyRow(kari, 'answered', 'fixed', 'import', FIXED_BY_IMPORT_NOTE, kari.updated_at));
     }
     if (latest) {
         const question = (await example(QUESTION_BY_STATUS[latest.status])).data;
