@@ -38,12 +38,12 @@ const showForm = ref(false);
 const form = reactive({ name: '', description: '', repository_url: '' });
 const fieldErrors = ref({});
 const createError = ref('');
-// 作れたのに、次の画面を開けなかったときの知らせ
-const createdNotice = ref('');
+// 作れたのに、次の画面を開けなかったときに知らせる、作ったプロジェクト（{ name, href }）
+const created = ref(null);
 const creating = ref(false);
 
 function openForm() {
-    createdNotice.value = '';
+    created.value = null;
     showForm.value = true;
 }
 
@@ -75,13 +75,14 @@ async function createProject() {
     creating.value = true;
     try {
         const res = await api.post('/api/projects', body);
-        try {
-            // 移り終わるまで待つ。待たないと、その間に「作成」をもう一度押せて、同じ物が 2 つできる
-            await router.push({ name: 'projects.show', params: { project: res.data.id } });
-        } catch {
-            // 作れているので、「作成できませんでした」とは出さない。一覧を読み直して、そこから開いてもらう
+        const to = { name: 'projects.show', params: { project: res.data.id } };
+        // 移り終わるまで待つ。待たないと、その間に「作成」をもう一度押せて、同じ物が 2 つできる。
+        // 移れなかったことは、次の画面を読み込めないと例外で、途中でほかのリンクを押すと戻り値で分かる
+        const failed = await router.push(to).catch((e) => e);
+        if (failed) {
+            // 作れているので、「作成できませんでした」とは出さない。欄を閉じて、もう一度作られないようにする
             closeForm();
-            createdNotice.value = '作成しました。下の一覧から開いてください。';
+            created.value = { name: res.data.name, href: router.resolve(to).href };
             reload();
         }
     } catch (e) {
@@ -211,11 +212,16 @@ const inputClass = 'mt-1.5 block w-full rounded border-0 px-3 py-2 text-sm ring-
         </form>
 
         <p
-            v-if="createdNotice"
+            v-if="created"
             class="text-sm text-gray-700"
             role="status"
         >
-            {{ createdNotice }}
+            「{{ created.name }}」を作成しました。
+            <!-- 読み込めなかった画面は、ページを読み直すまで開けないことがあるので、RouterLink にしない -->
+            <a
+                :href="created.href"
+                class="text-blue-700 underline"
+            >開く</a>
         </p>
 
         <p

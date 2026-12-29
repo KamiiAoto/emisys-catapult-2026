@@ -203,7 +203,7 @@ function openKari(kari, event) {
                         </button>
                     </div>
                     <button
-                        v-if="project?.warning_count || warningOnly"
+                        v-if="warningOnly || (project ? project.warning_count : projectError)"
                         type="button"
                         :aria-pressed="warningOnly"
                         class="inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-sm ring-1 ring-inset focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 sm:ml-2.5"

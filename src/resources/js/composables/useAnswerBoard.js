@@ -3,10 +3,11 @@
 // 付箋 1 枚の中身：
 //   id・question・options・expiresAt … 8-1 の質問
 //   optionId・body … お客様の答え（書きかけ）
-//   boxed … 送るフォルダの中か。held … フォルダから壁へ戻したか（戻した物は、答えを変えるまで集め直さない。書きかけと一緒に残す）
+//   boxed … 送るフォルダの中か。held … フォルダから壁へ戻したか（戻した物は、答えを変えるまで集め直さない）。どちらも書きかけと一緒に残す
 //   err … 送れない理由（WHY のどれか。無ければ空）。unsure … 前に通信が切れて、答えが届いたか分からないか。sent … 送れた答え（8-2 の返事から作る）
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api } from '../api/client';
+import { deviceStore } from '../utils/deviceStore';
 import { serverTrim } from '../utils/serverTrim';
 import { useApiGet } from './useApiGet';
 
@@ -37,36 +38,7 @@ export function answerText(note) {
 }
 
 // 書きかけの答えは、質問ごとに、この端末にだけ残す（お名前は残さない）。質問の ID で持つので、リンクを作り直しても残る
-const DRAFT = 'answer-draft-';
-
-function readDraft(id) {
-    try {
-        return JSON.parse(localStorage.getItem(DRAFT + id)) ?? {};
-    } catch {
-        return {};
-    }
-}
-
-function removeDraft(id) {
-    try {
-        localStorage.removeItem(DRAFT + id);
-    } catch {
-        // 端末に残せない設定のとき（残っていないので、消す物も無い）
-    }
-}
-
-// 期限が過ぎた質問の書きかけを消す
-function sweepDrafts() {
-    try {
-        Object.keys(localStorage)
-            .filter((key) => key.startsWith(DRAFT))
-            .map((key) => key.slice(DRAFT.length))
-            .filter((id) => !(new Date(readDraft(id).until) > new Date()))
-            .forEach(removeDraft);
-    } catch {
-        // 端末に残せない設定のとき
-    }
-}
+const drafts = deviceStore('answer-draft-');
 
 export function useAnswerBoard(token) {
     // リンクの文字は、サーバのアクセスログに残らないように、URL でなくヘッダーで送る（#244）。
@@ -86,8 +58,8 @@ export function useAnswerBoard(token) {
     const blank = computed(() => wall.value.filter((n) => !hasAnswer(n) && !isDead(n)));
 
     function newNote(q) {
-        const draft = readDraft(q.id);
-        return {
+        const draft = drafts.read(q.id);
+        const note = {
             id: q.id,
             question: q.body,
             options: q.options,
@@ -100,6 +72,9 @@ export function useAnswerBoard(token) {
             unsure: false,
             sent: '',
         };
+        // 選んでいた選択肢が無くなって、答えが空になった付箋は、フォルダに入れない
+        note.boxed = draft.boxed === true && hasAnswer(note);
+        return note;
     }
 
     // もう一度送れる理由（net・busy・invalid）と、リンクが無い理由（link）を付ける。
@@ -143,15 +118,10 @@ export function useAnswerBoard(token) {
 
     function save(note) {
         if (!hasAnswer(note)) {
-            removeDraft(note.id);
+            drafts.remove(note.id);
             return;
         }
-        try {
-            localStorage.setItem(DRAFT + note.id, JSON.stringify({ optionId: note.optionId, body: note.body, held: note.held, until: note.expiresAt }));
-            draftsKept.value = true;
-        } catch {
-            draftsKept.value = false;
-        }
+        draftsKept.value = drafts.write(note.id, { optionId: note.optionId, body: note.body, boxed: note.boxed, held: note.held, until: note.expiresAt });
     }
 
     function put(note) {
@@ -177,7 +147,7 @@ export function useAnswerBoard(token) {
         }, headers);
         note.sent = [res.data.option_body, res.data.body].filter(Boolean).join('\n');
         note.err = '';
-        removeDraft(note.id);
+        drafts.remove(note.id);
     }
 
     function markFailed(note, e) {
@@ -239,7 +209,7 @@ export function useAnswerBoard(token) {
     }
 
     onMounted(() => {
-        sweepDrafts();
+        drafts.sweep();
         window.addEventListener('focus', refresh);
         document.addEventListener('visibilitychange', refresh);
     });

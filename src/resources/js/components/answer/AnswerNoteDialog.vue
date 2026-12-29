@@ -22,7 +22,7 @@ const warning = ref('');
 // 開いた直後と選んだ直後は、続けて押した 2 回目を受け付けない（付箋を 2 回押して開いたとき、下の選択肢に当たる）
 const DOUBLE_MS = 500;
 const CLOSE_MS = 380;
-const shownAt = performance.now();
+let shownAt = performance.now();
 let chosenAt = -Infinity;
 let closing = null;
 function stay() {
@@ -30,6 +30,13 @@ function stay() {
     closing = null;
 }
 onBeforeUnmount(stay);
+
+// 選んでから閉じるまでの間に窓の外を押したら、次の付箋を選んだとみなし、閉じた後にそこを押す（remember）
+let pressedWhileClosing = false;
+function onPointerdown() {
+    pressedWhileClosing = closing !== null;
+    stay();
+}
 function closeSoon() {
     stay();
     closing = setTimeout(() => dialogEl.value?.close(), CLOSE_MS);
@@ -67,6 +74,8 @@ function closeAndGo(event, next) {
 }
 
 function onKeydown(event) {
+    // 開いてからキーを押したら、次に押すのは続けて押した 2 回目ではない（AnswerDialog と同じ）
+    shownAt = -Infinity;
     if (event.isComposing || isDead(props.note)) {
         return;
     }
@@ -123,7 +132,10 @@ function onInput(event) {
 
 // 選んだ選択肢（書いただけなら書いた欄）の場所。閉じた後では分からないので、閉じる前に取っておく
 let place = null;
-function remember() {
+function remember(outside) {
+    if (outside && pressedWhileClosing) {
+        onward = outside;
+    }
     const from = formEl.value?.querySelector('[aria-pressed=true]') ?? (hasAnswer(props.note) ? textEl.value : null);
     place = from?.getBoundingClientRect() ?? null;
 }
@@ -145,7 +157,7 @@ onMounted(async () => {
         :title="note.question"
         @before-close="remember"
         @close="emit('close', place, onward)"
-        @pointerdown="stay"
+        @pointerdown="onPointerdown"
         @keydown="onKeydown"
         @wheel.passive="stay"
     >

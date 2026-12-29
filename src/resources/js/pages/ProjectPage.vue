@@ -419,6 +419,13 @@ const inputClass = 'mt-1.5 block w-full rounded border-0 px-3 py-2 text-sm ring-
                         class="border-t border-gray-100 pt-4"
                         :item="latestImport"
                     />
+                    <BaseButton
+                        v-if="project.last_imported_at"
+                        variant="secondary"
+                        :to="{ name: 'projects.structure-map', params: { project: project.id } }"
+                    >
+                        構造マップを見る
+                    </BaseButton>
                 </div>
 
                 <p

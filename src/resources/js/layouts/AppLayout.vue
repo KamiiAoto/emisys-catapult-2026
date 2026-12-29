@@ -8,6 +8,7 @@ import { forgetMe, me } from '../api/auth';
 import { api, isMock } from '../api/client';
 import BaseButton from '../components/ui/BaseButton.vue';
 import DevPageLinks from '../components/DevPageLinks.vue';
+import NoticeList from '../components/ui/NoticeList.vue';
 
 const appName = import.meta.env.VITE_APP_NAME || 'emisys';
 const router = useRouter();
@@ -78,5 +79,6 @@ async function logout() {
             <slot />
         </main>
         <DevPageLinks />
+        <NoticeList />
     </div>
 </template>

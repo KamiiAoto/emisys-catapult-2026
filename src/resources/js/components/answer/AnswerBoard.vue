@@ -1,14 +1,19 @@
 <script setup>
 // 付箋のボード（#233）。質問が黄色い付箋、お客様の答えがピンクの付箋になる。
 // 付箋を押すと開き、選ぶと閉じる。右上のフォルダに集めて、まとめて送る。
+// 付箋は好きな位置へ動かせて、重ねると束になる（#234。置き場所は useAnswerLayout、つかむ操作は useNoteDrag）
 // 出すのは質問文・選択肢・期限だけ。仮置きの理由やほかの候補は出さない（AI が質問文と選択肢に入れてある＝2026-12-08 の決定）
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
-import { answerText, hasAnswer, isDead, useAnswerBoard } from '../../composables/useAnswerBoard';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { hasAnswer, isDead, useAnswerBoard } from '../../composables/useAnswerBoard';
+import { useAnswerLayout } from '../../composables/useAnswerLayout';
+import { useNoteDrag } from '../../composables/useNoteDrag';
 import { formatDeadline } from '../../utils/datetime';
 import { arrowKey, shortcutKey } from '../../utils/shortcutKey';
 import AnswerFolder from './AnswerFolder.vue';
 import AnswerHelp from './AnswerHelp.vue';
+import AnswerNote from './AnswerNote.vue';
 import AnswerNoteDialog from './AnswerNoteDialog.vue';
+import AnswerTape from './AnswerTape.vue';
 
 const props = defineProps({
     token: { type: String, required: true },
@@ -17,6 +22,7 @@ const props = defineProps({
 const {
     data, error, notes, wall, box, ready, sent, answered, blank, sending, draftsKept, write, put, takeOut, gather, send,
 } = useAnswerBoard(props.token);
+const { size, items, places, height, padNotes, resize, moveTo, join, rename, deal, justRefilled, putBack } = useAnswerLayout(notes, wall);
 
 const projectName = computed(() => data.value?.data.project_name ?? '');
 const linkDead = computed(() => error.value?.status === 404);
@@ -24,7 +30,17 @@ const linkDead = computed(() => error.value?.status === 404);
 // 期限は質問ごと。全部同じなら上に 1 つだけ、違えば付箋ごとに出す
 const deadlines = computed(() => [...new Set(notes.value.filter((n) => !n.sent && !isDead(n)).map((n) => formatDeadline(n.expiresAt)))]);
 
-const TAGS = { expired: '期限切れ', answered: '回答済み', arrived: '回答済み', closed: '取り下げ', link: '送信不可' };
+// ボードに残っている付箋の数（まだ並べていない分も入れる）
+const left = computed(() => items.value.reduce((sum, item) => sum + item.notes.length, padNotes.value.length));
+const deadlineOf = (note) => (deadlines.value.length > 1 ? formatDeadline(note.expiresAt) : '');
+const numberOf = (note) => notes.value.indexOf(note) + 1;
+
+// 付箋は、少しずつ傾けて貼る。束は、名前を読みやすいように傾けない
+const TILTS = [-1.2, 0.9, 0, 1.5, -0.6];
+function placeStyle(item) {
+    const { x, y, z } = places.value.get(item.key);
+    return { left: `${x}px`, top: `${y}px`, zIndex: z, rotate: item.isGroup ? undefined : `${TILTS[(numberOf(item.notes[0]) - 1) % 5]}deg` };
+}
 
 const name = ref('');
 const message = ref('');
@@ -33,11 +49,24 @@ const opened = ref(null);
 // 何も答えずに「送信」を押したとき：最初の空の付箋を、注意の文と一緒に開く。答えたら、そのままフォルダに入れる
 const asking = ref(false);
 
+const boardEl = ref(null);
 const wallEl = ref(null);
+const fieldEl = ref(null);
 const messageEl = ref(null);
 const folderEl = ref(null);
 const helpEl = ref(null);
 const noteEl = (id) => wallEl.value?.querySelector(`[data-note="${id}"]`);
+
+// ボードの幅が変わったら、並べ方を決め直す
+const observer = new ResizeObserver(([entry]) => requestAnimationFrame(() => resize(entry.target)));
+watch(wallEl, (el) => {
+    observer.disconnect();
+    if (el) {
+        resize(el);
+        observer.observe(el);
+    }
+});
+onUnmounted(() => observer.disconnect());
 
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 // 付箋が壁とフォルダの間を動いて見えるように、画面の変化をつなぐ。使えないブラウザでは、すぐに変わる
@@ -53,10 +82,21 @@ async function move(change) {
     await document.startViewTransition(update).updateCallbackDone;
 }
 
-// 押した物が消えたり動いたりした直後は、続けて押した 2 回目を受け付けない（下や隣の、別の付箋に当たる）。キーで押したとき（detail が 0）は別
+// 押した物が消えたり動いたりした直後は、同じ所を続けて押した 2 回目を受け付けない（下にあった、別の付箋に当たる）。
+// 離れた所なら、次の付箋を選んだとみなして、すぐに受け付ける。キーで押したとき（detail が 0）は別
 const JUST_MOVED_MS = 500;
-let movedAt = -Infinity;
-const isDoublePress = (event) => Boolean(event?.detail) && performance.now() - movedAt < JUST_MOVED_MS;
+const SAME_PLACE_PX = 48;
+let pressed = { x: 0, y: 0 };
+let moved = { at: -Infinity, x: 0, y: 0 };
+function rememberPress(event) {
+    pressed = { x: event.clientX, y: event.clientY };
+}
+function justMoved() {
+    moved = { at: performance.now(), ...pressed };
+}
+const isDoublePress = (event) => Boolean(event?.detail)
+    && performance.now() - moved.at < JUST_MOVED_MS
+    && Math.hypot(event.clientX - moved.x, event.clientY - moved.y) < SAME_PLACE_PX;
 
 function open(note, event) {
     if (isDoublePress(event)) {
@@ -70,23 +110,26 @@ function open(note, event) {
 let lastId = null;
 
 // from：選んだ選択肢（書いただけなら書いた欄）があった場所。そこから付箋へ、答えが飛んで貼られる。
-// onward：閉じるのを待たずに押された次のキー（向き、または folder）。閉じた後に続けて動く
+// onward：閉じるのを待たずに押された次のキー（向き、または folder）か、次に押された場所（x・y）。閉じた後に続けて動く
 async function close(from, onward) {
     const note = opened.value;
     const toFolder = asking.value && hasAnswer(note) && !isDead(note);
+    // フォルダに入れると、残りの付箋が動いて別の物が来ることがあるので、押された物は先に調べる
+    const isPress = onward?.x !== undefined;
+    const next = isPress ? document.elementFromPoint(onward.x, onward.y)?.closest('button') : null;
     opened.value = null;
     asking.value = false;
-    movedAt = performance.now();
+    justMoved();
     if (toFolder) {
         put(note);
     }
     await nextTick();
+    const el = noteEl(note.id);
     if (note.boxed) {
         folderEl.value.focus();
-        return;
+    } else {
+        el?.focus({ preventScroll: true });
     }
-    const el = noteEl(note.id);
-    el?.focus({ preventScroll: true });
     const answer = el?.querySelector('[data-answer]');
     if (from && answer && !calm.matches) {
         const to = answer.getBoundingClientRect();
@@ -95,9 +138,13 @@ async function close(from, onward) {
             { duration: 300, easing: 'cubic-bezier(.3,.7,.3,1)' },
         );
     }
-    if (onward === 'folder') {
+    if (next) {
+        // 束の残りが 1 枚になると、付箋の要素は作り直されるので、番号で探し直す
+        const id = next.dataset.note;
+        (id ? noteEl(id) : next)?.click();
+    } else if (onward === 'folder') {
         openFolder();
-    } else if (onward && el) {
+    } else if (onward && !isPress && el) {
         noteToward(el, onward)?.focus();
     }
 }
@@ -113,8 +160,11 @@ async function toggleFolder() {
     await openFolder();
 }
 
-// 答えた付箋を集めて、フォルダを開く（もう開いていれば、集めるだけ）
+// 答えた付箋を集めて、フォルダを開く（もう開いていれば、集めるだけ）。送っている間は、フォルダの中身を変えない
 async function openFolder() {
+    if (sending.value) {
+        return;
+    }
     message.value = '';
     await move(() => {
         gather();
@@ -123,12 +173,133 @@ async function openFolder() {
     folderEl.value?.focusSend();
 }
 
+// 答えが無い付箋を送ろうとしたとき：注意の文と一緒に開く
+function ask(note) {
+    deal([note.id]);
+    asking.value = true;
+    opened.value = note;
+}
+
+// 付箋・束の名前・残りの束のどれでも、続けて押した 2 回目は受け付けない
+function guard(event) {
+    if (isDoublePress(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+}
+
+// 残りから次の付箋を並べる。最後の 1 枚が無くなって、自動で並んだ直後に押したときは、もう一度は並べず、並んだ付箋を見せる
+async function dealMore() {
+    const id = justRefilled(JUST_MOVED_MS) ?? padNotes.value[0].id;
+    justMoved();
+    if (padNotes.value[0]?.id === id) {
+        await move(() => deal());
+    }
+    const el = noteEl(id);
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: 'nearest' });
+}
+
+// 1 枚だけの束の名前を消すと、束がただの付箋に戻る。キーで消したときは、その付箋を選んだままにする
+async function renameGroup({ group, notes: [first] }, value, byKey) {
+    rename(group.id, value);
+    await nextTick();
+    if (byKey && !wallEl.value.querySelector(`[data-tape="${group.id}"]`)) {
+        noteEl(first.id)?.focus({ preventScroll: true });
+    }
+}
+
+// つかんだ物を離したとき。フォルダの上なら中へ入れ、ほかの付箋の上なら束にし、それ以外は、その場所に置く
+const { dragging, over } = useNoteDrag(boardEl, ({ key, to, onto, left, top }) => {
+    const id = key === 'pad' ? padNotes.value[0]?.id : Number(key.slice('note:'.length));
+    if (to === 'folder') {
+        const group = items.value.find((item) => item.key === key && item.isGroup);
+        putAll(group ? group.notes : wall.value.filter((n) => n.id === id));
+        return;
+    }
+    const target = key === 'pad' ? `note:${id}` : key;
+    if (onto) {
+        join(target, onto);
+        return;
+    }
+    const box = fieldEl.value.getBoundingClientRect();
+    moveTo(target, left - box.left, top - box.top);
+});
+
+function putAll(list) {
+    // 送っている間は、フォルダの中身を変えない
+    if (sending.value) {
+        return;
+    }
+    const alive = list.filter((n) => !isDead(n));
+    const ready = alive.filter(hasAnswer);
+    message.value = '';
+    if (ready.length) {
+        ready.forEach(put);
+    } else if (alive.length) {
+        ask(alive[0]);
+    }
+}
+
+// Shift + 矢印で、選んでいる付箋か束を動かす。Shift + Enter で、重なっている物と束にする
+const STEP_PX = 24;
+const STEPS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+async function moveByKey(event) {
+    const handle = event.target.closest('[data-grab]');
+    const item = event.target.closest('[data-item]');
+    const step = STEPS[event.key];
+    if (!handle || !item || !(step || event.key === 'Enter')) {
+        return;
+    }
+    event.preventDefault();
+    const key = handle.dataset.grab;
+    const at = places.value.get(key) ?? places.value.get(item.dataset.item);
+    if (!at) {
+        return;
+    }
+    let now = key;
+    if (step) {
+        moveTo(key, at.x + step[0] * STEP_PX, at.y + step[1] * STEP_PX);
+    } else {
+        const onto = overlapping(key);
+        if (!onto || event.repeat) {
+            return;
+        }
+        now = join(key, onto);
+    }
+    await nextTick();
+    const [kind, id] = now.split(':');
+    const el = wallEl.value.querySelector(kind === 'note' ? `[data-note="${id}"]` : `[data-tape="${id}"]`);
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: 'nearest' });
+}
+
+// いちばん大きく重なっている物
+function overlapping(key) {
+    const all = [...wallEl.value.querySelectorAll('[data-item]')];
+    const own = all.find((el) => el.dataset.item === key)?.getBoundingClientRect();
+    if (!own) {
+        return '';
+    }
+    const area = (el) => {
+        const box = el.getBoundingClientRect();
+        return Math.max(0, Math.min(own.right, box.right) - Math.max(own.left, box.left))
+            * Math.max(0, Math.min(own.bottom, box.bottom) - Math.max(own.top, box.top));
+    };
+    // 付箋の傾きで、隣の角がわずかに触れているだけの物は数えない
+    const [top] = all.filter((el) => el.dataset.item !== key && area(el) > own.width * STEP_PX / 2).sort((a, b) => area(b) - area(a));
+    return top?.dataset.item ?? '';
+}
+
 async function backToWall(note, event) {
     if (isDoublePress(event)) {
         return;
     }
-    movedAt = performance.now();
-    await move(() => takeOut(note));
+    justMoved();
+    await move(() => {
+        takeOut(note);
+        putBack(note.id);
+    });
     noteEl(note.id)?.focus({ preventScroll: true });
 }
 
@@ -140,21 +311,20 @@ async function submit() {
         if (answered.value.length) {
             await move(gather);
         } else if (blank.value.length) {
-            asking.value = true;
-            opened.value = blank.value[0];
+            ask(blank.value[0]);
         }
         return;
     }
     message.value = '';
     const { ok, arrived, ng } = await send(name.value);
-    const left = answered.value.length;
-    message.value = !ng.length && !arrived && !wall.value.length
+    const unsent = answered.value.length;
+    message.value = !ng.length && !arrived && !left.value
         ? '回答を送信しました。ご協力ありがとうございました。'
         : [
             ok && `${ok} 件の回答を送信しました。`,
             arrived && `${arrived} 件の回答は届いています。`,
             ng.length && `${ng.length} 件は送信できませんでした。`,
-            left && `未送信の回答が ${left} 件あります。`,
+            unsent && `未送信の回答が ${unsent} 件あります。`,
         ].filter(Boolean).join('');
     if (ng.length) {
         await nextTick();
@@ -162,29 +332,39 @@ async function submit() {
         return;
     }
     folderOpen.value = false;
-    movedAt = performance.now();
+    justMoved();
     await nextTick();
     window.scrollTo(0, 0);
     messageEl.value?.focus({ preventScroll: true });
 }
 
-// 矢印キー（h・j・k・l も同じ）で付箋を移る。左右は隣、上下は、上か下の段でいちばん近い付箋
+// 矢印キー（h・j・k・l も同じ）で、付箋・束の名前・残りの付箋を移る。
+// 左右は、見た目の順（上の段から、左から右）で隣へ。細かく重ねても、左右だけで必ず全部に行ける。上下は、いちばん近い物へ
+const STOPS = '[data-note], [data-tape], [data-pad]';
 function noteToward(from, key) {
-    const all = [...wallEl.value.querySelectorAll('[data-note]')];
-    const index = all.indexOf(from);
-    if (key === 'ArrowLeft' || key === 'ArrowRight') {
-        return all[index + (key === 'ArrowRight' ? 1 : -1)];
-    }
-    const center = (el) => {
+    const all = [...wallEl.value.querySelectorAll(STOPS)].map((el) => {
         const box = el.getBoundingClientRect();
-        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-    };
-    const at = center(from);
-    const sign = key === 'ArrowDown' ? 1 : -1;
+        return { el, x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    });
+    const at = all.find(({ el }) => el === from);
+    const sign = ['ArrowDown', 'ArrowRight'].includes(key) ? 1 : -1;
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        const order = [];
+        let row = [];
+        for (const stop of all.sort((a, b) => a.y - b.y)) {
+            if (row.length && stop.y - row[0].y > size.value.h / 2) {
+                order.push(...row.sort((a, b) => a.x - b.x));
+                row = [];
+            }
+            row.push(stop);
+        }
+        order.push(...row.sort((a, b) => a.x - b.x));
+        return order[order.indexOf(at) + sign]?.el;
+    }
     // 付箋は少し傾いていて、同じ段でも高さが数 px ずれる。それより離れた物だけを別の段とみなす
-    const far = (el) => (center(el).y - at.y) * sign;
-    const distance = (el) => far(el) * 10 + Math.abs(center(el).x - at.x);
-    return all.filter((el) => far(el) > 40).sort((a, b) => distance(a) - distance(b))[0];
+    const far = (stop) => (stop.y - at.y) * sign;
+    const distance = (stop) => far(stop) * 10 + Math.abs(stop.x - at.x);
+    return all.filter((stop) => far(stop) > size.value.level).sort((a, b) => distance(a) - distance(b))[0]?.el;
 }
 
 // ショートカットキー。開いた付箋の中のキーは AnswerNoteDialog、フォルダの中の上下は AnswerFolder が受ける。
@@ -204,23 +384,27 @@ function onKeydown(event) {
     if (mod || event.altKey || event.target.closest('input, textarea')) {
         return;
     }
+    if (event.shiftKey && (event.key === 'Enter' || STEPS[event.key])) {
+        moveByKey(event);
+        return;
+    }
     if (shortcutKey(event) === '?') {
         event.preventDefault();
         helpEl.value.show();
         return;
     }
     const arrow = arrowKey(event);
-    if (!arrow || (!wall.value.length && !folderOpen.value)) {
+    if (!arrow || (!left.value && !folderOpen.value)) {
         return;
     }
     event.preventDefault();
-    const from = event.target.closest('[data-note]');
+    const from = event.target.closest(STOPS);
     if (from) {
         noteToward(from, arrow)?.focus();
     } else if (folderOpen.value) {
         folderEl.value.focusSend();
     } else {
-        (noteEl(lastId) ?? wallEl.value.querySelector('[data-note]')).focus();
+        (noteEl(lastId) ?? wallEl.value.querySelector(STOPS)).focus();
     }
 }
 
@@ -231,13 +415,22 @@ function stopRepeat(event) {
     }
 }
 
-onMounted(() => document.addEventListener('keydown', onKeydown));
-onUnmounted(() => document.removeEventListener('keydown', onKeydown));
+onMounted(() => {
+    document.addEventListener('keydown', onKeydown);
+    document.addEventListener('pointerdown', rememberPress, true);
+});
+onUnmounted(() => {
+    document.removeEventListener('keydown', onKeydown);
+    document.removeEventListener('pointerdown', rememberPress, true);
+});
 </script>
 
 <template>
     <div
+        ref="boardEl"
         class="board"
+        data-drop="wall"
+        :style="{ '--w': `${size.w}px`, '--h': `${size.h}px`, '--tape': `${size.tape}px`, '--strip': `${size.strip}px` }"
         @keydown.capture="stopRepeat"
     >
         <p
@@ -269,6 +462,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown));
                 :sent="sent"
                 :sending="sending"
                 :message="folderOpen ? message : ''"
+                :over="over === 'folder'"
                 @toggle="toggleFolder"
                 @close="folderOpen = false"
                 @send="submit"
@@ -312,46 +506,77 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown));
                 </p>
 
                 <h2
-                    v-if="wall.length"
+                    v-if="left"
                     class="sr-only"
                 >
-                    質問 {{ wall.length }} 件
+                    質問 {{ left }} 件
                 </h2>
-                <ol
+                <div
                     ref="wallEl"
                     class="wall"
-                    @focusin="lastId = Number($event.target.dataset.note)"
+                    @click.capture="guard"
+                    @focusin="lastId = Number($event.target.dataset.note) || lastId"
                 >
-                    <li
-                        v-for="note in wall"
-                        :key="note.id"
-                        class="note"
-                        :class="{ dead: isDead(note) }"
-                        :style="{ viewTransitionName: `note-${note.id}` }"
+                    <button
+                        v-if="padNotes.length"
+                        type="button"
+                        class="pad"
+                        :class="{ lifted: dragging === 'pad' }"
+                        data-pad
+                        data-grab="pad"
+                        data-item="pad"
+                        @click="dealMore"
                     >
-                        <button
-                            type="button"
-                            :data-note="note.id"
-                            aria-haspopup="dialog"
-                            @click="open(note, $event)"
+                        <span class="question">{{ numberOf(padNotes[0]) }}．{{ padNotes[0].question }}</span>
+                        <b>残り {{ padNotes.length }} 件</b>
+                    </button>
+                    <ol
+                        ref="fieldEl"
+                        class="field"
+                        :style="{ height: `${height}px` }"
+                    >
+                        <template
+                            v-for="item in items"
+                            :key="item.key"
                         >
-                            <span
-                                v-if="isDead(note)"
-                                class="tag"
-                            >{{ TAGS[note.err] }}</span>
-                            <span class="question">{{ notes.indexOf(note) + 1 }}．{{ note.question }}</span>
-                            <span
-                                v-if="deadlines.length > 1 && !isDead(note)"
-                                class="until"
-                            >回答期限：{{ formatDeadline(note.expiresAt) }}</span>
-                            <span
-                                v-if="hasAnswer(note)"
-                                class="answer"
-                                data-answer
-                            ><span>{{ answerText(note) }}</span></span>
-                        </button>
-                    </li>
-                </ol>
+                            <li
+                                v-if="item.isGroup"
+                                class="group"
+                                :class="{ lifted: dragging === item.key, join: over === item.key }"
+                                :style="placeStyle(item)"
+                                :data-item="item.key"
+                            >
+                                <AnswerTape
+                                    :group-id="item.group.id"
+                                    :name="item.group.name"
+                                    @rename="(...args) => renameGroup(item, ...args)"
+                                />
+                                <ol>
+                                    <AnswerNote
+                                        v-for="(note, index) in item.notes"
+                                        :key="note.id"
+                                        :note="note"
+                                        :number="numberOf(note)"
+                                        :until="deadlineOf(note)"
+                                        :covered="index < item.notes.length - 1"
+                                        :class="{ lifted: dragging === `note:${note.id}` }"
+                                        @open="open"
+                                    />
+                                </ol>
+                            </li>
+                            <AnswerNote
+                                v-else
+                                :note="item.notes[0]"
+                                :number="numberOf(item.notes[0])"
+                                :until="deadlineOf(item.notes[0])"
+                                :class="{ lifted: dragging === item.key, join: over === item.key }"
+                                :style="placeStyle(item)"
+                                :data-item="item.key"
+                                @open="open"
+                            />
+                        </template>
+                    </ol>
+                </div>
             </div>
 
             <AnswerHelp ref="helpEl" />
@@ -436,92 +661,77 @@ h1 {
 }
 
 .wall {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr));
-    gap: 22px;
+    /* 付箋の重なりの順を、ボードの中に閉じる（フォルダや「？」の上に出さない） */
+    isolation: isolate;
 }
 
-.note {
+/* いちばん下の付箋より下にも置けるように、空きを残す */
+.field {
     position: relative;
-    display: flex;
-    min-height: 14rem;
-    background: var(--note);
-    box-shadow: 0 1px 0 #0002, 0 14px 14px -10px rgb(30 30 28 / 0.5);
+    box-sizing: content-box;
+    padding-bottom: 6rem;
 }
 
-.note:hover {
-    box-shadow: 0 1px 0 #0002, 0 20px 18px -10px rgb(30 30 28 / 0.6);
-}
-
-.note:nth-child(5n + 1) { rotate: -1.2deg; }
-.note:nth-child(5n + 2) { rotate: 0.9deg; }
-.note:nth-child(5n + 4) { rotate: 1.5deg; }
-.note:nth-child(5n) { rotate: -0.6deg; }
-
-.note::before {
-    content: '';
+.field > * {
     position: absolute;
-    inset: 0 0 auto;
-    height: 26px;
-    background: #00000012;
+}
+
+.group {
+    width: var(--w);
+}
+
+.wall :deep([data-grab]) {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.lifted {
+    opacity: 0.3;
+}
+
+.join {
+    outline: 5px solid #fff;
+    outline-offset: 3px;
+}
+
+/* つかんで運んでいる付箋の写し（useNoteDrag が足す） */
+.ghost {
+    position: fixed;
+    inset: 0 auto auto 0;
+    z-index: 30;
+    margin: 0;
+    rotate: 4deg !important;
     pointer-events: none;
 }
 
-.note.dead {
-    background: var(--dead);
-}
-
-.note button {
-    /* キーで移ったとき、右上のフォルダの下に隠れない位置まで動かす */
-    scroll-margin: 110px 0 24px;
+/* まだ並べていない付箋 */
+.pad {
     display: flex;
-    flex: 1;
     flex-direction: column;
     gap: 6px;
-    min-width: 0;
-    padding: 36px 14px 12px;
+    width: var(--w);
+    margin-bottom: 34px;
+    padding: 12px 14px;
+    background: var(--note);
+    box-shadow: 0 3px 0 var(--note), 0 4px 0 #0003, 0 8px 0 var(--note), 0 9px 0 #0003, 0 13px 0 var(--note), 0 26px 16px -8px rgb(30 30 28 / 0.5);
     font-weight: 700;
     line-height: 1.5;
     text-align: start;
     overflow-wrap: anywhere;
 }
 
-.note button:focus-visible {
-    outline-offset: -4px;
-}
-
-.question,
-.answer span {
+.pad .question {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 5;
-    white-space: pre-line;
+    -webkit-line-clamp: 2;
 }
 
-.until {
-    font-size: 0.8125rem;
-}
-
-.tag {
+.pad b {
     align-self: start;
     padding: 0 8px;
     background: #fff;
-    font-size: 0.875rem;
-}
-
-.answer {
-    z-index: 1;
-    margin: auto -2px 4px 10px;
-    padding: 8px 10px;
-    background: var(--answer);
-    box-shadow: 0 1px 0 #0002, 0 7px 8px -5px rgb(30 30 28 / 0.56);
-    font: var(--hand);
-    rotate: 1.4deg;
-}
-
-.answer span {
-    -webkit-line-clamp: 3;
 }
 
 @media (max-width: 860px) {
@@ -535,20 +745,6 @@ h1 {
 
     h1 {
         font-size: 1.5rem;
-    }
-
-    .wall {
-        grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
-        gap: 14px;
-    }
-
-    .note {
-        min-height: 13.25rem;
-    }
-
-    .note button {
-        padding-inline: 10px;
-        font-size: 0.9375rem;
     }
 }
 </style>

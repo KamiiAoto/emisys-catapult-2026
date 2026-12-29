@@ -2,7 +2,7 @@
 // 直す場所（6-2 の locations）。ファイルと、その行のコード。GitHub から取り込んだときは、同じ行を GitHub で開ける。
 // リンクは、その場所を見つけた取込み（5-7）のリポジトリとコミットから作る（この画面のコードと同じ中身の行が開く）。
 // zip の取込みや、取込みを読めなかったときは、リンクだけ出さない
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useApiGet } from '../../composables/useApiGet';
 import { githubLineUrl } from '../../utils/githubUrl';
 import UiIcon from '../ui/UiIcon.vue';
@@ -31,8 +31,37 @@ function showChosen() {
     list.value?.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest' });
 }
 onMounted(showChosen);
-// 狭い画面では、取込みを読めて「GitHub で開く」が出ると、上の場所の高さが伸びて下へずれるので、もう一度だけ動かす
-watch(data, showChosen, { flush: 'post', once: true });
+// 狭い画面では、取込みを読めて「GitHub で開く」が出ると、上の場所の高さが伸びて下へずれるので、もう一度だけ動かす。
+// 取込みが遅れて届くまでに、開発者が画面を触っていたら、選んだ場所へは動かさず、今いる欄を同じ高さに残す
+// （質問を書いている途中に、書いている欄が画面の外へ出ないように）
+const TOUCHES = ['pointerdown', 'keydown', 'wheel', 'touchmove'];
+let touched = false;
+let shownAt = 0;
+function onTouch() {
+    touched = true;
+    stopWatching();
+}
+function stopWatching() {
+    TOUCHES.forEach((name) => window.removeEventListener(name, onTouch, true));
+}
+onMounted(() => {
+    shownAt = window.scrollY;
+    TOUCHES.forEach((name) => window.addEventListener(name, onTouch, { capture: true, passive: true }));
+});
+onBeforeUnmount(stopWatching);
+watch(data, async () => {
+    stopWatching();
+    const active = document.activeElement;
+    const top = active?.getBoundingClientRect().top;
+    // スクロールバーをつかんで動かしたときは、上の操作のどれも届かないので、位置でも見る
+    const moved = touched || Math.abs(window.scrollY - shownAt) > 1;
+    await nextTick();
+    if (!moved) {
+        showChosen();
+    } else if (active?.isConnected) {
+        window.scrollBy(0, active.getBoundingClientRect().top - top);
+    }
+}, { once: true });
 </script>
 
 <template>

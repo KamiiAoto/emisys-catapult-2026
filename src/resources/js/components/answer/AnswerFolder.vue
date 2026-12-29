@@ -14,6 +14,8 @@ const props = defineProps({
     sent: { type: Array, required: true },
     sending: { type: Boolean, required: true },
     message: { type: String, required: true },
+    // 付箋を、この上まで運んできている
+    over: { type: Boolean, required: true },
 });
 const name = defineModel('name', { type: String, required: true });
 const emit = defineEmits(['toggle', 'close', 'send', 'back', 'view']);
@@ -98,12 +100,13 @@ onUnmounted(() => {
         <div
             ref="rootEl"
             class="corner"
+            data-drop="folder"
         >
             <button
                 ref="buttonEl"
                 type="button"
                 class="folder"
-                :class="{ full: ready, calling }"
+                :class="{ full: ready, calling, over }"
                 :aria-expanded="open"
                 aria-controls="answer-folder"
                 aria-keyshortcuts="Control+Enter Meta+Enter"
@@ -255,6 +258,11 @@ onUnmounted(() => {
 .folder.calling {
     outline: 3px dashed var(--note);
     outline-offset: -7px;
+}
+
+.folder.over {
+    outline: 6px solid var(--note);
+    scale: 1.12;
 }
 
 .folder b {
