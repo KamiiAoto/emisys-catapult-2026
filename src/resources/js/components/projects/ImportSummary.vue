@@ -45,6 +45,20 @@ watch(() => props.item.id, () => {
                     class="text-blue-700 hover:underline"
                 >新しい仮置き {{ item.new_kari_count }} 個</RouterLink>）</template>
             </span>
+            <!-- コードを直して取り込み直すと、自動で「修正済み」になる。いくつなったかを、その場で見せる -->
+            <span
+                v-if="item.fixed_kari_count"
+                class="inline-flex items-center gap-1"
+            >
+                <UiIcon
+                    name="check"
+                    class="text-green-700"
+                />
+                <RouterLink
+                    :to="{ name: 'karis.index', params: { project: item.project_id }, query: { status: 'fixed' } }"
+                    class="text-blue-700 hover:underline"
+                >修正済みになった仮置き {{ item.fixed_kari_count }} 個</RouterLink>
+            </span>
         </div>
 
         <p

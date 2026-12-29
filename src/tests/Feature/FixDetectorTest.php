@@ -8,6 +8,7 @@ use App\Enums\KariStatusCause;
 use App\Models\Import;
 use App\Models\Kari;
 use App\Models\Project;
+use App\Models\User;
 use App\Queries\KariWarnings;
 use App\Services\FixDetector;
 use App\Services\GithubRepository;
@@ -74,6 +75,33 @@ class FixDetectorTest extends TestCase
             // 修正済みには警告を付けない（K3）
             $this->assertSame([], KariWarnings::of($kari->fresh() ?? $kari));
         }
+    }
+
+    #[Test]
+    public function 取込みの結果に_その回に修正済みになった仮置きの数を返す(): void
+    {
+        $user = User::factory()->create();
+        $this->project->members()->attach($user);
+        $this->actingAs($user);
+        // ほかのプロジェクトで、同じ時に修正済みになった物は数えない
+        $other = Kari::factory()->create(['status' => KariStatus::Answered]);
+
+        $first = $this->importFrom($this->sample('marked'));
+        $this->answer('Q-001', 'Q-002', 'Q-003');
+        // 開発者が自分で「修正済み」にした物は、取込みの数に入れない
+        $this->kari('Q-003')->changeStatus(KariStatus::Fixed, KariStatusCause::Manual, $user);
+        $other->changeStatus(KariStatus::Fixed, KariStatusCause::Import);
+        $second = $this->importFrom($this->sample('fixed'), [$first->id => $this->changes($this->sample('marked'), $this->sample('fixed'))]);
+        $this->travel(1)->minutes();
+        // 後で取り消しても、その回の数は変えない
+        $this->kari('Q-001')->changeStatus(KariStatus::Answered, KariStatusCause::Manual, $user);
+        $third = $this->importFrom($this->sample('fixed'));
+
+        $this->getJson("/api/imports/{$second->id}")->assertOk()->assertJsonPath('data.fixed_kari_count', 2);
+        $this->getJson("/api/projects/{$this->project->id}/imports")
+            ->assertOk()
+            ->assertJsonPath('data.*.id', [$third->id, $second->id, $first->id])
+            ->assertJsonPath('data.*.fixed_kari_count', [0, 2, 0]);
     }
 
     #[Test]

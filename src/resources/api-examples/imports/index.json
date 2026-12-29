@@ -10,6 +10,7 @@
       "imported_by": { "id": 2, "name": "開発 花子" },
       "marker_count": 0,
       "new_kari_count": 0,
+      "fixed_kari_count": 0,
       "warnings": [],
       "error_message": "",
       "created_at": "2026-12-09T16:00:00+09:00"
@@ -24,6 +25,7 @@
       "imported_by": { "id": 1, "name": "開発 太郎" },
       "marker_count": 8,
       "new_kari_count": 0,
+      "fixed_kari_count": 1,
       "warnings": [
         { "type": "duplicate_code", "code": "Q-003", "file": "public/reserve.js", "line": 3 },
         { "type": "invalid_format", "file": "public/reserve.js", "line": 12 }
@@ -41,6 +43,7 @@
       "imported_by": { "id": 1, "name": "開発 太郎" },
       "marker_count": 10,
       "new_kari_count": 10,
+      "fixed_kari_count": 0,
       "warnings": [],
       "error_message": "",
       "created_at": "2026-12-08T10:05:00+09:00"
@@ -55,6 +58,7 @@
       "imported_by": { "id": 1, "name": "開発 太郎" },
       "marker_count": 0,
       "new_kari_count": 0,
+      "fixed_kari_count": 0,
       "warnings": [],
       "error_message": "リポジトリが見つからないか、見る権限がありません。URL と、取り込む人が GitHub でそのリポジトリを開けるかを確認してください。開ける時は、このアプリにログインし直してから、もう一度取り込んでください。",
       "created_at": "2026-12-08T10:02:00+09:00"

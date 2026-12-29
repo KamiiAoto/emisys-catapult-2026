@@ -456,6 +456,7 @@ const inputClass = 'mt-1.5 block w-full rounded border-0 px-3 py-2 text-sm ring-
                                 class="flex flex-wrap items-center gap-x-3"
                             >
                                 <span>目印 {{ item.marker_count }} 個<template v-if="item.new_kari_count">（新しい仮置き {{ item.new_kari_count }} 個）</template></span>
+                                <span v-if="item.fixed_kari_count">修正済みになった仮置き {{ item.fixed_kari_count }} 個</span>
                                 <span
                                     v-if="item.warnings.length"
                                     class="inline-flex items-center gap-1 text-amber-900"
