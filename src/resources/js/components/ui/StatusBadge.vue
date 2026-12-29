@@ -1,10 +1,11 @@
 <script setup>
 // 状態のバッジ。言葉と色は constants/status.js から取る。
 // 例：<StatusBadge kind="kari" value="answered" />  →「回答済み・未修正」
-//     <StatusBadge kind="warning" value="marker_removed" />
-// 表に無い値が来たときは、値をそのまま灰色で出す（値が増えても画面が壊れないように）。
+//     <StatusBadge kind="warning" value="marker_removed" />  → ⚠ 目印が消えた（状態と見分けられるように、警告だけは面を付けずに印を付ける）
+// 表に無い値が来たときは、値をそのまま灰色で出す。警告だけは、印を付けて黄色で出す（値が増えても画面が壊れないように）。
 import { computed } from 'vue';
 import { STATUS_KINDS } from '../../constants/status';
+import UiIcon from './UiIcon.vue';
 
 const props = defineProps({
     kind: {
@@ -28,6 +29,15 @@ const item = computed(() => STATUS_KINDS[props.kind][props.value] ?? { label: pr
 
 <template>
     <span
+        v-if="kind === 'warning'"
+        class="inline-flex items-center gap-1 text-xs font-medium"
+        :class="item.tone === 'red' ? 'text-red-700' : 'text-amber-900'"
+    >
+        <UiIcon name="warning" />
+        {{ item.label }}
+    </span>
+    <span
+        v-else
         class="inline-flex items-center whitespace-nowrap rounded px-2 py-0.75 text-xs font-medium"
         :class="TONES[item.tone]"
     >

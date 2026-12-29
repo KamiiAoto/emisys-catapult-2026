@@ -114,6 +114,20 @@ class ProjectApiTest extends TestCase
     }
 
     #[Test]
+    public function url_は_https_から始まり空白の無い物だけを受け付ける(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        foreach (['https://github.com/acme/reservation app', 'http://github.com/acme/app', 'ftp://example.com/app', 'github.com/acme/app'] as $url) {
+            $this->postJson('/api/projects', ['name' => '会議室の予約アプリ', 'repository_url' => $url])
+                ->assertUnprocessable()
+                ->assertJsonPath('errors.repository_url', ['https:// から始まる URL を、空白を入れずに入力してください。']);
+        }
+
+        $this->assertDatabaseCount('projects', 0);
+    }
+
+    #[Test]
     public function 説明と_url_は省くと空文字で返る(): void
     {
         $me = User::factory()->create();
