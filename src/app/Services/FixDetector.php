@@ -23,7 +23,7 @@ class FixDetector
     public const MAX_COMPARES = 3;
 
     /** 自動で「修正済み」にしたときの履歴のメモ（docs/api.md 2 章） */
-    public const NOTE = '取込みで、回答の後に仮置きの行が書き換えられ、目印も消えたので、修正済みにした';
+    public const NOTE = '回答の後に、この仮置きのコードが変わり、目印も消えていたため、自動で「修正済み」にしました';
 
     public function __construct(private readonly GithubRepository $github) {}
 

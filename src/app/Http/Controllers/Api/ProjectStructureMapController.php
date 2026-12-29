@@ -9,6 +9,7 @@ use App\Http\Resources\KariDetailResource;
 use App\Http\Resources\ProjectStructureMapResource;
 use App\Models\GraphKariLink;
 use App\Models\GraphReviewCandidate;
+use App\Models\GraphRun;
 use App\Models\Import;
 use App\Models\Kari;
 use App\Models\KariLocation;
@@ -16,6 +17,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Queries\KariDetails;
 use App\Queries\ProjectStructureMapQuery;
+use App\Services\AdoptionEvidence;
 use App\Support\Graph\GraphInputException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -92,6 +94,13 @@ class ProjectStructureMapController extends Controller
         $user = $request->user();
 
         $result = DB::transaction(function () use ($project, $candidate, $data, $user): array {
+            // 採番を案件内で直列化。G6 の imports → graph_runs 順を守り、通常読取りは待機後に開始する。
+            Project::query()->lockForUpdate()->findOrFail($project->id);
+            $latestImport = Import::query()
+                ->where('project_id', $project->id)
+                ->where('status', 'succeeded')
+                ->orderByDesc('id')
+                ->lockForUpdate()->first();
             $cand = GraphReviewCandidate::query()
                 ->with('graphRun.import')
                 ->whereKey($candidate)
@@ -107,12 +116,8 @@ class ProjectStructureMapController extends Controller
             }
 
             $import = $cand->graphRun->import;
-            $latestImport = Import::query()
-                ->where('project_id', $project->id)
-                ->where('status', 'succeeded')
-                ->orderByDesc('id')
-                ->first();
-            if ($latestImport === null || (int) $latestImport->id !== (int) $import->id || $latestImport->commit_sha !== $import->commit_sha) {
+            if ($latestImport === null || (int) $latestImport->id !== (int) $import->id || $latestImport->commit_sha !== $import->commit_sha
+                || GraphRun::latestPublished($import->id)?->id !== $cand->graph_run_id) {
                 return ['status' => 409, 'message' => '古い取込み版の候補です。最新版の取込みから確認・採用してください。'];
             }
 
@@ -125,9 +130,19 @@ class ProjectStructureMapController extends Controller
                 return ['status' => 200, 'kari' => $existing];
             }
 
+            if ($cand->overlap_reason === 'adopted_reconciled') {
+                $linked = $project->karis()->where('source_type', Kari::SOURCE_CANDIDATE_ADOPTED)
+                    ->where('code', $cand->overlaps_kari_code)->first();
+                if ($linked === null || AdoptionEvidence::candidate($linked, $import, $cand->graphRun)?->id !== $cand->id) {
+                    throw ValidationException::withMessages(['candidate' => '採用済み候補との対応を確認できません。']);
+                }
+
+                return ['status' => 200, 'kari' => $linked];
+            }
+
             $max = 0;
             foreach ($project->karis()->pluck('code') as $code) {
-                if (preg_match('/^C-(\d{3})$/', $code, $m) === 1) {
+                if (preg_match('/^C-(\d{3,})$/', $code, $m) === 1) {
                     $max = max($max, (int) $m[1]);
                 }
             }

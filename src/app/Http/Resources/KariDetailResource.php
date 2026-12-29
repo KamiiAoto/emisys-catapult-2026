@@ -2,12 +2,13 @@
 
 namespace App\Http\Resources;
 
-use App\Models\GraphReviewCandidate;
+use App\Models\GraphRun;
 use App\Models\Kari;
 use App\Models\KariStatusHistory;
 use App\Models\Question;
 use App\Queries\KariDetails;
 use App\Queries\KariWarnings;
+use App\Services\AdoptionEvidence;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\DB;
@@ -88,9 +89,18 @@ class KariDetailResource extends JsonResource
             return null;
         }
 
-        $cand = $kari->source_candidate_id !== null
-            ? GraphReviewCandidate::query()->find($kari->source_candidate_id)
-            : null;
+        $cand = null;
+        if ($kari->source_type === Kari::SOURCE_CANDIDATE_ADOPTED) {
+            $import = $kari->project->latestSucceededImport;
+            $run = $import ? GraphRun::latestPublished($import->id) : null;
+            if (! $import || ! $run || $latestLoc->import_id !== $import->id) {
+                return null;
+            }
+            $cand = AdoptionEvidence::candidate($kari, $import, $run);
+            if (! $cand) {
+                return null;
+            }
+        }
 
         $link = DB::table('graph_kari_links')
             ->where('kari_location_id', $latestLoc->id)

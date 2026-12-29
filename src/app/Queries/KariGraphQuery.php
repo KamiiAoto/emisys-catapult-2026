@@ -85,7 +85,7 @@ class KariGraphQuery
                     return Adapter::unavailable('processing', $snapshot);
                 }
                 if ($run->status === 'failed') {
-                    return Adapter::unavailable('failed', $snapshot, 'グラフの生成に失敗しました。');
+                    return Adapter::unavailable('failed', $snapshot, 'グラフを作れませんでした。');
                 }
                 if (
                     $run->status !== 'succeeded'

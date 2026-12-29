@@ -2616,7 +2616,10 @@ function impactOutcomeLabel(outcome) {
                                             {{ pr.role_source === 'synthetic_pretrain' ? '人工教師' : '開発者確認済み' }}
                                         </span>
                                     </div>
-                                    <div class="flex flex-wrap gap-1 text-[10px] text-slate-700">
+                                    <div
+                                        v-if="pr.candidate_disposition"
+                                        class="flex flex-wrap gap-1 text-[10px] text-slate-700"
+                                    >
                                         <span class="rounded bg-white px-1.5 py-0.5">採否: {{ DISPOSITION_LABELS[pr.candidate_disposition] || pr.candidate_disposition }}</span>
                                         <span class="rounded bg-white px-1.5 py-0.5">仕様: {{ SPEC_LABELS[pr.spec_decision_status] || pr.spec_decision_status }}</span>
                                         <span class="rounded bg-white px-1.5 py-0.5">反映: {{ REFLECTION_LABELS[pr.code_reflection_status] || pr.code_reflection_status }}</span>
@@ -2638,29 +2641,31 @@ function impactOutcomeLabel(outcome) {
                                         >
                                             役立たなかった
                                         </button>
-                                        <select
-                                            v-model="roleCorrectionDrafts[pr.id]"
-                                            class="rounded border border-slate-300 bg-white px-1 py-0.5 text-[10px]"
-                                        >
-                                            <option value="">
-                                                役割を訂正…
-                                            </option>
-                                            <option
-                                                v-for="(label, key) in ROLE_LABELS"
-                                                :key="key"
-                                                :value="key"
+                                        <template v-if="pr.can_edit === true">
+                                            <select
+                                                v-model="roleCorrectionDrafts[pr.id]"
+                                                class="rounded border border-slate-300 bg-white px-1 py-0.5 text-[10px]"
                                             >
-                                                {{ label }}
-                                            </option>
-                                        </select>
-                                        <button
-                                            type="button"
-                                            class="rounded border border-indigo-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50"
-                                            :disabled="roleCorrectionSavingId === pr.id || !roleCorrectionDrafts[pr.id]"
-                                            @click="correctPrecedentRole(pr.id)"
-                                        >
-                                            訂正保存
-                                        </button>
+                                                <option value="">
+                                                    役割を訂正…
+                                                </option>
+                                                <option
+                                                    v-for="(label, key) in ROLE_LABELS"
+                                                    :key="key"
+                                                    :value="key"
+                                                >
+                                                    {{ label }}
+                                                </option>
+                                            </select>
+                                            <button
+                                                type="button"
+                                                class="rounded border border-indigo-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50"
+                                                :disabled="roleCorrectionSavingId === pr.id || !roleCorrectionDrafts[pr.id]"
+                                                @click="correctPrecedentRole(pr.id)"
+                                            >
+                                                訂正保存
+                                            </button>
+                                        </template>
                                     </div>
                                 </div>
                             </template>

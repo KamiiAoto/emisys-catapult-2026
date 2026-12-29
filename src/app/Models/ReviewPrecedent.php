@@ -90,6 +90,14 @@ class ReviewPrecedent extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    public function canEditInProject(?int $projectId): bool
+    {
+        return $projectId !== null
+            && (int) $this->project_id === $projectId
+            && ! $this->is_synthetic
+            && $this->role_source === 'human';
+    }
+
     protected function casts(): array
     {
         return [

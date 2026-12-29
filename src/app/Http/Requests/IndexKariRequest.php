@@ -47,7 +47,7 @@ class IndexKariRequest extends FormRequest
     {
         return [
             'warning.in' => 'warning は 0 か 1 にしてください。',
-            'q.max' => '探す文字は 255 文字までにしてください。',
+            'q.max' => '検索する言葉は 255 文字までにしてください。',
         ];
     }
 

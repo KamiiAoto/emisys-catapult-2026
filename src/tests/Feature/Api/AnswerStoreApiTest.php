@@ -16,6 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\AssertsApiExample;
 use Tests\Concerns\SendsQuestion;
+use Tests\Concerns\UsesAnswerLink;
 use Tests\TestCase;
 
 /**
@@ -26,6 +27,7 @@ class AnswerStoreApiTest extends TestCase
     use AssertsApiExample;
     use RefreshDatabase;
     use SendsQuestion;
+    use UsesAnswerLink;
 
     #[Test]
     public function 選択肢と自由記述で答えると_質問は閉じ_仮置きは回答済みになる(): void
@@ -33,7 +35,7 @@ class AnswerStoreApiTest extends TestCase
         [$question, $token, $options] = $this->sentQuestion();
 
         $this->assertGuest();
-        $response = $this->postJson("/api/answer/{$token}", [
+        $response = $this->postAnswer($token, $question->id, [
             'question_option_id' => $options[1]->id,
             'body' => '土日も同じです。',
             'respondent_name' => '山田',
@@ -58,14 +60,14 @@ class AnswerStoreApiTest extends TestCase
     #[Test]
     public function 選択肢だけ_自由記述だけでも答えられ_空の項目は空文字で返す(): void
     {
-        [, $token, $options] = $this->sentQuestion();
-        $this->postJson("/api/answer/{$token}", ['question_option_id' => $options[0]->id])
+        [$question, $token, $options] = $this->sentQuestion();
+        $this->postAnswer($token, $question->id, ['question_option_id' => $options[0]->id])
             ->assertCreated()
             ->assertJsonPath('data.body', '')
             ->assertJsonPath('data.respondent_name', '');
 
-        [, $token2] = $this->sentQuestion();
-        $this->postJson("/api/answer/{$token2}", ['body' => '決めていません。'])
+        [$question2, $token2] = $this->sentQuestion();
+        $this->postAnswer($token2, $question2->id, ['body' => '決めていません。'])
             ->assertCreated()
             ->assertJsonPath('data.option_label', '')
             ->assertJsonPath('data.option_body', '');
@@ -76,7 +78,7 @@ class AnswerStoreApiTest extends TestCase
     {
         [$question, $token] = $this->sentQuestion();
 
-        $this->postJson("/api/answer/{$token}", ['question_option_id' => null, 'body' => '  ', 'respondent_name' => '山田'])
+        $this->postAnswer($token, $question->id, ['question_option_id' => null, 'body' => '  ', 'respondent_name' => '山田'])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['question_option_id', 'body']);
 
@@ -90,10 +92,10 @@ class AnswerStoreApiTest extends TestCase
         [$question, $token] = $this->sentQuestion();
         [, , $otherOptions] = $this->sentQuestion();
 
-        $this->postJson("/api/answer/{$token}", ['question_option_id' => $otherOptions[0]->id])
+        $this->postAnswer($token, $question->id, ['question_option_id' => $otherOptions[0]->id])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['question_option_id']);
-        $this->postJson("/api/answer/{$token}", ['question_option_id' => 999999])
+        $this->postAnswer($token, $question->id, ['question_option_id' => 999999])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['question_option_id']);
 
@@ -105,15 +107,15 @@ class AnswerStoreApiTest extends TestCase
     {
         [$question, $token, $options] = $this->sentQuestion();
 
-        $this->postJson("/api/answer/{$token}", ['question_option_id' => $options[0]->id])->assertCreated();
-        $this->postJson("/api/answer/{$token}", ['body' => 'やっぱり B'])
+        $this->postAnswer($token, $question->id, ['question_option_id' => $options[0]->id])->assertCreated();
+        $this->postAnswer($token, $question->id, ['body' => 'やっぱり B'])
             ->assertStatus(410)
             ->assertJsonPath('reason', 'answered');
 
         $this->assertSame(1, Answer::count());
         $this->assertSame(1, $question->kari->statusHistories()->where('cause', KariStatusCause::Answered)->count());
-        // 回答の後は 8-1 も開けない
-        $this->getJson("/api/answer/{$token}")->assertStatus(410)->assertJsonPath('reason', 'answered');
+        // 回答した質問は 8-1 に出ない。リンクは使える
+        $this->getAnswerForm($token)->assertOk()->assertJsonPath('data.questions', []);
     }
 
     /**
@@ -130,7 +132,7 @@ class AnswerStoreApiTest extends TestCase
             Question::whereKey($question->id)->update(['status' => QuestionStatus::Closed]);
         });
 
-        $this->postJson("/api/answer/{$token}", ['body' => 'やっぱり B'])
+        $this->postAnswer($token, $question->id, ['body' => 'やっぱり B'])
             ->assertStatus(410)
             ->assertJsonPath('reason', 'answered');
     }
@@ -144,7 +146,7 @@ class AnswerStoreApiTest extends TestCase
         [$question, $token] = $this->sentQuestion();
         $this->beforeLock(fn () => Question::whereKey($question->id)->update(['status' => QuestionStatus::Closed]));
 
-        $this->postJson("/api/answer/{$token}", ['body' => '答え'])
+        $this->postAnswer($token, $question->id, ['body' => '答え'])
             ->assertStatus(410)
             ->assertJsonPath('reason', 'closed');
 
@@ -158,7 +160,7 @@ class AnswerStoreApiTest extends TestCase
         [$question, $token] = $this->sentQuestion();
         $question->update(['status' => QuestionStatus::Closed]);
 
-        $this->postJson("/api/answer/{$token}", ['body' => '答え'])
+        $this->postAnswer($token, $question->id, ['body' => '答え'])
             ->assertStatus(410)->assertJsonPath('reason', 'closed');
         $this->assertSame(0, Answer::count());
     }
@@ -166,10 +168,10 @@ class AnswerStoreApiTest extends TestCase
     #[Test]
     public function 期限が切れたら_中身が空でも_422_より先に_410_expired(): void
     {
-        [, $token] = $this->sentQuestion();
+        [$question, $token] = $this->sentQuestion();
         $this->travel(AnswerLink::EXPIRES_IN_DAYS + 1)->days();
 
-        $this->postJson("/api/answer/{$token}", [])
+        $this->postAnswer($token, $question->id, [])
             ->assertStatus(410)->assertJsonPath('reason', 'expired');
         $this->assertSame(0, Answer::count());
     }
@@ -177,7 +179,47 @@ class AnswerStoreApiTest extends TestCase
     #[Test]
     public function 無いリンクは_404(): void
     {
-        $this->postJson('/api/answer/'.str_repeat('a', 64), ['body' => '答え'])->assertNotFound();
+        [$question] = $this->sentQuestion();
+
+        $this->postAnswer(str_repeat('a', 64), $question->id, ['body' => '答え'])->assertNotFound();
+        $this->assertSame(0, Answer::count());
+    }
+
+    /**
+     * リンクで答えられるのは、そのプロジェクトの送った質問だけ。中身が空でも、422 より先に 404
+     */
+    #[Test]
+    public function ほかのプロジェクトの質問と下書きと無い質問は_404(): void
+    {
+        [$question, $token] = $this->sentQuestion();
+        [$other] = $this->sentQuestion();
+        $draft = Question::factory()->create([
+            'kari_id' => Kari::factory()->state(['project_id' => $question->kari->project_id]),
+            'status' => QuestionStatus::Draft,
+        ]);
+
+        foreach ([$other->id, $draft->id, 999999] as $id) {
+            $this->postAnswer($token, $id, ['body' => '答え'])
+                ->assertNotFound()->assertJsonPath('message', 'この質問は見つかりません。');
+            $this->postAnswer($token, $id, [])->assertNotFound();
+        }
+        // 整数に入らない番号でも 500 にしない
+        $this->postAnswer($token, '99999999999999999999', ['body' => '答え'])->assertNotFound();
+        $this->assertSame(0, Answer::count());
+        $this->assertSame(QuestionStatus::Sent, $other->refresh()->status);
+    }
+
+    #[Test]
+    public function 一つに答えた後も_同じリンクで残りに答えられる(): void
+    {
+        [$first, $token] = $this->sentQuestion();
+        [$second] = $this->sentQuestion($first->kari->project);
+
+        $this->postAnswer($token, $first->id, ['body' => '1 つ目'])->assertCreated();
+        $this->assertSame([$second->id], $this->getAnswerForm($token)->assertOk()->json('data.questions.*.id'));
+        $this->postAnswer($token, $second->id, ['body' => '2 つ目'])->assertCreated();
+
+        $this->assertSame([$first->id => '1 つ目', $second->id => '2 つ目'], Answer::pluck('body', 'question_id')->all());
     }
 
     #[Test]
@@ -194,10 +236,10 @@ class AnswerStoreApiTest extends TestCase
         ])->assertCreated();
         $question = $kari->questions()->sole();
         $url = $this->sendQuestion($me, $question)->assertOk()->json('data.answer_url');
-        $token = substr($url, strrpos($url, '/') + 1);
+        $token = self::answerTokenIn($url);
 
         $this->app['auth']->forgetGuards();
-        $this->postJson("/api/answer/{$token}", ['question_option_id' => $question->options()->where('label', 'A')->value('id')])
+        $this->postAnswer($token, $question->id, ['question_option_id' => $question->options()->where('label', 'A')->value('id')])
             ->assertCreated();
 
         $this->actingAs($me)->getJson("/api/questions/{$question->id}")
@@ -226,27 +268,26 @@ class AnswerStoreApiTest extends TestCase
     }
 
     /**
-     * 送った質問（選択肢 A・B）と、そのリンクの文字
+     * 送った質問（選択肢 A・B）と、そのプロジェクトのリンクの文字
      *
      * @return array{Question, string, list<QuestionOption>}
      */
-    private function sentQuestion(): array
+    private function sentQuestion(?Project $project = null): array
     {
-        $link = AnswerLink::issue();
-        $kari = Kari::factory()->create(['status' => KariStatus::Asked]);
+        $project ??= Project::factory()->create();
+        $kari = Kari::factory()->create(['project_id' => $project->id, 'status' => KariStatus::Asked]);
         $kari->statusHistories()->create(['to_status' => KariStatus::Asked, 'cause' => KariStatusCause::QuestionSent]);
         $question = Question::factory()->create([
             'kari_id' => $kari->id,
             'status' => QuestionStatus::Sent,
             'sent_at' => now(),
-            'answer_token_hash' => $link->hash,
-            'answer_token_expires_at' => $link->expiresAt,
+            'answer_token_expires_at' => AnswerLink::expiresAt(),
         ]);
         $options = [
             $question->options()->create(['label' => 'A', 'body' => '15 分', 'sort_order' => 0]),
             $question->options()->create(['label' => 'B', 'body' => '30 分', 'sort_order' => 1]),
         ];
 
-        return [$question, $link->token, $options];
+        return [$question, (string) $project->answer_token, $options];
     }
 }

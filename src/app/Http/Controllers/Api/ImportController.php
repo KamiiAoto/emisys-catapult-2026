@@ -50,10 +50,10 @@ class ImportController extends Controller
 
         $url = filled($data['repository_url'] ?? null) ? trim($data['repository_url']) : $project->repository_url;
         if (blank($url)) {
-            throw ValidationException::withMessages(['repository_url' => '取り込む GitHub のリポジトリの URL を入れてください。']);
+            throw ValidationException::withMessages(['repository_url' => '取り込む GitHub のリポジトリの URL を入力してください。']);
         }
         if (GithubRepository::parse($url) === null) {
-            throw ValidationException::withMessages(['repository_url' => 'GitHub のリポジトリの URL（https://github.com/持ち主/名前）を入れてください。']);
+            throw ValidationException::withMessages(['repository_url' => 'GitHub のリポジトリの URL（https://github.com/持ち主/名前）を入力してください。']);
         }
 
         /** @var User $user */

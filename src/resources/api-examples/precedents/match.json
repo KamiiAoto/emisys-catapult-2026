@@ -1,0 +1,97 @@
+{
+  "data": {
+    "status": "matched",
+    "query_structure": {
+      "origin_kind": "class_const",
+      "match_kind": "direct",
+      "operator_family": "range_bound",
+      "value_kind": "integer",
+      "usage_shape": "numeric_threshold",
+      "value_role": "unknown",
+      "evidence_pattern": "undecided",
+      "version_relation": "same_version_match",
+      "target_version": "v2",
+      "target_scope": "warehouse"
+    },
+    "match_count": 1,
+    "matched_precedents": [
+      {
+        "id": 1,
+        "can_edit": false,
+        "title": "共有パターン #1",
+        "score": 18,
+        "base_score": 14,
+        "feedback_adjustment": 4,
+        "max_score": 16,
+        "ranking_change_note": "構造スコア 14 ＋ 評価補正 +4（役立った 2 / 役立たなかった 0）→ 総合 18［上位表示（高評価実績）］",
+        "match_reasons": [
+          "origin_kind:class_const",
+          "match_kind:direct",
+          "usage_shape:numeric_threshold",
+          "operator_family:range_bound",
+          "value_kind:integer",
+          "evidence_pattern:undecided",
+          "version_relation:same_version_match",
+          "aux_predicted_role:upper_limit(+2)"
+        ],
+        "matched_structure": {
+          "origin_kind": "class_const",
+          "match_kind": "direct",
+          "operator_family": "range_bound",
+          "value_kind": "integer",
+          "usage_shape": "numeric_threshold",
+          "value_role": "upper_limit",
+          "evidence_pattern": "undecided",
+          "version_relation": "same_version_match"
+        },
+        "feedback_summary": {
+          "helpful_count": 2,
+          "not_helpful_count": 0,
+          "net_feedback": 2,
+          "adjustment": 4,
+          "presentation_status": "recommended",
+          "recent_history": [
+            {
+              "id": 2,
+              "verdict": "helpful",
+              "source_candidate_id": 2,
+              "created_at": "2026-12-29T15:51:09+09:00"
+            }
+          ]
+        },
+        "effective_evidence_types": [
+          "同版仕様書"
+        ],
+        "conditions_to_verify": [
+          "正式な上限値と単位を確認する"
+        ],
+        "question_pattern": "正式な値・単位・適用条件を教えてください。",
+        "is_synthetic": false,
+        "role_source": "human",
+        "is_reference_pattern_only": true,
+        "facts_transferable": false,
+        "auto_confirmed": false,
+        "auto_excluded": false,
+        "requires_human_confirmation": true
+      }
+    ],
+    "next_checks": [
+      {
+        "kind": "evidence",
+        "text": "根拠確認: 同版仕様書（今回の対象版・対象範囲で照合）"
+      },
+      {
+        "kind": "condition",
+        "text": "正式な上限値と単位を確認する"
+      },
+      {
+        "kind": "question_pattern",
+        "text": "質問形式の参考: 正式な値・単位・適用条件を教えてください。"
+      }
+    ],
+    "facts_transferable": false,
+    "auto_confirmed": false,
+    "auto_excluded": false,
+    "requires_human_confirmation": true
+  }
+}
