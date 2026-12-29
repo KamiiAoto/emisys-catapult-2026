@@ -28,8 +28,8 @@ class KariGraphQuery
 
     private const FAILED_OUT_OF_SCOPE_TEXT = 'この仮置きがあるファイルは、グラフの対象外です。グラフになるのは、いちばん上の app フォルダの、すぐ下にある PHP のファイルだけです。';
 
-    /** グラフにする範囲（coverage_detail.scope）と、その範囲に入るパス */
-    private const SCOPE_PATTERNS = ['app/*.php' => '~\Aapp/[^/]*\.php\z~', 'app/**/*.php' => '~\Aapp/.+\.php\z~'];
+    /** グラフにする範囲（coverage_detail.scope）と、その範囲に入るパス。.blade.php は、どちらの範囲でも読まない */
+    private const SCOPE_PATTERNS = ['app/*.php' => '~\Aapp/[^/]*(?<!(?i:\.blade))\.php\z~', 'app/**/*.php' => '~\Aapp/.+(?<!(?i:\.blade))\.php\z~'];
 
     /**
      * @param  array<string, mixed>  $options
@@ -142,7 +142,8 @@ class KariGraphQuery
         $has = static fn (string $key): bool => in_array($path, array_column((array) ($detail[$key] ?? []), 'path'), true);
 
         return match (true) {
-            $has('failed_paths') => self::FAILED_UNREAD_TEXT,
+            // 読めたファイルが 1 つも無くて失敗した時だけ（ほかのファイルからグラフを作れたのに、保存などで失敗した時は、読めなかったせいではない）
+            $has('failed_paths') && ($detail['parsed_paths'] ?? null) === [] => self::FAILED_UNREAD_TEXT,
             // 上限で読まなかったファイルは、どの一覧にも入らないので、範囲でも見る
             $has('excluded_paths'), $has('unsupported'), self::isOutsideScope($json, $path) => self::FAILED_OUT_OF_SCOPE_TEXT,
             default => self::FAILED_TEXT,
