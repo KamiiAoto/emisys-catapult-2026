@@ -377,7 +377,7 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 返る（200）：例＝[`imports/show.json`](../src/resources/api-examples/imports/show.json)。途中・失敗も同じ形（[`imports/store.json`](../src/resources/api-examples/imports/store.json)）。
 
 - `source_type`：`git`（GitHub の URL から。GitHub API で読んだときも `git`＝DB 設計の `imports.source_type` の値）か `zip`。`source`：URL かファイル名。`commit_sha`：GitHub から読んだコミット。GitHub からコードを読み終えた（zip を受け取って展開した）後に取込みが失敗しても残る（どのコミットで失敗したかが分かるように。K2 #113）。`zip` のときと、GitHub からコードを読み終える（zip を受け取って展開する）前に失敗したとき、時間切れで失敗にしたときは `""`。
-- `marker_count`：その回に見つかった目印の数。`new_kari_count`：その回に初めて見つかった番号（新しく作った仮置き）の数。途中・失敗は 0。
+- `marker_count`：その回に見つかった目印の数。`new_kari_count`：その回に初めて見つかった番号（新しく作った仮置き）の数。`fixed_kari_count`：その回に、取込みで「修正済み」になった仮置きの数（後で取り消しても減らない）。途中・失敗は 0。
 - `warnings`：読み取りの警告（DB の `imports.warnings`）。形は `docs/marker.md`（PR #54）の「警告」と同じ（`type`・`file`・`line`。`code` は、番号が読めた警告にだけ付く）。並びもそのまま（`file` の順・同じファイルの中は `line` の順）。K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file`・`unsupported_file` と、K2 が足す `removal_unclear`（`code`・`file`・`line` 付き）が入る（DB 設計 §4 の 6）。`unsupported_file` は、1 つのファイルで同じ番号につき 1 つだけ入る。この警告だけでは仮置きを作らない（#212）。画面は、プロジェクトの画面に「書式に合わない目印があります」のように出す。
 - `error_message`：失敗した理由（画面にそのまま出す文。DB の `imports.error_message`）。失敗でなければ `""`。
 
@@ -807,3 +807,4 @@ AI を使わずに下書きを作る。
 | 2026-12-25 | O3 #36 で、お客様の回答の API（8-1・8-2）に、同じ IP から 1 分に 300 回までの上限を付けた。超えたら 429 |
 | 2026-12-25 | K1 #212 で、5-7 の `warnings` に `unsupported_file`（読まない種類のファイルに目印がある）と、2章の仮置きの警告に `unsupported_file`（要確認）を足した |
 | 2026-12-29 | #232（#219 のサブ Issue）で、7-4 の返事から `answer_url` を外した（回答リンクは 5-3 で見る）。リンクがまだ無いプロジェクトのリンクは、5-3 を呼んだときだけ作る。5-8 は、画面が見ていたリンク（`answer_url`）を送る形にし、今のリンクと違えば 409 にした |
+| 2026-12-29 | 5-5〜5-7 の取込みの結果に、`fixed_kari_count`（その回に「修正済み」になった仮置きの数）を足した |
