@@ -1,3 +1,15 @@
+// 箱に入る長さ（幅 200・字の大きさ 11）
+const LABEL_MAX = 28;
+// 長い名前は真ん中を省く（クラス名の頭と、メソッド名の終わりで見分ける）
+const middle = (text) => (text.length > LABEL_MAX ? `${text.slice(0, 11)}…${text.slice(-16)}` : text);
+const tail = (text) => (text.length > LABEL_MAX ? `…${text.slice(1 - LABEL_MAX)}` : text);
+
+/** 箱の中に出す名前（id => 名前）。入りきらない名前は、名前空間を省く。それで同じ字になる箱どうしは、省く前の名前の終わりの方を出す */
+export function nodeLabels(nodes) {
+    const short = nodes.map(({ name }) => (name.length > LABEL_MAX ? middle(name.split('\\').pop()) : name));
+    return new Map(nodes.map((node, i) => [node.id, short.indexOf(short[i]) === short.lastIndexOf(short[i]) ? short[i] : tail(node.name)]));
+}
+
 // G5 isolated prototype. No graph mutation or semantic inference.
 export function graphLayout(data) {
     if (!data || !Array.isArray(data.nodes) || !Array.isArray(data.edges)) throw new Error('invalid graph');
