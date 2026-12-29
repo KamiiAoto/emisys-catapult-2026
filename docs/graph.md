@@ -394,3 +394,30 @@ G5（#39）はD担当（田中）が、部分グラフAPIと独立したVue描�
  
 ### G0（#11）の受入条件
 Issue #11 の完了条件に従い、**本書の内容について A 担当（DB）および B 担当（仮置きプログラム）の両名から「この仕様で実装できる」と合意が得られたこと**をもって G0 の受入条件とする（本 PR は仕様レビュー用の初稿であり、合意完了まで Issue #11 は閉じない）。
+
+---
+
+## 7. 全体コード構造マップと G8 逆方向影響探索（PR #218 実装同期）
+
+既存の仮置き詳細の部分グラフ（`GET /api/karis/{kari}/graph`、G5）とは別に、リポジトリ全体から確認すべき箇所を俯瞰する読取り専用ビュー（`GET /api/projects/{project}/structure-map` / `StructureMapPage.vue`）を実装した。
+
+### 7.1 保存済みデータの再利用と fail-closed
+- 取込み完了後（`ImportedGraphLinker`）に保存された `graph_runs` / `graph_nodes` / `graph_edges` / `graph_kari_links` / `graph_review_candidates` のみを読み取り、閲覧時にソースファイルを再解析しない（`source_parsed_on_read: false`）。
+- 最新の取込みが `processing` / `failed` / `not_generated` の場合は空グラフと明示状態を返し、**旧版を最新版として表示しない（fail-closed）**。過去版は `import_id` を明示指定した場合のみ返す。
+- `candidate_scan_status` が `not_analyzed` の場合は `candidates: null` とし、解析済み 0 件（`candidates: []`）と区別する。
+
+### 7.2 出現位置の区別・ファイル構造表示
+- 既知 KARI の選択・ハイライト・詳細表示・詳細画面遷移はすべて `location_id` をキーに識別する（同じ `code` が複数箇所に出現する場合も互いに混同せず、同一 `code` の全出現を切り替えられる）。
+- `FILE` ノード直下に **複数クラス** または **トップレベル関数（`FUNCTION`）のみ** が存在する場合も全クラス・全関数を描画し、ノード選択時に親クラスを必要に応じて展開して該当 SVG 要素へスクロール移動する。
+
+### 7.3 既存 G8（`GraphExplorer`）による影響可能性表示と呼出方向／影響方向の分離
+- `ProjectStructureMapQuery` は、保存済みの `graph_nodes`・`graph_edges` から `GraphResult` を構築し、既存 `App\MosaicCode\Graph\Traversal\GraphExplorer` を `TraversalMode::BackwardReachability`・`TraversalDirection::Backward`・`RelationType::Calls` で実行する。
+- **呼出方向と影響方向を混同しない**：
+  - **呼出方向（`CALLS` 辺の向き）**: `caller_to_callee`（呼出元 → 呼出先）。例：C4 `CancellationPolicy::fee()` が `$this->canCancel()` を呼ぶため、辺は `fee() → canCancel()`。
+  - **影響方向（G8 逆方向到達性）**: `callee_to_caller`（被呼出側の変更 → 呼出元への影響可能性）。例：C4 で **`Q-004`（`canCancel()`）を選ぶと、逆方向到達により `Q-005`（`fee()`, `depth: 1`）への影響可能性を明示する**。
+- クラス定数（例：`Q-001` の `SLOT_MINUTES`）は `enclosing_fallback` で `CLASS` に粗粒度接続するため、`METHOD` 単位の `CALLS` 辺は直接付与されず、存在しない影響辺は捏造しない。
+
+### 7.4 未リンク比較候補（`counts_as_new`）の注意点
+- G3 抽出器は `self::定数` の比較式を出現単位（`start_offset` / `end_offset` / `operator` / `side`）で抽出し、G7 参照検証（`g7_verified = true`）を通過した候補のみを `candidates` に表示する。
+- 既存 KARI との重複判定は目印直後の 1 行に記録された定数名・行番号で行うため、**`counts_as_new = true` は「未リンクの比較候補」であり、新規仮置きの確定ではない**。
+- 例：C4 `marked/app/ReservationRules.php` では、`// KARI(Q-002): 営業時間を聞いていないので、ひとまず 9 時〜18 時にしている` の直下にある `OPEN_HOUR` だけが既知 KARI `Q-002` の重複として紐付く。続く `CLOSE_HOUR` は同じ `Q-002` の説明範囲に含まれる定数だが `knownConstByFile` に乗らないため `counts_as_new = true` で計上される。したがって **`Q-002` の `CLOSE_HOUR` は新規仮置きの実例としては扱わない**。

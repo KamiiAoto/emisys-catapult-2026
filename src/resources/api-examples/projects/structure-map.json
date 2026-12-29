@@ -1,0 +1,399 @@
+{
+  "data": {
+    "id": "project-1-import-1",
+    "label": "Import #1 (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)",
+    "source_parsed_on_read": false,
+    "is_latest_import": true,
+    "analysis_status": "succeeded",
+    "error_message": "",
+    "project": {
+      "id": 1,
+      "name": "会議室の予約アプリ"
+    },
+    "import": {
+      "id": 1,
+      "status": "succeeded",
+      "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "warnings": [],
+      "error_message": null,
+      "created_at": "2026-12-23T10:00:00+09:00"
+    },
+    "snapshot": {
+      "project_id": 1,
+      "import_id": 1,
+      "graph_run_id": 1,
+      "revision": "aaaaaaaaaaaa",
+      "full_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "extractor_version": "g1-import-1"
+    },
+    "coverage": {
+      "status": "partial",
+      "scope": "app/*.php",
+      "parsed_paths": [
+        "app/CancellationPolicy.php",
+        "app/PriceCalculator.php",
+        "app/Reservation.php",
+        "app/ReservationRules.php"
+      ],
+      "unsupported": [
+        {
+          "path": "database/schema.sql",
+          "reason": "non_php_out_of_mvp_scope"
+        }
+      ],
+      "excluded_paths": [],
+      "failed_paths": [],
+      "unresolved_references": [
+        {
+          "path": "app/ReservationRules.php",
+          "line": 39,
+          "expression": "$reservation->startsAt->format('G')",
+          "reason": "unresolved_target"
+        }
+      ],
+      "truncated": false,
+      "diagnostics": []
+    },
+    "kari_scan": {
+      "status": "completed",
+      "count": 10
+    },
+    "candidate_scan": {
+      "status": "completed",
+      "count": 4,
+      "new_distinct_count": 1,
+      "overlap_kari_count": 2,
+      "duplicate_same_site_count": 1,
+      "g7_rejected_count": 0
+    },
+    "counts": {
+      "known_kari_total": 10,
+      "known_kari_in_scope": 7,
+      "known_kari_out_of_scope": 3,
+      "candidate_total": 4,
+      "candidate_new_count": 1,
+      "candidate_overlap_count": 2,
+      "candidate_duplicate_count": 1,
+      "g7_rejected_count": 0
+    },
+    "nodes": [
+      {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "db_id": 1,
+        "type": "FILE",
+        "name": "app/CancellationPolicy.php",
+        "displayName": "CancellationPolicy.php",
+        "path": "app/CancellationPolicy.php",
+        "start_line": 1,
+        "end_line": 29,
+        "group": "app/CancellationPolicy.php",
+        "quote_lines": [],
+        "origin": "saved-graph-db",
+        "backward_impact": {
+          "engine": "g8_graph_explorer",
+          "mode": "backward_reachability",
+          "relation": "CALLS",
+          "call_direction": "caller_to_callee",
+          "impact_direction": "callee_to_caller",
+          "outcome": "undetermined_due_to_partial_source",
+          "truncated": false,
+          "impacted_nodes": [],
+          "impacted_karis": []
+        }
+      },
+      {
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "db_id": 3,
+        "type": "METHOD",
+        "name": "Sample\\ReservationApp\\CancellationPolicy::canCancel",
+        "displayName": "canCancel()",
+        "path": "app/CancellationPolicy.php",
+        "start_line": 12,
+        "end_line": 18,
+        "group": "app/CancellationPolicy.php",
+        "quote_lines": [],
+        "origin": "saved-graph-db",
+        "parentId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "backward_impact": {
+          "engine": "g8_graph_explorer",
+          "mode": "backward_reachability",
+          "relation": "CALLS",
+          "call_direction": "caller_to_callee",
+          "impact_direction": "callee_to_caller",
+          "outcome": "found",
+          "truncated": false,
+          "impacted_nodes": [
+            {
+              "node_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "display_name": "fee()",
+              "name": "Sample\\ReservationApp\\CancellationPolicy::fee",
+              "type": "METHOD",
+              "path": "app/CancellationPolicy.php",
+              "depth": 1,
+              "kari_codes": [
+                "Q-005"
+              ],
+              "kari_location_ids": [
+                5
+              ]
+            }
+          ],
+          "impacted_karis": [
+            {
+              "location_id": 5,
+              "kari_id": 5,
+              "code": "Q-005",
+              "description": "期限を過ぎたときのキャンセル料が分からないので、ひとまず料金の 50% にしている",
+              "node_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "display_name": "fee()",
+              "depth": 1,
+              "line": 27
+            }
+          ]
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "db_id": 1,
+        "source": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "source_db_id": 1,
+        "target": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "target_db_id": 2,
+        "type": "CONTAINS",
+        "status": "confirmed",
+        "origin": "parser",
+        "site": null
+      },
+      {
+        "id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "db_id": 2,
+        "source": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "source_db_id": 4,
+        "target": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "target_db_id": 3,
+        "type": "CALLS",
+        "status": "confirmed",
+        "origin": "parser",
+        "site": {
+          "path": "app/CancellationPolicy.php",
+          "line": 22
+        }
+      }
+    ],
+    "karis": [
+      {
+        "location_id": 4,
+        "kari_id": 4,
+        "code": "Q-004",
+        "file": "app/CancellationPolicy.php",
+        "line": 15,
+        "marker_line": 14,
+        "snippet": "        $deadline = $reservation->startsAt->modify('-1 day')->setTime(23, 59, 59);",
+        "snippet_hash": "2222222222222222222222222222222222222222222222222222222222222222",
+        "description": "キャンセルの期限が分からないので、ひとまず利用日の前日の 23:59 までにしている",
+        "marker_present": true,
+        "context_lines": [
+          {
+            "line": 15,
+            "text": "        $deadline = $reservation->startsAt->modify('-1 day')->setTime(23, 59, 59);"
+          }
+        ],
+        "node_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "node_db_id": 3,
+        "link_status": "linked",
+        "match_level": "direct",
+        "precision": "method",
+        "basis": "exact_containing_node",
+        "reason": null,
+        "question_prompt": null,
+        "origin": "saved-kari-link-db",
+        "backward_impact": {
+          "engine": "g8_graph_explorer",
+          "mode": "backward_reachability",
+          "relation": "CALLS",
+          "call_direction": "caller_to_callee",
+          "impact_direction": "callee_to_caller",
+          "outcome": "found",
+          "truncated": false,
+          "impacted_nodes": [
+            {
+              "node_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "display_name": "fee()",
+              "name": "Sample\\ReservationApp\\CancellationPolicy::fee",
+              "type": "METHOD",
+              "path": "app/CancellationPolicy.php",
+              "depth": 1,
+              "kari_codes": [
+                "Q-005"
+              ],
+              "kari_location_ids": [
+                5
+              ]
+            }
+          ],
+          "impacted_karis": [
+            {
+              "location_id": 5,
+              "kari_id": 5,
+              "code": "Q-005",
+              "description": "期限を過ぎたときのキャンセル料が分からないので、ひとまず料金の 50% にしている",
+              "node_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "display_name": "fee()",
+              "depth": 1,
+              "line": 27
+            }
+          ]
+        }
+      },
+      {
+        "location_id": 8,
+        "kari_id": 8,
+        "code": "Q-008",
+        "file": "database/schema.sql",
+        "line": 13,
+        "marker_line": 12,
+        "snippet": "    phone VARCHAR(20) NULL,",
+        "snippet_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+        "description": "連絡先の電話番号を必須にするか分からないので、ひとまず任意（NULL 可）にしている",
+        "marker_present": true,
+        "context_lines": [
+          {
+            "line": 13,
+            "text": "    phone VARCHAR(20) NULL,"
+          }
+        ],
+        "node_id": null,
+        "node_db_id": null,
+        "link_status": "out_of_scope",
+        "match_level": null,
+        "precision": null,
+        "basis": "declared_scope_exclusion",
+        "reason": "unsupported_language",
+        "question_prompt": null,
+        "origin": "saved-kari-link-db",
+        "backward_impact": {
+          "engine": "g8_graph_explorer",
+          "mode": "backward_reachability",
+          "relation": "CALLS",
+          "call_direction": "caller_to_callee",
+          "impact_direction": "callee_to_caller",
+          "outcome": "not_applicable",
+          "truncated": false,
+          "impacted_nodes": [],
+          "impacted_karis": []
+        }
+      }
+    ],
+    "candidates": [
+      {
+        "id": "grc:1",
+        "file": "app/ReservationRules.php",
+        "start_line": 42,
+        "end_line": 42,
+        "start_offset": 1100,
+        "end_offset": 1116,
+        "constant_name": "OPEN_HOUR",
+        "token": "self::OPEN_HOUR",
+        "operator": "<",
+        "side": "right",
+        "enclosing_scope": "method:Sample\\ReservationApp\\ReservationRules::errors",
+        "enclosing_node_id": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+        "full_line_quote": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {",
+        "context_lines": [
+          {
+            "line": 42,
+            "text": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {"
+          }
+        ],
+        "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "status": "review_candidate",
+        "is_candidate_only": true,
+        "confirmed_kari": false,
+        "g7_verified": true,
+        "g7_outcome": "candidate",
+        "g7_classification": "candidate",
+        "g7_request_binding": "5555555555555555555555555555555555555555555555555555555555555555",
+        "overlaps_kari_code": "Q-002",
+        "overlap_reason": "same_constant_kari_overlap",
+        "counts_as_new": false,
+        "site_group_key": "app/ReservationRules.php:42:OPEN_HOUR",
+        "origin": "g3-self-const-extractor-pr201",
+        "evidence_note": "G7 参照検証済み（outcome=candidate）。既知KARI Q-002 と重複（same_constant_kari_overlap）のため新規仮置きとして数えません。"
+      },
+      {
+        "id": "grc:2",
+        "file": "app/ReservationRules.php",
+        "start_line": 42,
+        "end_line": 42,
+        "start_offset": 1132,
+        "end_offset": 1148,
+        "constant_name": "CLOSE_HOUR",
+        "token": "self::CLOSE_HOUR",
+        "operator": ">",
+        "side": "right",
+        "enclosing_scope": "method:Sample\\ReservationApp\\ReservationRules::errors",
+        "enclosing_node_id": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+        "full_line_quote": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {",
+        "context_lines": [
+          {
+            "line": 42,
+            "text": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {"
+          }
+        ],
+        "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "status": "review_candidate",
+        "is_candidate_only": true,
+        "confirmed_kari": false,
+        "g7_verified": true,
+        "g7_outcome": "candidate",
+        "g7_classification": "candidate",
+        "g7_request_binding": "5555555555555555555555555555555555555555555555555555555555555555",
+        "overlaps_kari_code": null,
+        "overlap_reason": null,
+        "counts_as_new": true,
+        "site_group_key": "app/ReservationRules.php:42:CLOSE_HOUR",
+        "origin": "g3-self-const-extractor-pr201",
+        "evidence_note": "G7 参照検証済み（outcome=candidate）の未リンク比較候補（新規仮置き確定ではない）。目印直後の1行のみを既存KARIと照合するため、同じ目印の説明がカバーする関連定数も含まれうる。confirmed_kari=false。"
+      },
+      {
+        "id": "grc:3",
+        "file": "app/ReservationRules.php",
+        "start_line": 42,
+        "end_line": 42,
+        "start_offset": 1165,
+        "end_offset": 1181,
+        "constant_name": "CLOSE_HOUR",
+        "token": "self::CLOSE_HOUR",
+        "operator": "===",
+        "side": "right",
+        "enclosing_scope": "method:Sample\\ReservationApp\\ReservationRules::errors",
+        "enclosing_node_id": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+        "full_line_quote": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {",
+        "context_lines": [
+          {
+            "line": 42,
+            "text": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {"
+          }
+        ],
+        "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "status": "review_candidate",
+        "is_candidate_only": true,
+        "confirmed_kari": false,
+        "g7_verified": true,
+        "g7_outcome": "candidate",
+        "g7_classification": "candidate",
+        "g7_request_binding": "5555555555555555555555555555555555555555555555555555555555555555",
+        "overlaps_kari_code": null,
+        "overlap_reason": "same_site_duplicate_candidate",
+        "counts_as_new": false,
+        "site_group_key": "app/ReservationRules.php:42:CLOSE_HOUR",
+        "origin": "g3-self-const-extractor-pr201",
+        "evidence_note": "G7 参照検証済み（outcome=candidate）。同一ファイル・同一行・同一定数の別比較式のため、新規件数へ二重計上せず出現位置を保持しています。"
+      }
+    ]
+  }
+}

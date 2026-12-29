@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *
  * @property array<string, mixed>|null $coverage_detail
  */
-#[Fillable(['import_id', 'status', 'extractor_version', 'coverage_status', 'coverage_detail'])]
+#[Fillable(['import_id', 'status', 'extractor_version', 'coverage_status', 'coverage_detail', 'candidate_scan_status'])]
 class GraphRun extends Model
 {
     /** @use HasFactory<GraphRunFactory> */
@@ -50,6 +50,14 @@ class GraphRun extends Model
     public function kariLinks(): HasMany
     {
         return $this->hasMany(GraphKariLink::class);
+    }
+
+    /**
+     * @return HasMany<GraphReviewCandidate, $this>
+     */
+    public function reviewCandidates(): HasMany
+    {
+        return $this->hasMany(GraphReviewCandidate::class);
     }
 
     protected function casts(): array

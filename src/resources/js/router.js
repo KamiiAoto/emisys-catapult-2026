@@ -31,6 +31,12 @@ const routes = [
         meta: { title: 'プロジェクトの詳細' },
     },
     {
+        path: '/projects/:project/structure-map',
+        name: 'projects.structure-map',
+        component: () => import('./pages/StructureMapPage.vue'),
+        meta: { title: 'コード構造マップ' },
+    },
+    {
         path: '/projects/:project/karis',
         name: 'karis.index',
         component: () => import('./pages/KarisPage.vue'),
