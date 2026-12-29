@@ -912,6 +912,7 @@ const inputClass = 'mt-1.5 block w-full rounded border-0 bg-white px-3 py-2 text
                             v-if="graphOpened"
                             v-model:chosen-id="chosenLocationId"
                             :kari-id="kariId"
+                            :project-id="kari.project_id"
                             :locations="kari.locations"
                         />
                     </div>
