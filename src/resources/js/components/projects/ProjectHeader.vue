@@ -12,7 +12,7 @@ watch(me, () => {
 
 <script setup>
 // プロジェクトの中の画面（仮置き一覧・取り込み・メンバー・構造マップ）の上に出す、名前とタブ。
-// お客様用の回答ページの URL も、どのタブからでもコピーできるように、ここに出す
+// お客様用の回答ページの URL も、どのタブからでもコピー・作り直しできるように、ここに出す
 // タブは、どれも URL のあるリンク：仮置き＝/projects/1/karis・取り込み＝/projects/1・メンバー＝/projects/1?tab=members・構造マップ＝/projects/1/structure-map
 // 取り込み中（importing）は、「取り込み」のタブの日付の代わりに、回る印を出す。渡すのは取り込みの結果を見張っている画面（ProjectPage）だけ。
 // 仮置き一覧は見張っていないので渡さない（渡すと、終わった後も回り続ける）
@@ -96,8 +96,10 @@ const tabs = computed(() => {
                 </div>
                 <AnswerLink
                     :key="shown.id"
+                    :project-id="shown.id"
+                    :project-name="shown.name"
                     :url="shown.answer_url"
-                    class="mt-4 md:mt-0 md:max-w-72 md:shrink-0 lg:max-w-88"
+                    class="mt-4 md:mt-0 md:max-w-88 md:shrink-0"
                 />
             </template>
         </div>
