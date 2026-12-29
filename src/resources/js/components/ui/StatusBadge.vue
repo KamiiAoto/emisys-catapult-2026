@@ -16,11 +16,11 @@ const props = defineProps({
 });
 
 const TONES = {
-    gray: 'bg-gray-100 text-gray-800 ring-gray-300',
-    blue: 'bg-blue-50 text-blue-800 ring-blue-300',
-    amber: 'bg-amber-50 text-amber-900 ring-amber-300',
-    green: 'bg-green-50 text-green-800 ring-green-300',
-    red: 'bg-red-50 text-red-800 ring-red-300',
+    gray: 'bg-gray-100 text-gray-800',
+    blue: 'bg-blue-100 text-blue-800',
+    amber: 'bg-amber-100 text-amber-900',
+    green: 'bg-green-100 text-green-800',
+    red: 'bg-red-100 text-red-800',
 };
 
 const item = computed(() => STATUS_KINDS[props.kind][props.value] ?? { label: props.value, tone: 'gray' });
@@ -28,7 +28,7 @@ const item = computed(() => STATUS_KINDS[props.kind][props.value] ?? { label: pr
 
 <template>
     <span
-        class="inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset"
+        class="inline-flex items-center whitespace-nowrap rounded px-2 py-0.75 text-xs font-medium"
         :class="TONES[item.tone]"
     >
         {{ item.label }}

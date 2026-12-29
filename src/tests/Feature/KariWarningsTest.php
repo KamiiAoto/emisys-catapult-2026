@@ -154,6 +154,30 @@ class KariWarningsTest extends TestCase
     }
 
     #[Test]
+    public function 目印が読まない種類のファイルにしか無ければ_unsupported_file(): void
+    {
+        $this->importFrom($this->tree(['a.js' => "// KARI(Q-001): 仮\nf();\n// KARI(Q-002): 仮\ng();\n"]));
+        $this->importFrom($this->tree([
+            // Q-002 は、コードだけ元の場所に残っていても「目印だけ消えた」にしない
+            'a.js' => "g();\n",
+            'a.html' => "<script>\n// KARI(Q-001): 仮\nf();\n// KARI(Q-002): 仮\ng();\n</script>\n",
+        ]));
+
+        $this->assertSame(['unsupported_file'], $this->warnings('Q-001'));
+        $this->assertSame(['unsupported_file'], $this->warnings('Q-002'));
+    }
+
+    #[Test]
+    public function 読める場所に目印があれば_読まない種類のファイルに同じ番号があっても警告しない(): void
+    {
+        $files = ['a.js' => "// KARI(Q-001): 仮\nf();\n", 'manual.html' => "<p>KARI(Q-001) の説明</p>\n"];
+        $this->importFrom($this->tree($files));
+        $this->importFrom($this->tree($files));
+
+        $this->assertSame([], $this->warnings('Q-001'));
+    }
+
+    #[Test]
     public function 前回の場所のファイルが読めなければ_unreadable_file(): void
     {
         $this->importFrom($this->tree(['app/a.php' => "<?php\n// KARI(Q-001): 仮\nf();\n"]));

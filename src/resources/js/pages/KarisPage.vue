@@ -12,7 +12,7 @@ import BaseButton from '../components/ui/BaseButton.vue';
 import DataTable from '../components/ui/DataTable.vue';
 import StatusBadge from '../components/ui/StatusBadge.vue';
 import { useApiGet } from '../composables/useApiGet';
-import { KARI_STATUS } from '../constants/status';
+import { KARI_STATUS, questionStatus } from '../constants/status';
 import { formatDateTime } from '../utils/datetime';
 import { kariAdvice } from '../utils/kariAdvice';
 
@@ -141,7 +141,7 @@ function openKari(row, event) {
 <template>
     <section class="space-y-6">
         <BackLink :to="{ name: 'projects.index' }">
-            プロジェクト一覧に戻る
+            プロジェクト一覧
         </BackLink>
 
         <header>
@@ -158,7 +158,7 @@ function openKari(row, event) {
 
         <div
             v-if="nextCode"
-            class="rounded bg-white p-4 text-sm ring-1 ring-gray-200"
+            class="card p-4 text-sm"
         >
             <p>
                 次の番号の目安：<span class="font-mono text-base font-semibold">{{ nextCode }}</span>
@@ -173,7 +173,7 @@ function openKari(row, event) {
             </p>
         </div>
 
-        <div class="space-y-3 rounded bg-white p-4 ring-1 ring-gray-200">
+        <div class="card space-y-3 p-4">
             <fieldset>
                 <legend class="text-sm font-medium">
                     状態で絞る（いくつでも選べます）
@@ -329,6 +329,7 @@ function openKari(row, event) {
                         class="text-gray-500"
                     >—</span>
                 </template>
+                <!-- 一覧の API（6-1）は、終わった質問に回答が来たかを返さない。取り下げると仮置きは「未質問」に戻るので、仮置きの状態で見分ける -->
                 <template #cell-latest_question="{ row }">
                     <RouterLink
                         v-if="row.latest_question"
@@ -337,7 +338,7 @@ function openKari(row, event) {
                     >
                         <StatusBadge
                             kind="question"
-                            :value="row.latest_question.status"
+                            :value="questionStatus(row.latest_question.status, row.status !== 'unasked')"
                         />
                         <span class="text-xs">見る</span>
                     </RouterLink>

@@ -4,12 +4,14 @@ use App\Http\Controllers\Api\AnswerController;
 use App\Http\Controllers\Api\ImportController;
 use App\Http\Controllers\Api\KariController;
 use App\Http\Controllers\Api\KariGraphController;
+use App\Http\Controllers\Api\ProjectAnswerLinkController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectMemberController;
 use App\Http\Controllers\Api\ProjectStructureMapController;
 use App\Http\Controllers\Api\QuestionController;
 use App\Http\Controllers\Auth\SessionController;
 use Illuminate\Support\Facades\Route;
+use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 
 // URL の頭に /api が付く（bootstrap/app.php）。API の約束は docs/api.md。
 // ログインした後は Sanctum の SPA 認証（セッションのクッキー）。ログインしていなければ 401。
@@ -22,6 +24,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/projects', [ProjectController::class, 'store']);
     Route::get('/projects/{project}', [ProjectController::class, 'show']);
     Route::post('/projects/{project}/members', [ProjectMemberController::class, 'store']);
+
+    // docs/api.md 5-8（#231）
+    Route::post('/projects/{project}/answer-link', [ProjectAnswerLinkController::class, 'store']);
 
     // docs/api.md 5-5〜5-7（K2 #30）
     Route::post('/projects/{project}/imports', [ImportController::class, 'store']);
@@ -49,5 +54,7 @@ Route::middleware('auth:sanctum')->group(function () {
 });
 
 // docs/api.md 8 章（B6 #25・B5 #24）。お客様はログインしないので、auth の外に置く
-Route::get('/answer/{token}', [AnswerController::class, 'show']);
-Route::post('/answer/{token}', [AnswerController::class, 'store']);
+// リンクの文字は、アクセスログに残らないように、URL でなく X-Answer-Token ヘッダーで受け取る（#244）
+// throttle:answer：同じ IP からの回数の上限（AppServiceProvider）。ここにルートを足すときは OpenApiRoutesTest も直す
+Route::get('/answer', [AnswerController::class, 'show'])->middleware('throttle:answer')->withoutMiddleware(EnsureFrontendRequestsAreStateful::class);
+Route::post('/answer/questions/{question}', [AnswerController::class, 'store'])->whereNumber('question')->middleware('throttle:answer');

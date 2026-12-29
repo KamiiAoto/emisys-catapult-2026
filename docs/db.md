@@ -55,6 +55,8 @@ erDiagram
         text description "説明（空でもよい）"
         string repository_url "GitHub のリポジトリの URL（空でもよい。取り込むときに入れられる）"
         bigint created_by FK "users"
+        text answer_token "お客様用の回答 URL のトークン（暗号化して保存。後から見せるため）"
+        char answer_token_hash UK "回答 URL のトークンの SHA-256（URL から探すため）"
     }
     imports {
         bigint id PK
@@ -113,8 +115,8 @@ erDiagram
         bigint created_by FK "users"
         bigint sent_by FK "users（送信＝承認。送るまで空）"
         datetime sent_at "送信日時（送るまで空）"
-        char answer_token_hash UK "回答 URL のトークンの SHA-256（送るまで空）"
-        datetime answer_token_expires_at "回答 URL の期限（送るまで空）"
+        char answer_token_hash UK "使わない（質問ごとの URL をやめた。#231。前の値が残っている行がある）"
+        datetime answer_token_expires_at "質問の期限（送るまで空）"
     }
     question_options {
         bigint id PK
@@ -257,7 +259,7 @@ erDiagram
 |---|---|---|
 | `users` | 開発者（お客様はログインしないので入らない）。GitHub でログインした人と、そのトークン | B1 #20 |
 | `project_user` | プロジェクトのメンバー。役割は持たない。作った人も入れる | B2 #21 |
-| `projects` | お客様の案件。取り込む GitHub のリポジトリ | B2 #21 |
+| `projects` | お客様の案件。取り込む GitHub のリポジトリと、お客様用の回答 URL | B2 #21・#231 |
 | `imports` | 取込み 1 回ごとの記録（成功も失敗も残す） | K2 #30 |
 | `karis` | 仮置き（目印の番号 1 つにつき 1 行） | B3 #22 |
 | `kari_locations` | 取込みごとの、目印の場所・抜粋・ハッシュ | K2 #30・K3 #31 |
@@ -277,6 +279,7 @@ erDiagram
 |---|---|---|
 | `users` | `unique(github_id)`、`unique(email)`、索引 `github_login` | 1 つの GitHub のアカウントに 1 人。パスワードの列は持たない（§7）。`email` は空（NULL）でもよい（GitHub に確かめたメールが 1 つもない人がいるため。NULL は一意の比べる対象にならないので、何行あってもよい）。`github_login` は表示用で、次にログインするまで古い名前のままになる。GitHub のユーザー名は変えられ、ほかの人が後から使うこともあるので一意にしない。メンバーを名前で足すとき（API 5-4）は `github_login` では探さず、GitHub にその名前の今の持ち主の id を聞き、`github_id` で探す（Issue #90・PR #92。索引 `github_login` は残っているが、探すのには使っていない） |
 | `project_user` | 主キー `(project_id, user_id)` | プロジェクトを作ったときに、作った人の行も作る |
+| `projects` | `unique(answer_token_hash)` | 回答 URL はプロジェクトに 1 つ。作ったときに入れる。2 列とも空にできるのは、列を足す前からある行（マイグレーションで作る）と、本番の切り替え中に前の版が作った行（詳細を開くか質問を送ったときに作る）のため |
 | `karis` | `unique(project_id, code)`、索引 `(project_id, status)` | 番号はプロジェクトの中で一意。`first_import_id` は空にできない（仮置きは必ず取込みから生まれる） |
 | `kari_status_histories` | 索引 `(kari_id, created_at)` | 状態を変える処理は 1 か所（例：`Kari::changeStatus()`）にまとめ、そこで必ず 1 行足す |
 | `kari_locations` | 索引 `(import_id, kari_id)`。一意なし | 同じ取込みに同じ仮置きが 2 行ありうる（同じ番号が 2 か所＝`duplicate_code`） |
@@ -322,14 +325,14 @@ erDiagram
    - 警告（`no_snippet`・`code` のある `invalid_format`）にしか出てこない新しい番号も、`karis` を作る（要確認を画面に出すため。`docs/marker.md` 6 章）。場所の行（`kari_locations`）は作らないので、API の `locations` は `[]` になる。
 4. 仮置きごとに、前回（その仮置きの `kari_locations` が最後に記録された取込み）と突き合わせる。**上から順に見て、最初に当てはまった判定にする。要確認は正常な突き合わせより先に見る**（`docs/marker.md` §6 の表と同じ順）。
    1. 前回の場所のファイルが `unreadable_file` → **要確認**（`markers` にこの番号がなくても「消えた」にしない）。
-   2. この番号の警告（`duplicate_code`・`no_snippet`・`code` のある `invalid_format`）がある → **要確認**。正常な目印が 1 か所あっても、こちらを先にする。
+   2. この番号の警告（`duplicate_code`・`no_snippet`・`code` のある `invalid_format`）がある → **要確認**。正常な目印が 1 か所あっても、こちらを先にする。`code` のある `unsupported_file` は、`markers` にこの番号が無いときだけ **要確認** にする（#212）。
    3. `markers` に 1 か所だけある → 変わらず／場所が移った／中身が変わった。
    4. どこにもない → 前回と同じファイルの、前回の行の前後 10 行で、前回の `snippet_hash` と同じ行を探す。
       - ちょうど 1 か所 → その場所を `marker_present = false` で記録する（**目印だけ消えた**）。
       - 2 か所以上 → **要確認**。行は作らず、`imports.warnings` に `removal_unclear`（`code`・`file`・`line` 付き）を K2 が足す。
       - 0 か所 → 行を作らない（**目印ごと消えた**）。
 5. 前回 2 か所以上に記録されていた番号（`duplicate_code`）で、今回どこにもないときは、前回の**すべての場所**の前後 10 行で探し、見つかった行を合わせて 4 の数え方にする（同じ行は 1 回だけ数える。K2 #30 で決めた）。`removal_unclear` の `file`・`line` は、前回の最初の場所。
-6. `warnings` は `imports.warnings` にそのまま入れる（K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file` と、K2 が足す `removal_unclear`）。
+6. `warnings` は `imports.warnings` にそのまま入れる（K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file`・`unsupported_file` と、K2 が足す `removal_unclear`）。`unsupported_file` は、`code` が付いていても `karis` を作らない（#212）。
 7. `manifest_sha256`（取り込んだファイル一覧の指紋）は `App\Support\ImportManifest` で作る。G1 も同じクラスで計算し直して比べる（Issue #29 の 12/12 の案・5 節）。対象は全ファイル（読まないフォルダとシンボリックリンクは K1 と同じく入れない）。相対パスのバイト順に、1 ファイルごとに `パス + "\0" + 中身の SHA-256（16 進小文字） + "\n"` をつなぎ、全体の SHA-256 を取る。中身は元のバイト列のまま。読めないファイルは、中身のハッシュの代わりに空文字を入れる。
 8. 分かっている限界：ファイルを移動すると「目印ごと消えた」になる。値を定数に切り出すと、目印と値が離れる（サンプルの `refactored/` の Q-006）。グラフで精度を上げる。X2 #44 は 9 で、回答の後に直ったかの判定に使っている。
 9. **回答の後に直ったか（X2 #44）**：取込みのたびに、`answered` の仮置きで、4 の判定が「目印ごと消えた」になったものだけを見る。
@@ -346,7 +349,7 @@ erDiagram
 | 今の目印の場所 | 最新の成功した取込みの `kari_locations`（`marker_present = true`） |
 | 目印が消えた仮置き | 最新の成功した取込みに `marker_present = true` の行がなく、要確認でもない（§4 の 4 を順に見た結果。行がないだけでは「消えた」にしない） |
 | 目印だけ消えた | 最新の成功した取込みに `marker_present = false` の行がある |
-| 要確認 | 最新の取込みの `imports.warnings` に、その番号の警告（`duplicate_code`・`no_snippet`・`invalid_format`・`removal_unclear`）がある／前回の場所のファイルが `unreadable_file` にある |
+| 要確認 | 最新の取込みの `imports.warnings` に、その番号の警告（`duplicate_code`・`no_snippet`・`invalid_format`・`removal_unclear`）がある／前回の場所のファイルが `unreadable_file` にある／最新に `marker_present = true` の行がなく、その番号の `unsupported_file` がある |
 | 中身が変わった | 前回と最新の `snippet_hash` が違う（要確認の番号は除く） |
 | 回答のあとにコードが変わったか | 回答日時より前の最後の取込みのコミットと、最新の取込みのコミットの git の差分（§4 の 9。X2）。直ったと分かったものは `fixed` になっている |
 | 回答済みなのに未修正 | `karis.status = answered` |
@@ -368,11 +371,11 @@ stateDiagram-v2
     fixed --> answered: 開発者が取り消す（押し間違い・直っていなかった）
     fixed --> [*]
 ```
-- 質問は 1 往復で終わる：回答が入ったら質問は `closed` になり、回答 URL も使えなくなる。
+- 質問は 1 往復で終わる：回答が入ったら質問は `closed` になり、その質問にはもう答えられない。回答 URL はプロジェクトのものなので、残りの質問に使える。
 - 終わっていない質問（`draft`・`sent`）は、仮置き 1 つにつき 1 つまで。2 つ目を作るには、1 つ目を取り下げるか、答えてもらう。
 - お客様の回答は、`answers` を足す・質問を `closed`・仮置きを `answered`・履歴を足す、の 4 つを 1 つのトランザクションで行う。
 - AI で作っている間に下書きが変わったときの扱い（後から返った案で上書きしない条件）は A1・A2 で決める。DB は `questions.ai_request_id` と `updated_at` で確かめられる形にしてある。
-- 回答 URL は送ったときの返事でだけ見せる。DB にはハッシュしか持たないので、あとから見せることはできない。コピーしそこねたら、取り下げて作り直す（2026-12-08 の決定）。
+- 回答 URL はプロジェクトに 1 つで、期限は無い。メンバーは後からいつでも見られ、作り直すと古い URL は使えなくなる（#219・#231。「送ったときの返事でだけ見せる」とした 2026-12-08 の決定を変えた）。後から見せるため、`projects.answer_token` に Laravel の `encrypted` キャストで暗号化して持つ。`APP_KEY` が変わると読めなくなるので、そのときは作り直す（ハッシュで探すので、配った URL はそのまま開ける）。
 - 履歴の `cause`：`import`（取込みで作った・取込みで直ったと分かった＝§4 の 9）／`question_sent`（送信）／`question_withdrawn`（取り下げ）／`answered`（お客様の回答）／`manual`（開発者の操作：修正済みにする・取り消す）。`import`・`answered` のときは `changed_by` が空。
 - AI の案を採らないときは、作り直す（新しい `ai_requests`）か、手で書く。「却下」は記録せず、「送信＝承認」とする。
 
@@ -448,3 +451,5 @@ stateDiagram-v2
 | 2026-12-23 | PR #218 の実装に合わせて、`graph_review_candidates` 表（G3/G7 未確認候補の分離保存）と `graph_runs.candidate_scan_status` 列（`not_analyzed` / `completed` / `partial`）を ER 図・表の役割・制約に追記 |
 | 2026-12-24 | PR #218 レビュー対応として、`docs/db.md` を実マイグレーション（一意制約 4 列 `grc_run_span_unique`、存在しない索引の削除、複合外部キー `(graph_run_id, node_id)`、`candidate_scan_status` 20 文字）に同期 |
 | 2026-12-23 | PR-A（G3 統合候補・根拠文書照合）として、`graph_review_candidates` の由来・経由変数・比較式・根拠状態列（`000002`）、`imports.declared_version` / `declared_scope` および `import_evidence_documents` 表（`000003`）を ER 図・表の役割・制約に追記 |
+| 2026-12-24 | #231（#219 のサブ Issue）で、回答 URL を質問ごとからプロジェクトに 1 つへ変えた。`projects` に `answer_token`・`answer_token_hash` を足した（§1・§3・§6）。`questions.answer_token_hash` は残すが使わない。`answer_token_expires_at` は質問の期限として使い続ける |
+| 2026-12-25 | §4 の 6 に、K1 #212 で足した警告 `unsupported_file` の扱い（仮置きは作らず、読める場所に目印が無いときだけ要確認にする）を、§4 の 4・6 と §5 に書いた。列は変えない |
