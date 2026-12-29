@@ -164,8 +164,8 @@ class QuestionController extends Controller
     }
 
     /**
-     * 7-4 送る。送った人と日時を記録し、質問を sent・仮置きを asked にして、回答用のリンクを返す。
-     * リンクが見られるのはこの返事の中だけ（DB にはハッシュだけ）。確かめる順は docs/api.md 7-4 の 1〜6
+     * 7-4 送る。送った人と日時を記録し、質問を sent・仮置きを asked にして、プロジェクトの回答リンクを返す。
+     * リンクは質問ごとに作らない（5-8）。確かめる順は docs/api.md 7-4 の 1〜6
      */
     public function send(Request $request, Question $question): JsonResponse
     {
@@ -179,7 +179,7 @@ class QuestionController extends Controller
         $user = $request->user();
 
         // 2〜6 は、仮置き→質問の順にロックした後で確かめる（確かめてから送るまでの間に、ほかの人が変えられないように）
-        $link = DB::transaction(function () use ($question, $user, $input) {
+        $sent = DB::transaction(function () use ($question, $user, $input) {
             $kari = $this->lockKari($question->kari);
             $current = $this->lockQuestion($question);
             if ($current->status !== QuestionStatus::Draft) {
@@ -200,22 +200,24 @@ class QuestionController extends Controller
                 $this->conflict('仮置きの情報が変わったので、AI の案が古くなっています。古い案のまま送るか、作り直してください。', 'ai_stale');
             }
 
-            $link = AnswerLink::issue();
             $current->fill([
                 'status' => QuestionStatus::Sent,
                 'sent_by' => $user->id,
                 'sent_at' => now(),
-                'answer_token_hash' => $link->hash,
-                'answer_token_expires_at' => $link->expiresAt,
+                'answer_token_expires_at' => AnswerLink::expiresAt(),
             ])->save();
             $kari->changeStatus(KariStatus::Asked, KariStatusCause::QuestionSent, $user);
 
-            return $link;
+            return $current;
         });
 
+        // ロックを待つ間にリンクが作り直されていても今のリンクを返すように、読み直す
+        $project = $question->kari->project()->firstOrFail();
+        $project->ensureAnswerLink();
+
         return response()->json(['data' => [
-            'answer_url' => $link->url(),
-            'answer_url_expires_at' => $link->expiresAt->toIso8601String(),
+            'answer_url' => $project->answerUrl(),
+            'answer_url_expires_at' => $sent->answer_token_expires_at?->toIso8601String(),
         ]]);
     }
 
@@ -231,7 +233,7 @@ class QuestionController extends Controller
 
     /**
      * 7-6 取り下げる。送った質問（sent）だけ。質問を closed、仮置きを asked → unasked に戻す。
-     * 回答用のリンクは、B5 が sent の質問だけ受け付けることで使えなくなる。sent 以外は 409
+     * お客様の回答フォームには sent の質問だけが出るので、取り下げた質問は消える。sent 以外は 409
      */
     public function close(Request $request, Question $question): JsonResponse
     {

@@ -10,7 +10,7 @@ const links = [
     { to: '/projects/1/karis', label: '仮置き一覧（F3）' },
     { to: '/karis/1', label: '仮置き詳細（F4）' },
     { to: '/questions/1', label: '質問詳細（F5）' },
-    { to: '/answer/3f9a1c7e5b2d4a8f9c0e1b2a3d4c5e6f', label: '回答フォーム（F6）' },
+    { to: '/answer#3f9a1c7e5b2d4a8f9c0e1b2a3d4c5e6f', label: '回答フォーム（F6）' },
     { to: '/ui', label: '共通の部品（F0）' },
 ];
 </script>

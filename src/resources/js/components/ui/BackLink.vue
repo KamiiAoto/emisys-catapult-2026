@@ -5,6 +5,7 @@
 // - 直接開いたときや、ほかの画面から来たときは、to へ普通に移る
 // 例：<BackLink :to="{ name: 'projects.index' }">プロジェクト一覧に戻る</BackLink>
 import { useRouter } from 'vue-router';
+import UiIcon from './UiIcon.vue';
 
 const props = defineProps({
     to: { type: [String, Object], required: true },
@@ -35,9 +36,10 @@ function go(event) {
 <template>
     <a
         :href="router.resolve(previous() ?? to).href"
-        class="text-sm text-blue-700 underline hover:text-blue-900"
+        class="inline-flex items-center gap-1 text-sm text-gray-600 hover:text-gray-900 hover:underline"
         @click="go"
     >
-        ← <slot />
+        <UiIcon name="back" />
+        <slot />
     </a>
 </template>

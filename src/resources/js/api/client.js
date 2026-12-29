@@ -10,6 +10,7 @@
 //   import { api } from '../api/client';
 //   const res = await api.get('/api/projects');        // res.data にプロジェクトの配列
 //   await api.post('/api/projects', { name: '...' });   // 失敗したら ApiError を投げる
+//   足したいヘッダーがあるときは、最後に渡す（回答ページの X-Answer-Token）
 import { ApiError } from './ApiError';
 import { mockRequest } from './mock';
 
@@ -20,6 +21,15 @@ function readCookie(name) {
     return hit ? decodeURIComponent(hit.slice(name.length + 1)) : '';
 }
 
+// 通信できなかったとき（fetch が失敗したとき）も ApiError にする。ブラウザの英語の文（"Failed to fetch"）を画面に出さないため
+async function fetchOrThrow(path, options) {
+    try {
+        return await fetch(path, options);
+    } catch {
+        throw new ApiError(0);
+    }
+}
+
 // ログインした後の API は、Sanctum のクッキーで本人を確かめる（API 仕様 4章）。
 // POST などの前に1回、CSRF のクッキーを受け取っておく。
 let csrfReady = false;
@@ -27,12 +37,12 @@ async function ensureCsrfCookie(force = false) {
     if (csrfReady && !force) {
         return;
     }
-    await fetch('/sanctum/csrf-cookie', { credentials: 'same-origin' });
+    await fetchOrThrow('/sanctum/csrf-cookie', { credentials: 'same-origin' });
     csrfReady = true;
 }
 
-function send(method, path, body) {
-    const headers = { Accept: 'application/json' };
+function send(method, path, body, extraHeaders) {
+    const headers = { ...extraHeaders, Accept: 'application/json' };
     if (body !== undefined) {
         headers['Content-Type'] = 'application/json';
     }
@@ -40,7 +50,7 @@ function send(method, path, body) {
     if (xsrf) {
         headers['X-XSRF-TOKEN'] = xsrf;
     }
-    return fetch(path, {
+    return fetchOrThrow(path, {
         method,
         headers,
         credentials: 'same-origin',
@@ -48,18 +58,18 @@ function send(method, path, body) {
     });
 }
 
-export async function request(method, path, body) {
+export async function request(method, path, body, headers) {
     if (isMock) {
-        return mockRequest(method, path, body);
+        return mockRequest(method, path, body, headers);
     }
     if (method !== 'GET') {
         await ensureCsrfCookie();
     }
-    let res = await send(method, path, body);
+    let res = await send(method, path, body, headers);
     // 419＝CSRF のトークンが合わない・セッションが切れた。取り直して1回だけやり直す（API 仕様 1章）
     if (res.status === 419) {
         await ensureCsrfCookie(true);
-        res = await send(method, path, body);
+        res = await send(method, path, body, headers);
     }
     const data = res.status === 204 ? null : await res.json().catch(() => null);
     if (!res.ok) {
@@ -69,7 +79,7 @@ export async function request(method, path, body) {
 }
 
 export const api = {
-    get: (path) => request('GET', path),
-    post: (path, body) => request('POST', path, body),
+    get: (path, headers) => request('GET', path, undefined, headers),
+    post: (path, body, headers) => request('POST', path, body, headers),
     patch: (path, body) => request('PATCH', path, body),
 };
