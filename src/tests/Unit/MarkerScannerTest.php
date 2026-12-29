@@ -115,7 +115,86 @@ class MarkerScannerTest extends TestCase
     }
 
     #[Test]
-    public function 表にない拡張子と_読まないフォルダは無視する(): void
+    public function 足した種類のファイルでも拾い_すぐ下の1行が場所になる(): void
+    {
+        $slash = ['jsx', 'mjs', 'cjs', 'tsx', 'java', 'kt', 'swift', 'dart', 'go', 'rs', 'cs', 'c', 'h', 'cpp', 'scss'];
+        $hash = ['py', 'rb', 'sh', 'yml', 'yaml'];
+        foreach ([...array_fill_keys($slash, '//'), ...array_fill_keys($hash, '#')] as $extension => $comment) {
+            $result = $this->scanFiles(["a.{$extension}" => "{$comment} KARI(Q-001): 説明\n{$comment} 補足\n\nlimit = 30\n"]);
+            $this->removeDirectory((string) $this->tmp);
+            $this->tmp = null;
+
+            $this->assertSame([[
+                'code' => 'Q-001',
+                'file' => "a.{$extension}",
+                'line' => 4,
+                'snippet' => 'limit = 30',
+                'snippet_hash' => hash('sha256', 'limit = 30'),
+                'description' => '説明',
+            ]], $result['markers'], $extension);
+            $this->assertSame([], $result['warnings'], $extension);
+        }
+    }
+
+    #[Test]
+    public function php_でなければ_シャープと角かっこで始まる行もコメントとして飛ばす(): void
+    {
+        $result = $this->scanFiles(['a.py' => "# KARI(Q-001): 説明\n#[メモ] 補足\nLIMIT = 30\n"]);
+
+        $this->assertSame('LIMIT = 30', $result['markers'][0]['snippet']);
+    }
+
+    #[Test]
+    public function 表にない種類のファイルの目印は_拾わずに_unsupported_file_で警告する(): void
+    {
+        $result = $this->scanFiles([
+            'a.css' => "body {}\n/* KARI(Q-001): 色は仮 */\np { color: red; }\n",
+            'b.html' => "<!-- KARI(Q-1): 番号が読めない -->\n<p>x</p>\n",
+            'c.html' => "<p>KARI(仮置き) の説明</p>\n",
+            'Dockerfile' => "# KARI(Q-002): 拡張子が無い\nFROM php\n",
+            'ok.php' => "// KARI(Q-003): 読む\n\$x = 1;\n",
+        ]);
+
+        $this->assertSame(['Q-003'], array_column($result['markers'], 'code'));
+        $this->assertSame([
+            ['type' => 'unsupported_file', 'code' => 'Q-002', 'file' => 'Dockerfile', 'line' => 1],
+            ['type' => 'unsupported_file', 'code' => 'Q-001', 'file' => 'a.css', 'line' => 2],
+            ['type' => 'unsupported_file', 'file' => 'b.html', 'line' => 1],
+        ], $result['warnings']);
+    }
+
+    #[Test]
+    public function 表にない種類のファイルの警告は_1つのファイルで同じ番号につき1回だけ(): void
+    {
+        $result = $this->scanFiles([
+            // 目印だらけのファイル 1 つで、取込みのメモリを使い切らないように
+            'a.log' => str_repeat("KARI(Q-001) KARI(Q-\n", 300)."KARI(Q-002)\n".str_repeat("KARI(Q-\n", 100),
+            'b.log' => "KARI(Q-001)\n",
+        ]);
+
+        $this->assertSame([
+            ['type' => 'unsupported_file', 'code' => 'Q-001', 'file' => 'a.log', 'line' => 1],
+            ['type' => 'unsupported_file', 'code' => 'Q-002', 'file' => 'a.log', 'line' => 301],
+            ['type' => 'unsupported_file', 'file' => 'a.log', 'line' => 302],
+            ['type' => 'unsupported_file', 'code' => 'Q-001', 'file' => 'b.log', 'line' => 1],
+        ], $result['warnings']);
+    }
+
+    #[Test]
+    public function 表にない種類のファイルは_説明の文書や_読めない物では警告しない(): void
+    {
+        $result = $this->scanFiles([
+            'README.md' => "// KARI(Q-001): 書き方の例\n",
+            'data.json' => '{"a": "KARI(Q-002)"}',
+            'big.html' => 'KARI(Q-003)'.str_repeat('x', 1024 * 1024),
+            'image.png' => "\x89PNG\xFF\xFE\x00",
+        ]);
+
+        $this->assertSame(['markers' => [], 'warnings' => []], $result);
+    }
+
+    #[Test]
+    public function 説明の文書と_読まないフォルダは無視する(): void
     {
         $result = $this->scanFiles([
             'memo.txt' => "// KARI(Q-001): 読まない\nx\n",

@@ -421,6 +421,8 @@ final class A1GroqQuestionGeneratorTest extends TestCase
             'api_key' => 'test-key',
             'timeout_seconds' => 30,
             'monthly_limit' => 100,
+            'daily_limit_per_user' => 20,
+            'daily_limit' => 90,
         ]]);
     }
 

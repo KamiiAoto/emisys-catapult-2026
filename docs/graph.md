@@ -429,7 +429,7 @@ Issue #11 の完了条件に従い、**本書の内容について A 担当（DB
   2. `app/PriceCalculator.php:15`（`$yenPerHour` 経由行 13 / `calc_var_hop`）→ `Q-006`（`same_via_line_kari_overlap`）
 - **階層付き PHP 解析の既定範囲維持（オプトイン）**：`#218` で解析範囲を協議中のため、**既定の解析範囲は `app/*.php` を維持**する（`config/graph.php` の `allow_nested_app_php` = 既定 `false`）。`GRAPH_ALLOW_NESTED_APP_PHP=true` を明示した場合のみ `app/**/*.php` を解析し、`coverage.scope` に実際の適用範囲を記録する。
 - **根拠文書照合と G7 の分離**：同一取込み版から抽出した仕様書・README・PR/Issue/議事メモを `import_evidence_documents` に保存し、シンボル／クラス／設定パスで照合する（数値のみでの誤照合を防ぐ）。対象版・対象スコープの不一致文書は `excluded_evidences` に分離する。設定ファイルの由来確認（`config_origin_check`）は G7 の PHP コード位置検証とは独立して保持する。
-- **読取り専用 `a1-input`**：`GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input` は構造化入力 JSON のみを返し、外部 AI API は呼び出さず（`external_ai_called: false`）、候補の自動確定も行わない（`auto_confirmed: false`）。PR-A 時点では参考事例検索（PR-B）は未接続のため `reference_precedents.status` は `"no_match"` を返す。
+- **読取り専用 `a1-input`**：`GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input` は構造化入力 JSON のみを返し、外部 AI API は呼び出さず（`external_ai_called: false`）、候補の自動確定も行わない（`auto_confirmed: false`）。`reference_precedents.status` は照合結果に応じて `matched` / `no_match` を返す。共有範囲は API 仕様 5-11 に従う。
 
 ### 7.6 構造特徴・役割推定・参考事例再利用（PR-B 実装同期）
 - **AST 構造特徴**：取込み時に `StructuralContextAnalyzer` が `structural_features_json` / `unresolved_relations_json` / `canonical_form` を `graph_review_candidates`（`000009`）へ保存する。業務名・具体値に過度に依存せず、演算・比較構造・値形状・計算役割などの特徴を保持する。

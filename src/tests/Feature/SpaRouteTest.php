@@ -24,7 +24,7 @@ class SpaRouteTest extends TestCase
             '/projects/1/karis',
             '/karis/1',
             '/questions/1',
-            '/answer/3f9a1c7e5b2d4a8f9c0e1b2a3d4c5e6f',
+            '/answer',
             '/no-such-page',
             '/apis',
             '/upload',

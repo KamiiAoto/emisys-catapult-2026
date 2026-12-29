@@ -1,5 +1,5 @@
 // 画面の URL と、そこで出す画面（pages/）の対応。
-// - meta.layout：'app'＝上に帯がある、開発者の画面（既定）／'plain'＝帯なし（ログインとお客様の回答フォーム）
+// - meta.layout：'app'＝上に帯がある、開発者の画面（既定）／'plain'＝帯なし（ログイン）／'board'＝幅いっぱい（お客様の回答ページ）
 // - meta.public：true の画面は、ログインしなくても開ける。それ以外は、ログインしていなければログイン画面へ戻す（下の beforeEach）
 //   ログインしている人がログイン画面を開いたときは、プロジェクト一覧へ移す（これも下の beforeEach）
 // - meta.title：ブラウザのタブに出す名前
@@ -55,11 +55,12 @@ const routes = [
         meta: { title: '質問詳細' },
     },
     {
-        // 質問を送ると出る回答用のリンク（API 仕様 7-4 の answer_url）と同じ形。お客様はログインしない
-        path: '/answer/:token',
+        // 質問を送ると出る回答用のリンク（API 仕様 5-3 の answer_url＝/answer#文字）と同じ形。お客様はログインしない
+        // 前の形の URL（/answer/文字。#244 でやめた）と、「#」が %23 に変わった URL でも、お客様向けの「リンクが正しいか確認してください」を出す
+        path: '/answer:old([/%].*)?',
         name: 'answer.show',
         component: () => import('./pages/AnswerPage.vue'),
-        meta: { layout: 'plain', public: true, title: 'ご回答のお願い' },
+        meta: { layout: 'board', public: true, title: 'ご回答のお願い' },
     },
     // 共通の部品の見本。開発中（npm run dev）だけ開ける
     ...(import.meta.env.DEV

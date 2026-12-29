@@ -95,7 +95,7 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
 
         <form
             v-if="showForm"
-            class="space-y-4 rounded bg-white p-4 ring-1 ring-gray-200"
+            class="card space-y-4 p-4"
             novalidate
             @submit.prevent="createProject"
         >
@@ -210,7 +210,7 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
         </p>
         <p
             v-else-if="projects && projects.length === 0"
-            class="rounded bg-white p-6 text-center text-sm text-gray-600 ring-1 ring-gray-200"
+            class="card p-6 text-center text-sm text-gray-600"
         >
             まだプロジェクトがありません。「プロジェクトを追加」から作ってください。
         </p>
@@ -221,7 +221,7 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
             <li
                 v-for="project in projects"
                 :key="project.id"
-                class="flex flex-col gap-3 rounded bg-white p-4 ring-1 ring-gray-200"
+                class="card flex flex-col gap-3 p-4"
             >
                 <div>
                     <h2 class="text-lg font-semibold">

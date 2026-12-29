@@ -163,6 +163,57 @@ final class PrecedentReuseTest extends TestCase
             'MAX_STORAGE_DAYS は未決のため仮置き。',
         );
 
+        $own = "/api/projects/{$ctx['project']->id}/precedents";
+        $foreign = "/api/projects/{$unseen['project']->id}";
+        $url = "$foreign/precedents/$precedentId";
+        $pattern = ReviewPrecedent::findOrFail($precedentId);
+        $pattern->forceFill(['title' => 'SECRET_TITLE', 'target_version' => 'SECRET_VERSION', 'target_scope' => 'SECRET_SCOPE'])->save();
+        $this->patchJson("$own/$precedentId", [
+            'value_role' => $pattern->value_role === 'upper_limit' ? 'lower_limit' : 'upper_limit',
+            'role_correction_note' => 'SECRET_CORRECTION',
+            'feedback' => ['verdict' => 'helpful', 'reason' => 'SECRET_REASON', 'source_candidate_id' => $ctx['cand_id']],
+        ])->assertOk()->assertJsonPath('data.role_correction_history.0.note', 'SECRET_CORRECTION');
+
+        $ownCandidate = "/api/projects/{$ctx['project']->id}/structure-map/candidates/{$ctx['cand_id']}";
+        $this->getJson("$ownCandidate/precedents")->assertOk()->assertJsonPath('data.matched_precedents.0.can_edit', true);
+        $before = $pattern->refresh()->getAttributes();
+        $summary = $this->getJson($own)->assertOk()->json('data.0.feedback_summary');
+        self::assertSame($ctx['cand_id'], $summary['recent_history'][0]['source_candidate_id']);
+        foreach ([$unseen['cand_id'], max($ctx['cand_id'], $unseen['cand_id']) + 1] as $invalid) {
+            $this->patchJson("$own/$precedentId", [
+                'developer_note' => 'must not change',
+                'feedback' => ['verdict' => 'not_helpful', 'source_candidate_id' => $invalid],
+            ])->assertUnprocessable()->assertJsonValidationErrors('feedback.source_candidate_id');
+            self::assertSame($before, $pattern->refresh()->getAttributes());
+            self::assertSame($summary, $this->getJson($own)->assertOk()->json('data.0.feedback_summary'));
+            self::assertSame(1, $pattern->feedbacks()->count());
+        }
+
+        $this->actingAs($unseen['member']);
+        $this->patchJson($url, ['feedback' => ['verdict' => 'helpful', 'source_candidate_id' => $ctx['cand_id']]])
+            ->assertUnprocessable()->assertJsonValidationErrors('feedback.source_candidate_id');
+        $this->patchJson($url, ['developer_note' => null, 'feedback' => ['verdict' => 'helpful']])->assertForbidden();
+        $this->patchJson($url, ['role_correction_note' => 'x', 'feedback' => ['verdict' => 'helpful']])->assertForbidden();
+        self::assertSame(1, $pattern->feedbacks()->count());
+        self::assertSame('SECRET_OLD_VALUE=9999_DO_NOT_LEAK', $pattern->refresh()->developer_note);
+        $expected = ['id', 'title', 'is_shared_pattern', 'is_synthetic', 'origin_kind', 'match_kind', 'operator_family', 'value_kind', 'usage_shape', 'value_role', 'structural_features_json', 'role_source', 'evidence_pattern', 'version_relation', 'effective_evidence_types', 'conditions_to_verify', 'question_pattern', 'visibility', 'feedback_summary'];
+        $shared = $this->getJson("$foreign/precedents")->assertOk()->json('data.0');
+        self::assertEqualsCanonicalizing($expected, array_keys($shared));
+        self::assertSame('shared', $shared['visibility']);
+        self::assertSame([], $shared['feedback_summary']['recent_history']);
+        $rated = $this->patchJson($url, ['feedback' => ['verdict' => 'helpful', 'reason' => 'LOCAL_REASON', 'source_candidate_id' => $unseen['cand_id']]])
+            ->assertOk()->assertJsonPath('data.feedback_summary.helpful_count', 2)->json('data');
+        self::assertEqualsCanonicalizing($expected, array_keys($rated));
+        self::assertSame($unseen['cand_id'], $rated['feedback_summary']['recent_history'][0]['source_candidate_id']);
+        self::assertCount(1, $rated['feedback_summary']['recent_history']);
+        $candidate = "$foreign/structure-map/candidates/{$unseen['cand_id']}";
+        foreach ([$shared, $rated, $this->getJson("$foreign/structure-map")->assertOk()->json(), $this->getJson("$candidate/a1-input")->assertOk()->json()] as $payload) {
+            $raw = json_encode($payload, JSON_THROW_ON_ERROR);
+            self::assertStringNotContainsString('SECRET_', $raw);
+            self::assertDoesNotMatchRegularExpression('/"source_candidate_id":'.$ctx['cand_id'].'\b/', $raw);
+        }
+        $this->actingAs($ctx['member'])->getJson($own)->assertOk()->assertJsonCount(1, 'data.0.feedbacks')->assertJsonPath('data.0.feedbacks.0.reason', 'SECRET_REASON');
+
         $match = $this->actingAs($unseen['member'])
             ->getJson("/api/projects/{$unseen['project']->id}/structure-map/candidates/{$unseen['cand_id']}/precedents")
             ->assertOk()
@@ -174,7 +225,12 @@ final class PrecedentReuseTest extends TestCase
 
         self::assertGreaterThanOrEqual(1, $match['match_count']);
         $encoded = json_encode($match, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        self::assertStringNotContainsString('SECRET_OLD_VALUE', $encoded);
+        self::assertStringNotContainsString('SECRET_', $encoded);
+        self::assertDoesNotMatchRegularExpression('/"source_candidate_id":'.$ctx['cand_id'].'\b/', $encoded);
+        self::assertFalse($match['matched_precedents'][0]['can_edit']);
+        self::assertArrayNotHasKey('project_id', $match['matched_precedents'][0]);
+        self::assertArrayNotHasKey('spec_decision_status', $match['matched_precedents'][0]);
+        self::assertSame(4, $match['matched_precedents'][0]['feedback_adjustment']);
         self::assertStringNotContainsString('9999', $encoded);
         self::assertNotEmpty($match['next_checks']);
 
@@ -183,8 +239,20 @@ final class PrecedentReuseTest extends TestCase
         $this->actingAs($unseen['member'])
             ->getJson("/api/projects/{$unseen['project']->id}/structure-map/candidates/{$unseen['cand_id']}/a1-input")
             ->assertOk()
+            ->assertJsonPath('data.reference_precedents.matched_precedents.0.can_edit', false)
             ->assertJsonPath('data.reference_precedents.status', 'matched')
             ->assertJsonPath('data.reference_precedents.facts_transferable', false);
+
+        // Equal structures: the newer record wins ties once the rating advantage disappears.
+        $peer = $pattern->replicate();
+        $peer->save();
+        $this->getJson("$candidate/precedents")->assertOk()->assertJsonPath('data.matched_precedents.0.id', $precedentId);
+        for ($i = 0; $i < 2; $i++) {
+            $this->patchJson($url, ['feedback' => $i === 0 ? ['verdict' => 'not_helpful'] : ['verdict' => 'not_helpful', 'source_candidate_id' => null]])->assertOk();
+        }
+        $this->getJson("$candidate/precedents")->assertOk()
+            ->assertJsonPath('data.matched_precedents.0.id', $peer->id)
+            ->assertJsonPath('data.matched_precedents.1.feedback_adjustment', 0);
     }
 
     public function test_human_precedents_are_project_private_by_default_and_pretrained_is_opt_in(): void
@@ -231,7 +299,7 @@ final class PrecedentReuseTest extends TestCase
             ->json('data');
 
         // Also insert a synthetic_pretrain record to verify opt-in default OFF
-        ReviewPrecedent::query()->create([
+        $teacher = ReviewPrecedent::query()->create([
             'project_id' => $owner['project']->id,
             'title' => '人工初期教師テストパターン',
             'is_shared_pattern' => true,
@@ -251,6 +319,16 @@ final class PrecedentReuseTest extends TestCase
             'effective_evidence_types' => ['人工教師パターン'],
             'conditions_to_verify' => ['確認する'],
         ]);
+
+        $base = "/api/projects/{$owner['project']->id}";
+        $matches = $this->actingAs($owner['member'])->getJson("$base/structure-map/candidates/{$owner['cand_id']}/precedents?include_pretrained=1")
+            ->assertOk()->json('data.matched_precedents');
+        self::assertFalse(array_column($matches, 'can_edit', 'id')[$teacher->id]);
+        $this->patchJson("$base/precedents/{$teacher->id}", [
+            'include_pretrained' => true, 'value_role' => 'lower_limit', 'feedback' => ['verdict' => 'helpful'],
+        ])->assertForbidden();
+        self::assertSame('upper_limit', $teacher->refresh()->value_role);
+        self::assertSame(0, $teacher->feedbacks()->count());
 
         // Project B CANNOT see Project A's private human precedent AND does NOT get synthetic by default
         $listBDefault = $this->actingAs($other['member'])
