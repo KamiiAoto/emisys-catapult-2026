@@ -208,11 +208,26 @@ class GithubRepository
         }
 
         throw new ImportFailedException(match (true) {
-            in_array($response->status(), [401, 404], true) => 'リポジトリが見つからないか、見る権限がありません。URL と、取り込む人が GitHub でそのリポジトリを開けるかを確認してください。開ける時は、このアプリにログインし直してから、もう一度取り込んでください。',
+            self::isRateLimited($response) => 'GitHub から読み込める回数の上限に達しました。時間をおいて、もう一度取り込んでください。',
+            in_array($response->status(), [401, 403, 404], true) => 'リポジトリが見つからないか、見る権限がありません。URL と、取り込む人が GitHub でそのリポジトリを開けるかを確認してください。開ける時は、このアプリにログインし直してから、もう一度取り込んでください。',
             $response->status() === 409 => 'リポジトリが空なので、取り込めませんでした。',
-            in_array($response->status(), [403, 429], true) => 'GitHub から読み込める回数の上限に達しました。時間をおいて、もう一度取り込んでください。',
             default => "GitHub から読み込めませんでした（エラー {$response->status()}）。少し待ってから、もう一度取り込んでください。",
         });
+    }
+
+    /**
+     * 回数の上限で断られたか。GitHub は、上限でも権限が無い時（組織の SSO など）でも 403 を返すので、ヘッダーと本文で分ける
+     * https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
+     */
+    private static function isRateLimited(Response $response): bool
+    {
+        if ($response->status() !== 403) {
+            return $response->status() === 429;
+        }
+
+        return $response->header('X-RateLimit-Remaining') === '0'
+            || $response->header('Retry-After') !== ''
+            || str_contains(strtolower($response->body()), 'rate limit');
     }
 
     /**
