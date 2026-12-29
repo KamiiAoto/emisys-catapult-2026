@@ -424,6 +424,15 @@ async function onSaved(question) {
     }
 }
 
+// 新しく書いて保存しようとしたら、ほかの人が先に下書きを作っていたとき（7-2 の 409）。下書きの欄が読んだ今の下書きを受け取る。
+// 書いた文は下書きの欄に残り、どちらを使うかをそこで選ぶ
+async function onFound(question) {
+    draftLoad++;
+    draft.value = question;
+    writingByHand.value = false;
+    await reload();
+}
+
 // 送る前に保存したが、送れなかったとき（7-4 の失敗）。送る途中の保存の後は読み直していないので、ここで保存した下書きを読み直す（7-5）。
 // 保存を待つ間に理由を保存していると、保存の返事は ai_stale を知らず、「仮置きの情報が変わりました」が消えたままになる（PR #73 の任意の指摘）。
 // 仮置きは読み直さない（PR #96 のレビュー）。読み直すと、7-4 がサーバでは済んでいた（返事が届かない）か、ほかの人が先に送っていた（409）ときに
@@ -762,6 +771,7 @@ const inputClass = 'mt-1.5 block w-full rounded border-0 bg-white px-3 py-2 text
                             v-if="draft || (writingByHand && (canCreate || draftSummary))"
                             :key="kari.id"
                             :kari-id="kari.id"
+                            :kari-name="kari.description || kari.code"
                             :question="draft"
                             :owner="owner"
                             :ai-revision="aiRevision"
@@ -769,6 +779,7 @@ const inputClass = 'mt-1.5 block w-full rounded border-0 bg-white px-3 py-2 text
                             :busy="generating || waitingOther"
                             :generating="generating"
                             @saved="onSaved"
+                            @found="onFound"
                             @sent="onSent"
                             @send-failed="onSendFailed"
                             @regenerate="regenerate"
@@ -910,6 +921,7 @@ const inputClass = 'mt-1.5 block w-full rounded border-0 bg-white px-3 py-2 text
                     <div
                         v-if="statusAction"
                         v-show="shownTab === 'question'"
+                        data-bottom-bar
                         class="card flex flex-wrap items-center gap-2 rounded-t-none px-4 py-3 max-lg:-mx-4 max-lg:rounded-none lg:px-5"
                         :class="{ 'sticky bottom-0 z-10': statusAction.to === 'fixed' }"
                     >
