@@ -211,7 +211,7 @@ K3 で決めたこと（#31）：
 |---|---|---|
 | `not_generated` | この取り込みのグラフは、まだありません。 | この取込み版の公開可能なグラフがまだ無い（`snapshot` は `null`） |
 | `processing` | グラフを作っています… | この取込み版のグラフを生成している途中 |
-| `failed` | グラフを作れませんでした。 | グラフの生成に失敗した（理由は `error_message` に返す。通信エラーの 4xx/5xx とは分ける） |
+| `failed` | グラフを作れませんでした。 | グラフの生成に失敗した（仮置きがあるファイルが、対象外か、読み取れなかったかが分かる時は、`error_message` をその理由の文にする。通信エラーの 4xx/5xx とは分ける） |
 | `succeeded` | なし（グラフを出す。`link` が `null` なら「この仮置きがグラフのどこに当たるかは、まだ調べていません。」） | 公開可能なグラフがある。仮置きとの照合が未実施なら `link` は `null`、実施済みなら `link.status`（`linked`・`ambiguous`・`unmatched`・`out_of_scope`）で区別する |
 
 ---
@@ -516,7 +516,7 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 - `error_message`：`status` が `failed` のときに画面へ出す文。それ以外は `""`（1 章）。HTTP 401/403/404/422/5xx の通信・API 失敗とは区別し、画面部品では通信失敗を `error`、生成失敗を `data.status` と `data.error_message` で扱う。
 - `snapshot`：対象の取込みとグラフ実行の情報（`import_id`・`graph_run_id`・`revision`）。`not_generated` のときは `null`。非 Git 取込み時の `revision` 表記（`sha256:{manifest_sha256}`）は暫定 **（未決）**。
 - ID（`snapshot.import_id`・`snapshot.graph_run_id`・`center`・`nodes[].id`・`edges[].id`・`edges[].source`・`edges[].target`・`link.node_ids[]`）：すべて DB の整数 ID。DB 内部の決定的な `node_key`・`edge_key` は返さない。
-- `link`：仮置きとの照合結果。照合未実施（G6 未実施）のときは `null` とし、照合失敗（`unmatched`）や解析対象外（`out_of_scope`）と区別する。複数候補（`ambiguous`）のときは `center` を `null` とし、`link.node_ids` に全候補を返す。
+- `link`：仮置きとの照合結果。照合未実施（G6 未実施）のときは `null` とし、照合失敗（`unmatched`）や解析対象外（`out_of_scope`）と区別する。複数候補（`ambiguous`）のときは `center` を `null` とし、`link.node_ids` に全候補を返す。ファイルの数か大きさの上限で読まなかったファイルは、グラフにする範囲の外なら `out_of_scope`、範囲の中なら `unmatched` で返す。
 - `coverage` と `truncated`：`coverage`（解析被覆：`partial`・`complete_for_declared_scope`・対象外件数・未解決参照件数）と `truncated`（表示上限による打切り：`true`・`false`）は独立した項目として返す。`status` が `succeeded` 以外のときは `coverage` は `null`。
 - 公開 run の選択：同一 `import_id` の公開可能 run（`status = 'succeeded'`、非 `legacy`、被覆情報あり）のうち最新のものを返す。公開可能 run がある間は、後続の `processing` / `failed` / `legacy` run で置き換えない。
 - 暫定の防御制限 **（未決）**：未知キー・重複キー・2048 バイト超のクエリは 422（`errors.query`）、単一 run の読取り上限（ノード 5000・辺 20000・リンク 500）超過は 503 を返す。

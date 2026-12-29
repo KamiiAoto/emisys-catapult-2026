@@ -4,10 +4,44 @@ const LABEL_MAX = 28;
 const middle = (text) => (text.length > LABEL_MAX ? `${text.slice(0, 11)}…${text.slice(-16)}` : text);
 const tail = (text) => (text.length > LABEL_MAX ? `…${text.slice(1 - LABEL_MAX)}` : text);
 
-/** 箱の中に出す名前（id => 名前）。入りきらない名前は、名前空間を省く。それで同じ字になる箱どうしは、省く前の名前の終わりの方を出す */
+const short = (text) => (text.length > LABEL_MAX ? middle(text.split('\\').pop()) : text);
+
+// 名前が分かれる所を単語の頭から 12 文字と、終わりの 14 文字を出す（names は、どれも違う名前）
+function around(names) {
+    let split = 0;
+    while (names.every((name) => name[split] === names[0][split])) split++;
+    let start = split;
+    while (start > 0 && split - start < 12 && !/^([a-z0-9][A-Z]|[\\_:][^\\_:])/.test(names[0].slice(start - 1, start + 1))) start--;
+    if (split - start === 12) start = split;
+    return (name) => {
+        const rest = name.slice(start);
+        if (rest === '') return tail(name);
+        return `${start > 0 ? '…' : ''}${rest.length > LABEL_MAX - 1 ? `${rest.slice(0, 12)}…${rest.slice(-14)}` : rest}`;
+    };
+}
+
+/** 箱の中に出す名前（id => 名前）。入りきらない名前は、名前空間を省く。同じ字になる箱どうしは、省く前の名前の終わりの方を、それも同じなら、名前が分かれる所と終わりを出す */
 export function nodeLabels(nodes) {
-    const short = nodes.map(({ name }) => (name.length > LABEL_MAX ? middle(name.split('\\').pop()) : name));
-    return new Map(nodes.map((node, i) => [node.id, short.indexOf(short[i]) === short.lastIndexOf(short[i]) ? short[i] : tail(node.name)]));
+    const labels = new Map();
+    const put = (group, step) => {
+        const text = [short, tail][step] ?? around([...new Set(group.map(({ name }) => name))]);
+        const same = new Map();
+        for (const node of group) {
+            const label = text(node.name);
+            if (!same.has(label)) same.set(label, []);
+            same.get(label).push(node);
+        }
+        for (const [label, members] of same) {
+            const alone = new Set(members.map(({ name }) => name)).size === 1 && (step > 0 || members.length === 1);
+            if (alone || (step > 1 && same.size === 1)) {
+                members.forEach(({ id }) => labels.set(id, label));
+            } else {
+                put(members, step + 1);
+            }
+        }
+    };
+    put(nodes, 0);
+    return labels;
 }
 
 // G5 isolated prototype. No graph mutation or semantic inference.
