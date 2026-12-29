@@ -36,21 +36,21 @@ class ProjectMemberController extends Controller
             } catch (GithubUnavailableException) {
                 // 何も変えずに返す。少し待てば足せるので、入力の誤り（422）とは分ける
                 return response()->json([
-                    'message' => 'GitHub に問い合わせられませんでした。少し待ってから、もう一度足してください。',
+                    'message' => 'GitHub と通信できませんでした。少し待ってから、もう一度追加してください。',
                 ], 503);
             }
 
             if ($githubId === null) {
                 throw ValidationException::withMessages([
-                    'github_login' => 'その名前の GitHub ユーザーは見つかりませんでした。ユーザー名を確かめてください。',
+                    'github_login' => 'その名前の GitHub ユーザーは見つかりませんでした。ユーザー名を確認してください。',
                 ]);
             }
 
             $member = User::query()->where('github_id', $githubId)->first();
-            $notFound = 'この人は、まだ一度もエミシスにログインしていません。一度ログインしてもらってください。';
+            $notFound = 'この人は、まだこのアプリにログインしていません。先にログインしてもらってください。';
         } else {
             $member = User::query()->where('email', $value)->first();
-            $notFound = 'この人は見つかりませんでした。まだ一度も GitHub でログインしていない人は、足せません。';
+            $notFound = 'この人は見つかりませんでした。このアプリに一度もログインしていない人は、追加できません。';
         }
 
         if ($member === null) {

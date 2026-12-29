@@ -1,20 +1,21 @@
 <script setup>
 // プロジェクトの一覧と、新しいプロジェクトを作る画面（F2 #15・API 仕様 5-1・5-2）。仮置きの入口。
-// - カードの名前を押すと、そのプロジェクトの仮置き一覧（F3）へ移る。まだ取り込んでいなければ、プロジェクトの詳細へ移る
+// - カードを押すと、そのプロジェクトの仮置き一覧（F3）へ移る。まだ取り込んでいなければ、取込みの画面へ移る
+// - 状態の数・警告を押すと、その条件で絞り込んだ仮置き一覧へ移る
 // - コードの取込みとメンバーの追加は、プロジェクトの詳細（ProjectPage.vue）でする
 // - 作ったら、すぐにコードを取り込めるように、作ったプロジェクトの詳細へ移る
 import { computed, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api/client';
 import BaseButton from '../components/ui/BaseButton.vue';
-import StatusBadge from '../components/ui/StatusBadge.vue';
+import UiIcon from '../components/ui/UiIcon.vue';
 import { useApiGet } from '../composables/useApiGet';
 import { IMPORT_STALE_DAYS } from '../constants/import';
 import { KARI_STATUS } from '../constants/status';
-import { formatDateTime, isOlderThanDays } from '../utils/datetime';
+import { formatMonthDay, isOlderThanDays } from '../utils/datetime';
 
 const router = useRouter();
-const { data, error, loading } = useApiGet('/api/projects');
+const { data, error, loading, reload } = useApiGet('/api/projects');
 const projects = computed(() => data.value?.data ?? null);
 
 // 取り込んだプロジェクトは仮置き一覧へ、まだのプロジェクトは取込みのできる詳細へ
@@ -24,14 +25,25 @@ function mainLink(project) {
         : { name: 'projects.show', params: { project: project.id } };
 }
 
+// 状態ごとの割合の帯と、数の前の丸の色（色の名前は constants/status.js の tone）
+const BAR = {
+    gray: 'bg-gray-400',
+    blue: 'bg-blue-500',
+    amber: 'bg-amber-400',
+    green: 'bg-green-500',
+};
+
 // 新しいプロジェクトを作る（5-2）
 const showForm = ref(false);
 const form = reactive({ name: '', description: '', repository_url: '' });
 const fieldErrors = ref({});
 const createError = ref('');
+// 作れたのに、次の画面を開けなかったときに知らせる、作ったプロジェクト（{ name, href }）
+const created = ref(null);
 const creating = ref(false);
 
 function openForm() {
+    created.value = null;
     showForm.value = true;
 }
 
@@ -49,7 +61,7 @@ async function createProject() {
     createError.value = '';
     const name = form.name.trim();
     if (!name) {
-        fieldErrors.value = { name: ['名前を入れてください。'] };
+        fieldErrors.value = { name: ['名前を入力してください。'] };
         return;
     }
     // 説明と URL は、空なら送らない（省くと "" になる＝5-2）
@@ -63,52 +75,66 @@ async function createProject() {
     creating.value = true;
     try {
         const res = await api.post('/api/projects', body);
-        router.push({ name: 'projects.show', params: { project: res.data.id } });
+        const to = { name: 'projects.show', params: { project: res.data.id } };
+        // 移り終わるまで待つ。待たないと、その間に「作成」をもう一度押せて、同じ物が 2 つできる。
+        // 移れなかったことは、次の画面を読み込めないと例外で、途中でほかのリンクを押すと戻り値で分かる
+        const failed = await router.push(to).catch((e) => e);
+        if (failed) {
+            // 作れているので、「作成できませんでした」とは出さない。欄を閉じて、もう一度作られないようにする
+            closeForm();
+            created.value = { name: res.data.name, href: router.resolve(to).href };
+            reload();
+        }
     } catch (e) {
         if (e.status === 422 && e.body?.errors) {
             fieldErrors.value = e.body.errors;
         } else {
-            createError.value = `作れませんでした：${e.message}`;
+            createError.value = `作成できませんでした：${e.message}`;
         }
     } finally {
         creating.value = false;
     }
 }
 
-const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600';
+const inputClass = 'mt-1.5 block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600';
 </script>
 
+
 <template>
-    <section class="space-y-6">
-        <header class="flex flex-wrap items-center gap-3">
-            <h1 class="text-2xl font-semibold">
+    <!-- 説明や名前に長い URL が入っても横にはみ出さず、日本語は文節で折る -->
+    <section class="space-y-5 wrap-anywhere [word-break:auto-phrase]">
+        <header class="flex flex-wrap items-center justify-between gap-x-2 gap-y-3">
+            <h1 class="text-xl font-semibold">
                 プロジェクト
             </h1>
             <BaseButton
                 v-if="!showForm"
-                class="ml-auto"
+                class="max-sm:px-3"
                 @click="openForm"
             >
-                プロジェクトを追加
+                <UiIcon name="plus" />
+                新しいプロジェクト
             </BaseButton>
         </header>
 
         <form
             v-if="showForm"
-            class="card space-y-4 p-4"
+            class="card max-w-2xl space-y-4 p-4 sm:p-5"
+            aria-labelledby="new-project"
             novalidate
             @submit.prevent="createProject"
         >
-            <h2 class="text-base font-semibold">
+            <h2
+                id="new-project"
+                class="font-semibold"
+            >
                 新しいプロジェクト
             </h2>
             <div>
                 <label
                     for="project-name"
-                    class="block text-sm font-medium"
-                >
-                    名前（必ず入れる）
-                </label>
+                    class="text-sm font-semibold"
+                >名前</label>
                 <input
                     id="project-name"
                     v-model="form.name"
@@ -126,10 +152,8 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
             <div>
                 <label
                     for="project-description"
-                    class="block text-sm font-medium"
-                >
-                    説明（なくてもよい）
-                </label>
+                    class="text-sm font-semibold"
+                >説明 <span class="font-normal text-gray-600">任意</span></label>
                 <textarea
                     id="project-description"
                     v-model="form.description"
@@ -137,9 +161,6 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                     :class="inputClass"
                     :aria-invalid="fieldErrors.description ? 'true' : undefined"
                 />
-                <p class="mt-1 text-xs text-gray-500">
-                    一覧のカードに出ます。
-                </p>
                 <p
                     v-if="fieldErrors.description"
                     class="mt-1 text-sm text-red-700"
@@ -150,10 +171,8 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
             <div>
                 <label
                     for="project-repository"
-                    class="block text-sm font-medium"
-                >
-                    GitHub のリポジトリの URL（なくてもよい）
-                </label>
+                    class="text-sm font-semibold"
+                >GitHub のリポジトリの URL <span class="font-normal text-gray-600">任意</span></label>
                 <input
                     id="project-repository"
                     v-model="form.repository_url"
@@ -162,9 +181,6 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                     :class="inputClass"
                     :aria-invalid="fieldErrors.repository_url ? 'true' : undefined"
                 >
-                <p class="mt-1 text-xs text-gray-500">
-                    コードを取り込むときにも入れられます。
-                </p>
                 <p
                     v-if="fieldErrors.repository_url"
                     class="mt-1 text-sm text-red-700"
@@ -184,20 +200,33 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
                     type="submit"
                     :loading="creating"
                 >
-                    作る
+                    作成
                 </BaseButton>
                 <BaseButton
                     variant="secondary"
                     @click="closeForm"
                 >
-                    やめる
+                    キャンセル
                 </BaseButton>
             </div>
         </form>
 
         <p
+            v-if="created"
+            class="text-sm text-gray-700"
+            role="status"
+        >
+            「{{ created.name }}」を作成しました。
+            <!-- 読み込めなかった画面は、ページを読み直すまで開けないことがあるので、RouterLink にしない -->
+            <a
+                :href="created.href"
+                class="text-blue-700 underline"
+            >開く</a>
+        </p>
+
+        <p
             v-if="loading && !projects"
-            class="text-sm text-gray-500"
+            class="text-sm text-gray-600"
         >
             読み込んでいます…
         </p>
@@ -210,96 +239,94 @@ const inputClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1 
         </p>
         <p
             v-else-if="projects && projects.length === 0"
-            class="card p-6 text-center text-sm text-gray-600"
+            class="card px-4 py-10 text-center text-sm"
         >
-            まだプロジェクトがありません。「プロジェクトを追加」から作ってください。
+            まだプロジェクトがありません。
         </p>
         <ul
             v-else-if="projects"
             class="grid gap-4 md:grid-cols-2"
         >
+            <!-- カードのどこを押しても開く（題名のリンクをカード全体に広げている）。数のリンクは、その上に重ねる -->
             <li
                 v-for="project in projects"
                 :key="project.id"
-                class="card flex flex-col gap-3 p-4"
+                class="card relative flex flex-col gap-4 p-4 hover:ring-gray-300 sm:p-5"
             >
                 <div>
-                    <h2 class="text-lg font-semibold">
+                    <h2 class="font-semibold leading-snug">
                         <RouterLink
                             :to="mainLink(project)"
-                            class="text-blue-700 underline hover:text-blue-900"
+                            class="after:absolute after:inset-0 after:rounded-md focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-blue-600"
                         >
                             {{ project.name }}
                         </RouterLink>
                     </h2>
-                    <p class="mt-1 text-sm text-gray-700">
-                        {{ project.description || '（説明はありません）' }}
+                    <p
+                        v-if="project.description"
+                        class="mt-1 text-sm text-gray-600"
+                    >
+                        {{ project.description }}
+                    </p>
+                    <p
+                        v-if="!project.last_imported_at"
+                        class="mt-2 text-sm font-medium text-blue-700"
+                    >
+                        コードを取り込む
                     </p>
                 </div>
 
                 <template v-if="project.last_imported_at">
-                    <ul
-                        class="flex flex-wrap gap-x-3 gap-y-1 text-sm"
-                        aria-label="状態ごとの仮置きの数"
-                    >
-                        <li
-                            v-for="(item, status) in KARI_STATUS"
-                            :key="status"
-                            class="flex items-center gap-1"
+                    <div>
+                        <div
+                            class="flex h-2 gap-0.5 overflow-hidden rounded-full bg-gray-100"
+                            aria-hidden="true"
                         >
-                            <StatusBadge
-                                kind="kari"
-                                :value="status"
+                            <span
+                                v-for="(item, status) in KARI_STATUS"
+                                v-show="project.kari_counts[status]"
+                                :key="status"
+                                :class="BAR[item.tone]"
+                                :style="{ flexGrow: project.kari_counts[status] }"
                             />
-                            <span class="font-semibold">{{ project.kari_counts[status] ?? 0 }}</span>
-                        </li>
-                    </ul>
-                    <p
-                        v-if="project.warning_count"
-                        class="text-sm text-amber-900"
-                    >
-                        ⚠ 警告のある仮置き：{{ project.warning_count }} 件
+                        </div>
+                        <ul class="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                            <li
+                                v-for="(item, status) in KARI_STATUS"
+                                :key="status"
+                            >
+                                <RouterLink
+                                    :to="{ name: 'karis.index', params: { project: project.id }, query: { status } }"
+                                    class="relative z-10 inline-flex items-center gap-1.5 hover:underline"
+                                    :class="{ 'text-gray-500': !project.kari_counts[status], '-my-0.5 rounded bg-amber-100 px-1.5 py-0.5': status === 'answered' && project.kari_counts[status] }"
+                                >
+                                    <span
+                                        class="size-2 rounded-full"
+                                        :class="BAR[item.tone]"
+                                        aria-hidden="true"
+                                    />
+                                    {{ item.label }}
+                                    <span class="font-semibold tabular-nums">{{ project.kari_counts[status] ?? 0 }}</span>
+                                </RouterLink>
+                            </li>
+                        </ul>
+                    </div>
+                    <p class="mt-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
+                        <RouterLink
+                            v-if="project.warning_count"
+                            :to="{ name: 'karis.index', params: { project: project.id }, query: { warning: '1' } }"
+                            class="relative z-10 inline-flex items-center gap-1 font-medium text-amber-900 hover:underline"
+                        >
+                            <UiIcon name="warning" />
+                            警告 {{ project.warning_count }}
+                        </RouterLink>
+                        <span>取り込み {{ formatMonthDay(project.last_imported_at) }}<span
+                            v-if="isOlderThanDays(project.last_imported_at, IMPORT_STALE_DAYS)"
+                            class="font-medium text-amber-900"
+                        >（{{ IMPORT_STALE_DAYS }} 日以上前）</span></span>
+                        <span>メンバー {{ project.member_count }}</span>
                     </p>
                 </template>
-
-                <dl class="grid grid-cols-[7rem_1fr] gap-y-1 text-sm">
-                    <dt class="text-gray-500">
-                        最後の取込み
-                    </dt>
-                    <dd>
-                        <template v-if="project.last_imported_at">
-                            {{ formatDateTime(project.last_imported_at) }}
-                            <span
-                                v-if="isOlderThanDays(project.last_imported_at, IMPORT_STALE_DAYS)"
-                                class="ml-1 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900"
-                            >
-                                {{ IMPORT_STALE_DAYS }} 日以上前
-                            </span>
-                        </template>
-                        <template v-else>
-                            まだ取り込んでいません
-                        </template>
-                    </dd>
-                    <dt class="text-gray-500">
-                        メンバー
-                    </dt>
-                    <dd>{{ project.member_count }} 人</dd>
-                </dl>
-
-                <div class="mt-auto flex flex-wrap gap-3">
-                    <BaseButton
-                        v-if="project.last_imported_at"
-                        :to="{ name: 'karis.index', params: { project: project.id } }"
-                    >
-                        仮置きを見る
-                    </BaseButton>
-                    <BaseButton
-                        :variant="project.last_imported_at ? 'secondary' : 'primary'"
-                        :to="{ name: 'projects.show', params: { project: project.id } }"
-                    >
-                        {{ project.last_imported_at ? '取込み・メンバー' : 'コードを取り込む' }}
-                    </BaseButton>
-                </div>
             </li>
         </ul>
     </section>

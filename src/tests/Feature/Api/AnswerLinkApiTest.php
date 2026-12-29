@@ -156,18 +156,17 @@ class AnswerLinkApiTest extends TestCase
     public function 質問を_2_つ送っても同じリンクで_2_つとも見られる(): void
     {
         [$me, $project] = $this->projectWithMember();
-        $urls = [];
+        $url = $project->answerUrl();
         foreach (['1 つ目', '2 つ目'] as $body) {
             $kari = Kari::factory()->create(['project_id' => $project->id, 'status' => KariStatus::Unasked]);
             $question = Question::factory()->create(['kari_id' => $kari->id, 'created_by' => $me->id, 'body' => $body]);
-            $urls[] = $this->sendQuestion($me, $question)->assertOk()->json('data.answer_url');
+            $this->sendQuestion($me, $question)->assertOk();
         }
-        $this->assertSame($urls[0], $urls[1]);
-        $this->assertSame($project->refresh()->answerUrl(), $urls[0]);
+        $this->assertSame($url, $project->refresh()->answerUrl());
         $this->app['auth']->forgetGuards();
 
         $this->assertGuest();
-        $this->assertSame(['1 つ目', '2 つ目'], $this->getAnswerForm(self::answerTokenIn($urls[0]))->assertOk()->json('data.questions.*.body'));
+        $this->assertSame(['1 つ目', '2 つ目'], $this->getAnswerForm(self::answerTokenIn($url))->assertOk()->json('data.questions.*.body'));
     }
 
     #[Test]
@@ -191,7 +190,7 @@ class AnswerLinkApiTest extends TestCase
         $me = User::factory()->create();
         $project->members()->attach($me);
 
-        $response = $this->actingAs($me)->postJson("/api/projects/{$project->id}/answer-link")->assertOk();
+        $response = $this->actingAs($me)->postJson("/api/projects/{$project->id}/answer-link", ['answer_url' => $project->answerUrl()])->assertOk();
 
         $this->assertMatchesApiExample('projects/answer-link', $response);
         $new = self::answerTokenIn($response->json('data.answer_url'));
@@ -200,6 +199,23 @@ class AnswerLinkApiTest extends TestCase
         $this->getAnswerForm($old)->assertNotFound();
         $this->postAnswer($old, $question->id, ['body' => '答え'])->assertNotFound();
         $this->assertSame([$question->id], $this->getAnswerForm($new)->assertOk()->json('data.questions.*.id'));
+    }
+
+    #[Test]
+    public function 見ていたリンクが今のリンクと違えば_作り直さない_409(): void
+    {
+        [$me, $project] = $this->projectWithMember();
+        $seen = $project->answerUrl();
+        $url = "/api/projects/{$project->id}/answer-link";
+        // ほかのメンバーが先に作り直した
+        $new = $this->actingAs($me)->postJson($url, ['answer_url' => $seen])->assertOk()->json('data.answer_url');
+
+        $this->postJson($url, ['answer_url' => $seen])->assertConflict();
+        $this->postJson($url, ['answer_url' => ''])->assertConflict();
+        $this->postJson($url)->assertUnprocessable()->assertJsonValidationErrors(['answer_url']);
+
+        $this->getJson("/api/projects/{$project->id}")->assertJsonPath('data.answer_url', $new);
+        $this->getAnswerForm(self::answerTokenIn($new))->assertOk();
     }
 
     #[Test]
@@ -224,7 +240,7 @@ class AnswerLinkApiTest extends TestCase
         // APP_KEY が変わったときと同じ、復号できない値
         DB::table('projects')->where('id', $project->id)->update(['answer_token' => 'broken']);
         $this->actingAs($me)->getJson("/api/projects/{$project->id}")->assertOk()->assertJsonPath('data.answer_url', '');
-        $url = $this->postJson("/api/projects/{$project->id}/answer-link")->assertOk()->json('data.answer_url');
+        $url = $this->postJson("/api/projects/{$project->id}/answer-link", ['answer_url' => ''])->assertOk()->json('data.answer_url');
         $this->getJson("/api/projects/{$project->id}")->assertJsonPath('data.answer_url', $url);
     }
 
@@ -270,37 +286,18 @@ class AnswerLinkApiTest extends TestCase
      * 本番の切り替え中に、前の版のコードが作ったプロジェクト（リンクが空）
      */
     #[Test]
-    public function リンクが無いプロジェクトは_詳細を開くか質問を送ると作られ_その後は変わらない(): void
+    public function リンクが無いプロジェクトは_詳細を開くと作られ_その後は変わらない(): void
     {
         [$me, $project] = $this->projectWithMember();
-        $none = ['answer_token' => null, 'answer_token_hash' => null];
-        DB::table('projects')->where('id', $project->id)->update($none);
+        DB::table('projects')->where('id', $project->id)->update(['answer_token' => null, 'answer_token_hash' => null]);
         $kari = Kari::factory()->create(['project_id' => $project->id, 'status' => KariStatus::Unasked]);
         $question = Question::factory()->create(['kari_id' => $kari->id, 'created_by' => $me->id]);
 
-        $sent = $this->sendQuestion($me, $question)->assertOk()->json('data.answer_url');
-        $this->assertSame([$question->id], $this->getAnswerForm(self::answerTokenIn($sent))->assertOk()->json('data.questions.*.id'));
-        $this->getJson("/api/projects/{$project->id}")->assertJsonPath('data.answer_url', $sent);
+        $this->sendQuestion($me, $question)->assertOk();
 
-        DB::table('projects')->where('id', $project->id)->update($none);
         $shown = $this->getJson("/api/projects/{$project->id}")->assertOk()->json('data.answer_url');
-        $this->getAnswerForm(self::answerTokenIn($shown))->assertOk();
+        $this->assertSame([$question->id], $this->getAnswerForm(self::answerTokenIn($shown))->assertOk()->json('data.questions.*.id'));
         $this->getJson("/api/projects/{$project->id}")->assertJsonPath('data.answer_url', $shown);
-    }
-
-    #[Test]
-    public function 送るのを待つ間に作り直されたら_新しいリンクを返す(): void
-    {
-        [$me, $project] = $this->projectWithMember();
-        $kari = Kari::factory()->create(['project_id' => $project->id, 'status' => KariStatus::Unasked]);
-        $question = Question::factory()->create(['kari_id' => $kari->id, 'created_by' => $me->id]);
-        // 質問を送った状態にする時に、別のリクエストが作り直した代わり
-        Question::updated(fn () => Project::findOrFail($project->id)->renewAnswerLink());
-
-        $url = $this->sendQuestion($me, $question)->assertOk()->json('data.answer_url');
-
-        $this->assertSame($project->fresh()?->answerUrl(), $url);
-        $this->assertNotSame($project->answerUrl(), $url);
     }
 
     /**

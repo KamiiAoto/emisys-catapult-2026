@@ -291,7 +291,7 @@ erDiagram
 |---|---|---|
 | `users` | `unique(github_id)`、`unique(email)`、索引 `github_login` | 1 つの GitHub のアカウントに 1 人。パスワードの列は持たない（§7）。`email` は空（NULL）でもよい（GitHub に確かめたメールが 1 つもない人がいるため。NULL は一意の比べる対象にならないので、何行あってもよい）。`github_login` は表示用で、次にログインするまで古い名前のままになる。GitHub のユーザー名は変えられ、ほかの人が後から使うこともあるので一意にしない。メンバーを名前で足すとき（API 5-4）は `github_login` では探さず、GitHub にその名前の今の持ち主の id を聞き、`github_id` で探す（Issue #90・PR #92。索引 `github_login` は残っているが、探すのには使っていない） |
 | `project_user` | 主キー `(project_id, user_id)` | プロジェクトを作ったときに、作った人の行も作る |
-| `projects` | `unique(answer_token_hash)` | 回答 URL はプロジェクトに 1 つ。作ったときに入れる。2 列とも空にできるのは、列を足す前からある行（マイグレーションで作る）と、本番の切り替え中に前の版が作った行（詳細を開くか質問を送ったときに作る）のため |
+| `projects` | `unique(answer_token_hash)` | 回答 URL はプロジェクトに 1 つ。作ったときに入れる。2 列とも空にできるのは、列を足す前からある行（マイグレーションで作る）と、本番の切り替え中に前の版が作った行（詳細を開いたときに作る）のため |
 | `karis` | `unique(project_id, code)`、索引 `(project_id, status)` | 番号はプロジェクトの中で一意。`first_import_id` は空にできない（仮置きは必ず取込みから生まれる） |
 | `kari_status_histories` | 索引 `(kari_id, created_at)` | 状態を変える処理は 1 か所（例：`Kari::changeStatus()`）にまとめ、そこで必ず 1 行足す |
 | `kari_locations` | 索引 `(import_id, kari_id)`。一意なし | 同じ取込みに同じ仮置きが 2 行ありうる（同じ番号が 2 か所＝`duplicate_code`） |

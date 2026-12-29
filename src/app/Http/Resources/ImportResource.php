@@ -37,6 +37,7 @@ class ImportResource extends JsonResource
             ],
             'marker_count' => $succeeded ? (int) $import->getAttribute('marker_count') : 0,
             'new_kari_count' => $succeeded ? (int) $import->getAttribute('new_kari_count') : 0,
+            'fixed_kari_count' => $succeeded ? (int) $import->getAttribute('fixed_kari_count') : 0,
             'warnings' => $succeeded ? ($import->warnings ?? []) : [],
             'error_message' => $import->error_message ?? '',
             'created_at' => $import->created_at?->toIso8601String(),

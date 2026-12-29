@@ -821,10 +821,10 @@ function reconcileClass(status) {
                                 回答ページに追加しました
                             </p>
                             <p>
-                                お客様に、回答ページのリンクを知らせてください。リンクは、<RouterLink
+                                お客様に回答ページの URL をまだ知らせていなければ、知らせてください。URL は、<RouterLink
                                     :to="{ name: 'projects.show', params: { project: kari.project_id } }"
                                     class="font-medium underline"
-                                >プロジェクトの画面</RouterLink>にあります。
+                                >プロジェクトの画面</RouterLink>でコピーできます。
                             </p>
                         </div>
 
