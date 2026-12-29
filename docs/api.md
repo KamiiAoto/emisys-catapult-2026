@@ -93,7 +93,7 @@
 | 422 | 入力が足りない・形が違う | Laravel の既定の形（下） |
 | 429 | お客様の回答の API（8 章）を、同じ IP から 1 分に 300 回より多く呼んだ | Laravel の既定（`{ "message": "Too Many Attempts." }`）。`Retry-After` ヘッダーに、待つ秒数が入る |
 | 503 | AI で質問を作れなかった（7-1） | `{ "message": "...", "ai_status": "timeout" }` |
-| 503 | GitHub に問い合わせられなかった（5-4。`ai_status` は無い） | `{ "message": "GitHub に問い合わせられませんでした。少し待ってから、もう一度足してください。" }` |
+| 503 | GitHub に問い合わせられなかった（5-4。`ai_status` は無い） | `{ "message": "GitHub と通信できませんでした。少し待ってから、もう一度追加してください。" }` |
 | 503 | グラフの読取り上限を超えた（6-5。暫定ガード **（未決）**） | `{ "message": "グラフが大きすぎるため表示できません。" }` |
 
 画面は `message` の文字ではなく、状態コード（409 と 410 は、その下の `reason`。503 は `ai_status`）で場合を分ける。409 で `reason` が無いときは、下の表の `reason` が「—」の場面。
@@ -103,6 +103,7 @@
 | API | 場面 | `reason` |
 |---|---|---|
 | 5-5 取込み | 同じプロジェクトの取込みが `processing` の間に、もう一度取り込んだ | — |
+| 5-8 回答リンクを作り直す | 画面が見ていたリンクが、今のリンクと違う（ほかのメンバーが先に作り直した） | — |
 | 6-4 修正済みにする・取り消す | `fixed` にするとき、仮置きが `answered` ではない。`answered` に戻すとき、仮置きが `fixed` ではない | — |
 | 7-1 AI で作る・7-2 手で書く | 仮置きが `unasked` ではない（もう質問を送った・回答が来た）。7-2 は、同じ仮置きに下書きがもうあるときも | — |
 | 7-1 AI で作る | 画面が見ていた下書きと、今の下書きが違う（下書きがあるかどうかが違う、も含む）。AI は呼ばない | `draft_changed` |
@@ -163,15 +164,15 @@
 
 | 値 | 画面に出す言葉 | 付く条件（DB 設計の「この形で答えられること」） |
 |---|---|---|
-| `marker_removed` | 目印が消えた | 最新の成功した取込みに、この仮置きの `marker_present` が `true` の記録が無く、下の「要確認」のどれにも当たらず、前の場所の近く（前後 10 行）に前と同じコードも無い。記録が無いだけでは「消えた」にしない（PR #54 の突き合わせの順） |
+| `marker_removed` | 目印が消えた | 最新の成功した取込みに、この仮置きの `marker_present` が `true` の記録が無く、下の `duplicate_code`〜`removal_unclear` の 6 つのどれにも当たらず、前の場所の近く（前後 10 行）に前と同じコードも無い。記録が無いだけでは「消えた」にしない（PR #54 の突き合わせの順） |
 | `marker_only_removed` | 目印だけ消えた | 最新の成功した取込みに、`marker_present` が `false` の記録がある（コードは前と同じ） |
 | `snippet_changed` | コードが変わった | 前回と最新の取込みで、すぐ下の1行（抜粋）が違う |
-| `duplicate_code` | 要確認（2 か所にある） | 最新の成功した取込みで、同じ番号の目印が2か所以上にある |
-| `no_snippet` | 要確認（目印の下にコードがない） | 最新の成功した取込みの警告に、この番号の `no_snippet` がある |
-| `invalid_format` | 要確認（書式が違う） | 最新の成功した取込みの警告に、この番号（`code`）の付いた `invalid_format` がある |
-| `unreadable_file` | 要確認（読み取り不能） | 前回の場所のファイルが、最新の成功した取込みの警告で `unreadable_file` になっている。`/` で終わる `file`（読めないフォルダ）は、そのフォルダの下のファイルがすべて当たる（`docs/marker.md` 6章「前回の取り込みとの突き合わせ」の 1）。目印があるか分からないので、消えた・移った・変わったを決めない |
-| `unsupported_file` | 要確認（目印を読めない種類のファイルにある） | 最新の成功した取込みで、この仮置きの `marker_present` が `true` の記録が無く、警告にこの番号（`code`）の付いた `unsupported_file` がある。読める場所に目印があれば付けない（#212） |
-| `removal_unclear` | 要確認（目印だけ消えたか判断できない） | 最新の成功した取込みの警告（`imports.warnings`）に、この番号の `removal_unclear` がある。K2 が、目印が見つからず、前と同じコードの行が前の場所の近く（前後 10 行）に2か所以上あったときに足す（PR #66 §4 の 4） |
+| `duplicate_code` | 目印の番号が重複 | 最新の成功した取込みで、同じ番号の目印が2か所以上にある |
+| `no_snippet` | 目印の下にコードがない | 最新の成功した取込みの警告に、この番号の `no_snippet` がある |
+| `invalid_format` | 目印の書き方が違う | 最新の成功した取込みの警告に、この番号（`code`）の付いた `invalid_format` がある |
+| `unreadable_file` | ファイルを読めない | 前回の場所のファイルが、最新の成功した取込みの警告で `unreadable_file` になっている。`/` で終わる `file`（読めないフォルダ）は、そのフォルダの下のファイルがすべて当たる（`docs/marker.md` 6章「前回の取り込みとの突き合わせ」の 1）。目印があるか分からないので、消えた・移った・変わったを決めない |
+| `unsupported_file` | 読めない種類のファイルに目印がある | 最新の成功した取込みで、この仮置きの `marker_present` が `true` の記録が無く、警告にこの番号（`code`）の付いた `unsupported_file` がある。読める場所に目印があれば付けない（#212） |
+| `removal_unclear` | 目印の場所が分からない | 最新の成功した取込みの警告（`imports.warnings`）に、この番号の `removal_unclear` がある。K2 が、目印が見つからず、前と同じコードの行が前の場所の近く（前後 10 行）に2か所以上あったときに足す（PR #66 §4 の 4） |
 
 K3 で決めたこと（#31）：
 
@@ -213,7 +214,7 @@ K3 で決めたこと（#31）：
 |---|---|---|
 | `not_generated` | この取り込みのグラフは、まだありません。 | この取込み版の公開可能なグラフがまだ無い（`snapshot` は `null`） |
 | `processing` | グラフを作っています… | この取込み版のグラフを生成している途中 |
-| `failed` | グラフを作れませんでした。 | グラフの生成に失敗した（理由は `error_message` に返す。通信エラーの 4xx/5xx とは分ける） |
+| `failed` | グラフを作れませんでした。 | グラフの生成に失敗した（仮置きがあるファイルが、対象外か、読み取れなかったかが分かる時は、`error_message` をその理由の文にする。通信エラーの 4xx/5xx とは分ける） |
 | `succeeded` | なし（グラフを出す。`link` が `null` なら「この仮置きがグラフのどこに当たるかは、まだ調べていません。」） | 公開可能なグラフがある。仮置きとの照合が未実施なら `link` は `null`、実施済みなら `link.status`（`linked`・`ambiguous`・`unmatched`・`out_of_scope`）で区別する |
 
 ---
@@ -312,7 +313,7 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 
 返る（200）：5-1 の1件分に `answer_url` と `members` を足した形。例＝[`projects/show.json`](../src/resources/api-examples/projects/show.json)（取り込んだ後）・[`projects/show-not-imported.json`](../src/resources/api-examples/projects/show-not-imported.json)（まだ取り込んでいない＝`last_imported_at` が `null`）。
 
-- `answer_url`：お客様用の回答リンク（8 章）。プロジェクトに 1 つで、5-8 で作り直すまで変わらない。サーバの `APP_KEY` が変わって読めなくなったときは `""`（5-8 で作り直せば、また見られる）。一覧（5-1）には入れない。まだ無いプロジェクト（本番の切り替え中に前の版が作ったもの）は、この API か 7-4 を呼んだときに作る。
+- `answer_url`：お客様用の回答リンク（8 章）。プロジェクトに 1 つで、5-8 で作り直すまで変わらない。サーバの `APP_KEY` が変わって読めなくなったときは `""`（5-8 で作り直せば、また見られる）。一覧（5-1）には入れない。まだ無いプロジェクト（本番の切り替え中に前の版が作ったもの）は、この API を呼んだときに作る。
 - `members`：メンバー（`id`・`name`・`email`・`github_login`）。作った人も入る。確かめ済みのメールが無い人は `email` が `""`（4-2）。
 
 プロジェクトを消す API は作らない（2026-12-07 の決定。MVP ではプロジェクトを消せない）。
@@ -332,15 +333,15 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 返る（201）：例＝[`members/store.json`](../src/resources/api-examples/members/store.json)（足した人）
 
 - 両方送った・どちらも無いときは 422。
-- 見つからない（まだ一度も GitHub でログインしていない）・もうメンバーの人は 422（送った方の項目名で `errors.github_login` か `errors.email`）。画面は「その人に、一度ログインしてもらってください」と出す。
+- 見つからない（まだ一度も GitHub でログインしていない）・もうメンバーの人は 422（送った方の項目名で `errors.github_login` か `errors.email`）。画面は、返った文をそのまま出す。
 - `github_login` で足すときは、DB の `users.github_login` では探さない。GitHub に、その名前の今の持ち主を聞き（`GET /users/{名前}`。足す人が GitHub でログインしたときのトークンで聞く）、返ってきた `id` で `users.github_id` を探す（Issue #90）。GitHub ではユーザー名を変えられ、空いた古い名前を別の人が取れる。`users.github_login` は次にログインするまで古い名前のままなので、名前で探すと別の人に権限を渡すことがある。
   - 名前を変えた人も、今の名前で足せる。古い名前で足すと、今その名前を持っている人が足される（その人がまだエミシスにログインしていなければ 422）。
   - 大文字と小文字は区別しない（GitHub が区別せずに答えるため）。
   - 返る `github_login`・`name` は、足した人が次にログインするまで古いままのことがある（足すときには書き換えない）。
 - `github_login` で足せないときの 422（`errors.github_login`）は、次の 2 つ。
-  - GitHub にその名前の人がいない（組織・Bot の名前も含む。GitHub が `type` を `Organization`・`Bot` で返す名前）：「その名前の GitHub ユーザーは見つかりませんでした。ユーザー名を確かめてください。」
+  - GitHub にその名前の人がいない（組織・Bot の名前も含む。GitHub が `type` を `Organization`・`Bot` で返す名前）：「その名前の GitHub ユーザーは見つかりませんでした。ユーザー名を確認してください。」
     - `dependabot[bot]` のように `[bot]` が付く本物の Bot の名前は、GitHub に聞く前に、下の名前の形の 422（「GitHub のユーザー名は、英数字とハイフンで 39 字までです。」）になる。上の「いない」の 422 になる Bot は、名前が形に合うものだけ。
-  - GitHub にはいるが、まだ一度もエミシスにログインしていない：「この人は、まだ一度もエミシスにログインしていません。一度ログインしてもらってください。」
+  - GitHub にはいるが、まだ一度もエミシスにログインしていない：「この人は、まだこのアプリにログインしていません。先にログインしてもらってください。」
 - `github_login` が GitHub のユーザー名の形（英数字とハイフン、39 字まで）でなければ、GitHub に聞かずに 422（`errors.github_login`）。
 - GitHub に問い合わせられない（障害・回数の上限・つながらない）ときは、足さずに 503（`{ "message": "..." }`）。少し待てば足せるので、422 とは分ける。
   - GitHub が 200 で答えても、返事の形が読めない（`id` が正の整数でない・`type` が無いか、`User`・`Organization`・`Bot` のどれでもない）ときも 503。`id` が読めないときは、`type` によらず 503（`Organization`・`Bot` でも 422 にしない）。知らない `type` を「いない」（422）にすると、GitHub の返事が変わったときに、いる人を断ってしまうため。
@@ -381,15 +382,23 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 返る（200）：例＝[`imports/show.json`](../src/resources/api-examples/imports/show.json)。途中・失敗も同じ形（[`imports/store.json`](../src/resources/api-examples/imports/store.json)）。
 
 - `source_type`：`git`（GitHub の URL から。GitHub API で読んだときも `git`＝DB 設計の `imports.source_type` の値）か `zip`。`source`：URL かファイル名。`commit_sha`：GitHub から読んだコミット。GitHub からコードを読み終えた（zip を受け取って展開した）後に取込みが失敗しても残る（どのコミットで失敗したかが分かるように。K2 #113）。`zip` のときと、GitHub からコードを読み終える（zip を受け取って展開する）前に失敗したとき、時間切れで失敗にしたときは `""`。
-- `marker_count`：その回に見つかった目印の数。`new_kari_count`：その回に初めて見つかった番号（新しく作った仮置き）の数。途中・失敗は 0。
+- `marker_count`：その回に見つかった目印の数。`new_kari_count`：その回に初めて見つかった番号（新しく作った仮置き）の数。`fixed_kari_count`：その回に、取込みで「修正済み」になった仮置きの数（後で取り消しても減らない）。途中・失敗は 0。
 - `warnings`：読み取りの警告（DB の `imports.warnings`）。形は `docs/marker.md`（PR #54）の「警告」と同じ（`type`・`file`・`line`。`code` は、番号が読めた警告にだけ付く）。並びもそのまま（`file` の順・同じファイルの中は `line` の順）。K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file`・`unsupported_file` と、K2 が足す `removal_unclear`（`code`・`file`・`line` 付き）が入る（DB 設計 §4 の 6）。`unsupported_file` は、1 つのファイルで同じ番号につき 1 つだけ入る。この警告だけでは仮置きを作らない（#212）。画面は、プロジェクトの画面に「書式に合わない目印があります」のように出す。
 - `error_message`：失敗した理由（画面にそのまま出す文。DB の `imports.error_message`）。失敗でなければ `""`。
 
 ### 5-8. お客様用の回答リンクを作り直す　`POST /api/projects/{project}/answer-link`
 
-リンクを、見せてはいけない人に渡してしまったときに使う。送るものなし。メンバーでなければ 403。
+リンクを、見せてはいけない人に渡してしまったときに使う。メンバーでなければ 403。
+
+送る：`{ "answer_url": "（5-3 で受け取った値そのまま。`""` のときは `""`）" }`。画面が見ていたリンクで、省くと 422。今のリンクと違えば、作り直さずに 409（ほかのメンバーが作ったばかりのリンクを止めないため）。
 
 返る（200）：新しいリンク。例＝[`projects/answer-link.json`](../src/resources/api-examples/projects/answer-link.json)。前のリンクは、この時から 404 になる。質問・期限・回答は変わらず、新しいリンクで続きに答えられる。
+
+画面がすること：
+
+- 前のリンクが使えなくなることを確かめてから呼ぶ。呼ぶ前に始まっていた 5-3 の返事が後から届いても、前のリンクに戻さない。
+- 失敗したとき（409・返事が届かなかったときも）は、5-3 を呼び直して今のリンクを出す。返事だけが届かず、作り直せていることもあるため。
+- リンクをコピーするときは、5-3 を呼んで今のリンクか確かめ、違えば「コピーしました」と出さずに、新しいリンクに替える。
 
 ### 5-9. プロジェクト全体のコード構造マップ　`GET /api/projects/{project}/structure-map`
 
@@ -541,7 +550,7 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 - `error_message`：`status` が `failed` のときに画面へ出す文。それ以外は `""`（1 章）。HTTP 401/403/404/422/5xx の通信・API 失敗とは区別し、画面部品では通信失敗を `error`、生成失敗を `data.status` と `data.error_message` で扱う。
 - `snapshot`：対象の取込みとグラフ実行の情報（`import_id`・`graph_run_id`・`revision`）。`not_generated` のときは `null`。非 Git 取込み時の `revision` 表記（`sha256:{manifest_sha256}`）は暫定 **（未決）**。
 - ID（`snapshot.import_id`・`snapshot.graph_run_id`・`center`・`nodes[].id`・`edges[].id`・`edges[].source`・`edges[].target`・`link.node_ids[]`）：すべて DB の整数 ID。DB 内部の決定的な `node_key`・`edge_key` は返さない。
-- `link`：仮置きとの照合結果。照合未実施（G6 未実施）のときは `null` とし、照合失敗（`unmatched`）や解析対象外（`out_of_scope`）と区別する。複数候補（`ambiguous`）のときは `center` を `null` とし、`link.node_ids` に全候補を返す。
+- `link`：仮置きとの照合結果。照合未実施（G6 未実施）のときは `null` とし、照合失敗（`unmatched`）や解析対象外（`out_of_scope`）と区別する。複数候補（`ambiguous`）のときは `center` を `null` とし、`link.node_ids` に全候補を返す。ファイルの数か大きさの上限で読まなかったファイルは、グラフにする範囲の外なら `out_of_scope`、範囲の中なら `unmatched` で返す。
 - `coverage` と `truncated`：`coverage`（解析被覆：`partial`・`complete_for_declared_scope`・対象外件数・未解決参照件数）と `truncated`（表示上限による打切り：`true`・`false`）は独立した項目として返す。`status` が `succeeded` 以外のときは `coverage` は `null`。
 - 公開 run の選択：同一 `import_id` の公開可能 run（`status = 'succeeded'`、非 `legacy`、被覆情報あり）のうち最新のものを返す。公開可能 run がある間は、後続の `processing` / `failed` / `legacy` run で置き換えない。
 - 暫定の防御制限 **（未決）**：未知キー・重複キー・2048 バイト超のクエリは 422（`errors.query`）、単一 run の読取り上限（ノード 5000・辺 20000・リンク 500）超過は 503 を返す。
@@ -662,7 +671,7 @@ AI を使わずに下書きを作る。
 | `draft_version` | 必須 | — | 開発者が画面で見て、送ると決めた下書きの値（7-5）。承認した中身と、今の下書きが同じかを確かめる |
 | `accept_stale` | 省いてよい | `false` | `true` にすると、AI の案が古く（`ai_stale` が `true`）ても送る。画面の確かめで、開発者がそのまま追加することを選んだときだけ `true` にする |
 
-返る（200）：プロジェクトの回答リンク（`answer_url`。5-3 と同じ値）と、この質問の期限（`answer_url_expires_at`。送ってから 14 日。リンクの期限ではない）。例＝[`questions/send.json`](../src/resources/api-examples/questions/send.json)。`answer_url` は今の仮置き詳細の画面のために返していて、#232 で画面を直すときに返すのをやめる。
+返る（200）：この質問の期限（`answer_url_expires_at`。送ってから 14 日。リンクの期限ではない）。例＝[`questions/send.json`](../src/resources/api-examples/questions/send.json)。回答リンクは返さない（5-3 で見られる）。
 
 確かめる順（先に当たったもので返す）。2〜6 は、仮置き→質問の順にロックした後で確かめる（確かめてから送るまでの間に、ほかの人が変えられないようにするため）。
 
@@ -833,3 +842,5 @@ AI を使わずに下書きを作る。
 | 2026-12-25 | K1 #212 で、5-7 の `warnings` に `unsupported_file`（読まない種類のファイルに目印がある）と、2章の仮置きの警告に `unsupported_file`（要確認）を足した |
 | 2026-12-23 | PR-A（G3 統合候補・根拠文書照合）として、5-9 の応答項目（`declared_context`・`counts.candidate_by_kind`・`counts.candidate_by_assessment`・候補の由来/比較/根拠照合フィールド。既定 `scope` は `#218` と同じく `"app/*.php"`、`app/**/*.php` は `GRAPH_ALLOW_NESTED_APP_PHP` でオプトイン）を拡張し、5-10（`GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input`）と例 JSON（`projects/structure-map-a1-input.json`）を追加 |
 | 2026-12-23 | PR-B（構造認識・事例学習）として、5-9 に `role_classifier_meta`・`counts.candidate_by_predicted_role`・候補の `structural_features_json` / `unresolved_relations` / `canonical_form` / `role_prediction` / `precedent_match` を追加し、5-11（`/precedents` 一覧・候補照合・登録・評価・役割訂正）と例 JSON（`precedents/index.json`）を追加。人の事例は既定プロジェクト専用（`is_shared_pattern: false`）、人工初期教師データは既定 OFF のオプトイン |
+| 2026-12-29 | #232（#219 のサブ Issue）で、7-4 の返事から `answer_url` を外した（回答リンクは 5-3 で見る）。リンクがまだ無いプロジェクトのリンクは、5-3 を呼んだときだけ作る。5-8 は、画面が見ていたリンク（`answer_url`）を送る形にし、今のリンクと違えば 409 にした |
+| 2026-12-29 | 5-5〜5-7 の取込みの結果に、`fixed_kari_count`（その回に「修正済み」になった仮置きの数）を足した |

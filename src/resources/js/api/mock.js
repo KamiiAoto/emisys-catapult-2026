@@ -113,9 +113,15 @@ const goneQuestions = new Map();
 const oldAnswerTokens = new Set();
 
 // 5-8 リンクを作り直す。次からプロジェクトの詳細（5-3）も新しいリンクを返す
-async function renewAnswerLink(json, url, { example, remember, recall }) {
+async function renewAnswerLink(json, url, { example, remember, recall, body }) {
     const projectUrl = url.replace(/\/answer-link$/, '');
     const project = recall(projectUrl) ?? await example(projectUrl === '/api/projects/2' ? 'projects/show-not-imported' : 'projects/show');
+    if (body?.answer_url === undefined) {
+        throw new ApiError(422, { message: 'answer_url は必ず送ってください。', errors: { answer_url: ['answer_url は必ず送ってください。'] } });
+    }
+    if (body.answer_url !== project.data.answer_url) {
+        throw new ApiError(409, { message: '回答ページの URL は、もう新しくなっています。' });
+    }
     oldAnswerTokens.add(project.data.answer_url.split('#').pop());
     json.data.answer_url = json.data.answer_url.replace(/[^#]+$/, crypto.randomUUID().replaceAll('-', ''));
     project.data.answer_url = json.data.answer_url;

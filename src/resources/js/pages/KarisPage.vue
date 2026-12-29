@@ -2,19 +2,19 @@
 // 仮置き一覧（F3 #16・API 仕様 6-1）。困りごと①「どこが仮置きか」②「直し忘れ」を、プロジェクトごとに一覧で見る画面。
 // - 絞り込み（状態・警告あり・番号か説明の文字）は、この画面の URL（?status=…&warning=1&q=…）にも残す。
 //   読み直しても、仮置き詳細から戻っても、同じ条件で出る。API にも同じ名前で付ける
-// - 警告は、言葉のバッジと、状態と組み合わせた一言（utils/kariAdvice.js）で出す（色だけで伝えない）
-// - 「次の番号の目安」：番号はアプリが発行しない。開発者か AI が、この番号でコードに目印を書く（2026-12-08 の決定）。
-//   取っておく（予約する）わけではないので、目安だと分かる言葉で出す（#72 のレビュー）
+// - 状態は 1 つを選ぶ（「すべて」で外す）。?status=a,b の形の URL を開いたときは、両方を選んだ形で出す
+// - 警告があるときに何をすればよいかは、仮置き詳細に出す（utils/kariAdvice.js）
+// - 「次の番号の目安」：番号はアプリが発行しない。開発者か AI が、この番号でコードに目印を書く（2026-12-08 の決定）
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import BackLink from '../components/ui/BackLink.vue';
+import ProjectHeader from '../components/projects/ProjectHeader.vue';
 import BaseButton from '../components/ui/BaseButton.vue';
-import DataTable from '../components/ui/DataTable.vue';
+import InfoTip from '../components/ui/InfoTip.vue';
 import StatusBadge from '../components/ui/StatusBadge.vue';
+import UiIcon from '../components/ui/UiIcon.vue';
 import { useApiGet } from '../composables/useApiGet';
-import { KARI_STATUS, questionStatus } from '../constants/status';
-import { formatDateTime } from '../utils/datetime';
-import { kariAdvice } from '../utils/kariAdvice';
+import { useCopy } from '../composables/useCopy';
+import { KARI_STATUS } from '../constants/status';
 
 const route = useRoute();
 const router = useRouter();
@@ -45,13 +45,30 @@ const apiPath = computed(() => {
 
 const { data, error, loading } = useApiGet(apiPath);
 const karis = computed(() => data.value?.data ?? null);
-// 表の行。警告から決めた一言（advice）を添える
-const rows = computed(() => (karis.value ?? []).map((kari) => ({ ...kari, advice: kariAdvice(kari) })));
 const nextCode = computed(() => data.value?.meta?.next_code ?? '');
 
-// 見出しに出すプロジェクトの名前（5-3）。読めなくても一覧は出す
-const { data: projectData } = useApiGet(() => `/api/projects/${route.params.project}`);
-const projectName = computed(() => projectData.value?.data?.name ?? '');
+// プロジェクトの名前と、状態ごとの数（5-3）。読めなくても一覧は出す
+const { data: projectData, error: projectError, reload: reloadProject } = useApiGet(() => `/api/projects/${route.params.project}`);
+// 条件を変えて一覧を読み直すときは、ボタンの数も読み直す（開いている間に、回答や取込みで変わるため）
+watch(apiPath, (path, before) => {
+    if (path.split('?')[0] === before.split('?')[0]) {
+        reloadProject();
+    }
+});
+const project = computed(() => projectData.value?.data ?? null);
+
+// 状態で絞り込むボタン。count は、絞り込む前の数
+const filters = computed(() => {
+    const counts = project.value?.kari_counts;
+    return [
+        { value: '', label: 'すべて', count: counts && Object.values(counts).reduce((sum, count) => sum + count, 0) },
+        ...Object.entries(KARI_STATUS).map(([value, { label }]) => ({ value, label, count: counts && (counts[value] ?? 0) })),
+    ];
+});
+
+function isSelected(status) {
+    return status ? selectedStatuses.value.includes(status) : selectedStatuses.value.length === 0;
+}
 
 const errorText = computed(() => {
     if (!error.value) {
@@ -61,7 +78,7 @@ const errorText = computed(() => {
         return 'このプロジェクトは見つかりません。';
     }
     if (error.value.status === 403) {
-        return 'このプロジェクトは見られません（メンバーではありません）。';
+        return 'このプロジェクトのメンバーだけが見られます。';
     }
     return `読み込めませんでした：${error.value.message}`;
 });
@@ -77,59 +94,39 @@ function setQuery(changes) {
     router.replace({ query });
 }
 
-function toggleStatus(status) {
-    const next = selectedStatuses.value.includes(status)
-        ? selectedStatuses.value.filter((s) => s !== status)
-        : [...selectedStatuses.value, status];
-    // URL の並びは、状態の順（未質問 → 回答待ち → …）にそろえる
-    setQuery({ status: Object.keys(KARI_STATUS).filter((s) => next.includes(s)).join(',') });
-}
-
-function toggleWarning(event) {
-    setQuery({ warning: event.target.checked ? '1' : '' });
-}
-
-// 文字の検索は、Enter か「探す」で決める（1文字ごとには API を呼ばない）
+// 文字の検索は、Enter で決める（1文字ごとには API を呼ばない）。空にしたら、すぐに戻す
 const keywordInput = ref(keyword.value);
 watch(keyword, (value) => {
     keywordInput.value = value;
+});
+watch(keywordInput, (value) => {
+    if (!value && keyword.value) {
+        setQuery({ q: '' });
+    }
 });
 
 function search() {
     setQuery({ q: keywordInput.value.trim() });
 }
 
-function clearFilters() {
+// 先に URL の条件を全部外し、その後で欄を空にする。
+// 欄を先に空にすると、上の見張りが「検索だけを外す」移動を始め、状態と警告の条件が残る
+async function clearFilters() {
+    await router.replace({ query: {} });
     keywordInput.value = '';
-    router.replace({ query: {} });
 }
 
-const columns = [
-    { key: 'code', label: '番号' },
-    { key: 'status', label: '状態' },
-    { key: 'description', label: '説明と場所' },
-    { key: 'warnings', label: '警告' },
-    { key: 'latest_question', label: '質問' },
-    { key: 'updated_at', label: '更新' },
-];
+// 目印の書き始め（KARI(Q-011): ）をコピーする。コメントの記号（// や #）は言語で違うので付けない
+const { state: copyState, copy } = useCopy();
 
-const ADVICE_TEXT = {
-    red: 'text-red-800',
-    amber: 'text-amber-900',
-    blue: 'text-blue-800',
-};
-
-const inputClass = 'block w-full rounded border-0 px-3 py-2 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600';
-
-// 行のどこを押しても、仮置きの詳細を開く（#196）。番号のリンクは、キーボードと「新しいタブで開く」のために残す。
-// リンクを行全体に重ねる CSS（tr を position: relative にする形）にしないのは、2026-04 より前の WebKit（Safari）では tr が基準にならず、
-// 違う行の仮置きが開くため（https://bugs.webkit.org/show_bug.cgi?id=240961）と、ファイル名をドラッグで選べなくなるため
-function openKari(row, event) {
-    // 行の中のリンク（番号・質問の「見る」）はリンクに任せる。文字を選んでいるときは開かない
+// 行のどこを押しても、仮置きの詳細を開く（#196）。題名のリンクは、キーボードと「新しいタブで開く」のために残す。
+// リンクを行全体に重ねる CSS にしないのは、ファイル名をドラッグで選べなくなるため
+function openKari(kari, event) {
+    // 行の中のリンクはリンクに任せる。文字を選んでいるときは開かない
     if (event.target.closest('a') || window.getSelection()?.toString()) {
         return;
     }
-    const to = { name: 'karis.show', params: { kari: row.id } };
+    const to = { name: 'karis.show', params: { kari: kari.id } };
     if (event.ctrlKey || event.metaKey) {
         window.open(router.resolve(to).href, '_blank', 'noopener');
         return;
@@ -139,218 +136,199 @@ function openKari(row, event) {
 </script>
 
 <template>
-    <section class="space-y-6">
-        <BackLink :to="{ name: 'projects.index' }">
-            プロジェクト一覧
-        </BackLink>
-
-        <header>
-            <h1 class="text-2xl font-semibold">
-                仮置き一覧
-            </h1>
-            <p
-                v-if="projectName"
-                class="mt-1 text-sm text-gray-600"
-            >
-                {{ projectName }}
-            </p>
-        </header>
-
-        <div
-            v-if="nextCode"
-            class="card p-4 text-sm"
+    <!-- 説明や名前に長い URL が入っても横にはみ出さず、日本語は文節で折る -->
+    <section class="space-y-5 wrap-anywhere [word-break:auto-phrase]">
+        <ProjectHeader
+            :project-id="route.params.project"
+            :project="project"
+            :error-status="projectError?.status"
+            current="karis"
         >
-            <p>
-                次の番号の目安：<span class="font-mono text-base font-semibold">{{ nextCode }}</span>
-            </p>
-            <p class="mt-1 text-gray-600">
-                新しく仮に決めた所は、そのコードのすぐ上に
-                <code class="rounded bg-gray-100 px-1">// KARI({{ nextCode }}): 説明</code>
-                と書いて、取り込み直してください。
-            </p>
-            <p class="mt-1 text-gray-600">
-                この番号は、取り込んだ番号の続きです。アプリが番号を取っておくわけではないので、ほかの人がまだ取り込んでいない目印で同じ番号を使っていると、取り込んだ後に「要確認（2 か所にある）」が付きます。
-            </p>
-        </div>
-
-        <div class="card space-y-3 p-4">
-            <fieldset>
-                <legend class="text-sm font-medium">
-                    状態で絞る（いくつでも選べます）
-                </legend>
-                <div class="mt-2 flex flex-wrap gap-x-5 gap-y-2">
-                    <label
-                        v-for="(item, value) in KARI_STATUS"
-                        :key="value"
-                        class="inline-flex items-center gap-2 text-sm"
-                    >
-                        <input
-                            type="checkbox"
-                            class="size-4"
-                            :checked="selectedStatuses.includes(value)"
-                            @change="toggleStatus(value)"
-                        >
-                        {{ item.label }}
-                    </label>
-                </div>
-            </fieldset>
-            <label class="inline-flex items-center gap-2 text-sm">
-                <input
-                    type="checkbox"
-                    class="size-4"
-                    :checked="warningOnly"
-                    @change="toggleWarning"
+            <template #end>
+                <p
+                    v-if="nextCode"
+                    class="mt-2 flex items-center gap-1.5 text-sm text-gray-600 sm:mt-0"
                 >
-                ⚠ 警告があるものだけ
-            </label>
-            <form
-                class="flex flex-wrap items-end gap-2"
-                role="search"
-                @submit.prevent="search"
-            >
-                <div class="min-w-64 flex-1">
-                    <label
-                        for="kari-search"
-                        class="block text-sm font-medium"
+                    次の番号の目安
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1 rounded px-1.5 py-1 font-mono text-gray-900 hover:bg-gray-200"
+                        :aria-label="`KARI(${nextCode}) をコピー`"
+                        @click="copy(`KARI(${nextCode}): `)"
                     >
-                        番号か説明で探す
-                    </label>
-                    <input
-                        id="kari-search"
-                        v-model="keywordInput"
-                        type="search"
-                        placeholder="例：Q-003、キャンセル"
-                        :class="['mt-1', inputClass]"
-                    >
-                </div>
-                <BaseButton
-                    type="submit"
-                    variant="secondary"
-                >
-                    探す
-                </BaseButton>
-                <BaseButton
-                    v-if="filtered"
-                    variant="secondary"
-                    @click="clearFilters"
-                >
-                    条件を外す
-                </BaseButton>
-            </form>
-        </div>
+                        {{ nextCode }}
+                        <UiIcon :name="copyState === 'done' ? 'check' : 'copy'" />
+                    </button>
+                    <span
+                        :class="copyState === 'failed' ? 'text-red-700' : 'sr-only'"
+                        role="status"
+                    >{{ { done: 'コピーしました', failed: 'コピーできませんでした' }[copyState] }}</span>
+                    <InfoTip label="次の番号の目安">
+                        仮に決めた所のすぐ上に <span class="whitespace-nowrap font-mono">// KARI({{ nextCode }}): 説明</span> と書いて、もう一度取り込んでください。ほかの人がまだ取り込んでいない目印と、番号が重なることがあります。
+                    </InfoTip>
+                </p>
+            </template>
+        </ProjectHeader>
 
         <p
-            v-if="loading && !karis"
-            class="text-sm text-gray-500"
-        >
-            読み込んでいます…
-        </p>
-        <p
-            v-else-if="error"
+            v-if="error && !karis"
             class="text-sm text-red-700"
             role="alert"
         >
             {{ errorText }}
         </p>
 
-        <template v-else-if="karis">
-            <p
-                class="text-sm text-gray-700"
-                aria-live="polite"
-            >
-                {{ filtered ? '条件に合う仮置き' : '仮置き' }}：{{ karis.length }} 件
-                <span
-                    v-if="loading"
-                    class="text-gray-500"
-                >（読み込んでいます…）</span>
-            </p>
-            <DataTable
-                :columns="columns"
-                :rows="rows"
-                row-class="cursor-pointer hover:bg-gray-50"
-                :empty-text="filtered ? '条件に合う仮置きはありません。' : 'まだ仮置きがありません。コードに目印を書いて取り込むと、ここに出ます。'"
-                @row-click="openKari"
-            >
-                <template #cell-code="{ row }">
-                    <RouterLink
-                        :to="{ name: 'karis.show', params: { kari: row.id } }"
-                        class="whitespace-nowrap font-mono font-semibold text-blue-700 underline hover:text-blue-900"
-                    >
-                        {{ row.code }}
-                    </RouterLink>
-                </template>
-                <template #cell-status="{ row }">
-                    <StatusBadge
-                        kind="kari"
-                        :value="row.status"
-                    />
-                </template>
-                <template #cell-description="{ row }">
-                    <p>{{ row.description || '（説明なし）' }}</p>
-                    <ul class="mt-1 space-y-0.5 text-xs text-gray-600">
-                        <!-- 初めて見つかった時に書式が違う・目印の下にコードが無いと、場所の記録が無いまま仮置きができる（docs/marker.md 6章） -->
-                        <li v-if="!row.locations.length">
-                            場所の記録はまだありません
-                        </li>
-                        <li
-                            v-for="location in row.locations"
-                            :key="location.id"
-                            class="font-mono"
-                        >
-                            {{ location.file_path }}:{{ location.line }}
-                            <span
-                                v-if="!location.marker_present"
-                                class="font-sans"
-                            >（目印なし）</span>
-                        </li>
-                    </ul>
-                </template>
-                <template #cell-warnings="{ row }">
+        <template v-else>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
+                <div class="flex flex-wrap gap-1.5">
                     <div
-                        v-if="row.warnings.length"
-                        class="flex flex-col items-start gap-1"
+                        class="contents"
+                        role="group"
+                        aria-label="状態で絞り込む"
                     >
-                        <StatusBadge
-                            v-for="warning in row.warnings"
-                            :key="warning"
-                            kind="warning"
-                            :value="warning"
-                        />
-                        <p
-                            v-if="row.advice"
-                            class="text-xs"
-                            :class="ADVICE_TEXT[row.advice.tone]"
+                        <button
+                            v-for="filter in filters"
+                            :key="filter.value"
+                            type="button"
+                            :aria-pressed="isSelected(filter.value)"
+                            class="inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-sm ring-1 ring-inset focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                            :class="isSelected(filter.value) ? 'bg-primary text-white ring-primary' : 'bg-white text-gray-700 ring-gray-300 hover:bg-gray-100'"
+                            @click="setQuery({ status: filter.value })"
                         >
-                            ⚠ {{ row.advice.text }}
-                        </p>
+                            {{ filter.label }}
+                            <span
+                                v-if="filter.count !== undefined"
+                                class="text-xs tabular-nums opacity-70"
+                            >{{ filter.count }}</span>
+                        </button>
                     </div>
-                    <span
-                        v-else
-                        class="text-gray-500"
-                    >—</span>
-                </template>
-                <!-- 一覧の API（6-1）は、終わった質問に回答が来たかを返さない。取り下げると仮置きは「未質問」に戻るので、仮置きの状態で見分ける -->
-                <template #cell-latest_question="{ row }">
-                    <RouterLink
-                        v-if="row.latest_question"
-                        :to="{ name: 'questions.show', params: { question: row.latest_question.id } }"
-                        class="inline-flex items-center gap-1 whitespace-nowrap text-blue-700 underline hover:text-blue-900"
+                    <button
+                        v-if="warningOnly || (project ? project.warning_count : projectError)"
+                        type="button"
+                        :aria-pressed="warningOnly"
+                        class="inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-sm ring-1 ring-inset focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 sm:ml-2.5"
+                        :class="warningOnly ? 'bg-amber-800 text-white ring-amber-800' : 'bg-white text-amber-900 ring-amber-300 hover:bg-amber-50'"
+                        @click="setQuery({ warning: warningOnly ? '' : '1' })"
                     >
-                        <StatusBadge
-                            kind="question"
-                            :value="questionStatus(row.latest_question.status, row.status !== 'unasked')"
-                        />
-                        <span class="text-xs">見る</span>
-                    </RouterLink>
-                    <span
-                        v-else
-                        class="text-gray-500"
-                    >まだ</span>
-                </template>
-                <template #cell-updated_at="{ row }">
-                    <span class="whitespace-nowrap text-xs text-gray-600">{{ formatDateTime(row.updated_at) }}</span>
-                </template>
-            </DataTable>
+                        <UiIcon name="warning" />
+                        警告
+                        <span class="text-xs tabular-nums opacity-80">{{ project?.warning_count }}</span>
+                    </button>
+                </div>
+                <form
+                    class="relative w-full sm:ml-auto sm:w-64"
+                    role="search"
+                    @submit.prevent="search"
+                >
+                    <UiIcon
+                        name="search"
+                        class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500"
+                    />
+                    <input
+                        v-model="keywordInput"
+                        type="search"
+                        aria-label="番号か説明で検索"
+                        placeholder="番号・説明で検索"
+                        class="block w-full rounded border-0 bg-white py-2 pl-9 pr-3 text-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600"
+                    >
+                </form>
+            </div>
+
+            <p
+                v-if="loading && !karis"
+                class="text-sm text-gray-600"
+            >
+                読み込んでいます…
+            </p>
+            <p
+                v-else-if="error"
+                class="text-sm text-red-700"
+                role="alert"
+            >
+                {{ errorText }}
+            </p>
+            <template v-else-if="karis">
+                <!-- 状態ごとの数はボタンに出ているので、件数を見せるのは、検索と警告で絞り込んだときだけ -->
+                <p
+                    class="text-sm text-gray-600"
+                    :class="keyword || warningOnly ? '' : 'sr-only'"
+                    aria-live="polite"
+                >
+                    {{ karis.length }} 件
+                </p>
+
+                <div
+                    v-if="!karis.length"
+                    class="card space-y-4 px-4 py-10 text-center text-sm"
+                >
+                    <!-- 「条件を外す」の返事を待つ間は、同じ場所に「コードを取り込む」を出さない（続けて押すと、別の画面へ移ってしまう） -->
+                    <template v-if="filtered || loading">
+                        <p>条件に合う仮置きはありません。</p>
+                        <BaseButton
+                            variant="secondary"
+                            @click="clearFilters"
+                        >
+                            条件を外す
+                        </BaseButton>
+                    </template>
+                    <template v-else>
+                        <p>まだ仮置きがありません。</p>
+                        <BaseButton :to="{ name: 'projects.show', params: { project: route.params.project } }">
+                            コードを取り込む
+                        </BaseButton>
+                    </template>
+                </div>
+                <ul
+                    v-else
+                    class="card divide-y divide-gray-100 overflow-hidden"
+                    :class="loading ? 'opacity-60' : ''"
+                >
+                    <li
+                        v-for="kari in karis"
+                        :key="kari.id"
+                        class="grid cursor-pointer gap-x-4 gap-y-1.5 px-4 py-3 hover:bg-gray-50 sm:grid-cols-[8.5rem_minmax(0,1fr)_auto]"
+                        @click="openKari(kari, $event)"
+                    >
+                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 sm:contents">
+                            <span class="sm:col-start-1 sm:row-start-1 sm:pt-0.5">
+                                <StatusBadge
+                                    kind="kari"
+                                    :value="kari.status"
+                                />
+                            </span>
+                            <span
+                                v-if="kari.warnings.length"
+                                class="flex flex-wrap gap-x-3 gap-y-1 sm:col-start-3 sm:row-start-1 sm:flex-col sm:items-end sm:pt-0.5"
+                            >
+                                <StatusBadge
+                                    v-for="warning in kari.warnings"
+                                    :key="warning"
+                                    kind="warning"
+                                    :value="warning"
+                                />
+                            </span>
+                        </div>
+                        <div class="min-w-0 text-pretty sm:col-start-2 sm:row-start-1">
+                            <RouterLink
+                                :to="{ name: 'karis.show', params: { kari: kari.id } }"
+                                class="font-medium leading-snug hover:text-blue-700 hover:underline"
+                            >
+                                {{ kari.description || '（説明なし）' }}
+                            </RouterLink>
+                            <p class="mt-1 flex flex-wrap gap-x-3 break-all text-xs text-gray-600">
+                                <span class="font-mono">{{ kari.code }}</span>
+                                <span
+                                    v-for="location in kari.locations.slice(0, 2)"
+                                    :key="location.id"
+                                    class="font-mono"
+                                >{{ location.file_path }}:{{ location.line }}</span>
+                                <span v-if="kari.locations.length > 2">ほか {{ kari.locations.length - 2 }} か所</span>
+                                <span v-if="kari.latest_question?.status === 'draft'">質問の下書きあり</span>
+                            </p>
+                        </div>
+                    </li>
+                </ul>
+            </template>
         </template>
     </section>
 </template>
