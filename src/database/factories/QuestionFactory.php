@@ -28,7 +28,6 @@ class QuestionFactory extends Factory
             'created_by' => User::factory(),
             'sent_by' => null,
             'sent_at' => null,
-            'answer_token_hash' => null,
             'answer_token_expires_at' => null,
         ];
     }

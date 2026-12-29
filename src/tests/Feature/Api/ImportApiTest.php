@@ -12,6 +12,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -197,9 +198,39 @@ class ImportApiTest extends TestCase
             ->assertJsonPath('data.status', 'failed')
             ->assertJsonPath('data.marker_count', 0)
             ->assertJsonPath('data.warnings', []);
-        $this->assertStringContainsString('読む権限がありません', $show->json('data.error_message'));
+        $this->assertStringContainsString('見る権限がありません', $show->json('data.error_message'));
         $this->assertMatchesApiExample('imports/store', $show);
         $this->assertSame(0, Kari::count());
+    }
+
+    /** @return array<string, array{int, array<string, string>, string, string}> */
+    public static function refusals(): array
+    {
+        $limit = '回数の上限に達しました';
+        $denied = '見る権限がありません';
+
+        return [
+            '残りの回数が 0 の 403' => [403, ['X-RateLimit-Remaining' => '0'], 'API rate limit exceeded for user ID 1.', $limit],
+            '待つ秒数が付いた 403' => [403, ['X-RateLimit-Remaining' => '4990', 'Retry-After' => '60'], 'Slow down.', $limit],
+            '本文に上限と書いてある 403' => [403, ['X-RateLimit-Remaining' => '4990'], 'You have exceeded a secondary rate limit.', $limit],
+            'JSON でない本文に上限と書いてある 403' => [403, [], '<p>You have exceeded a secondary rate limit.</p>', $limit],
+            '429 はいつも上限' => [429, [], '', $limit],
+            '組織の SSO で許可されていない 403' => [403, ['X-RateLimit-Remaining' => '4990'], 'Resource protected by organization SAML enforcement.', $denied],
+            'ヘッダーの無い 403' => [403, [], 'Forbidden', $denied],
+        ];
+    }
+
+    /** @param  array<string, string>  $headers */
+    #[Test]
+    #[DataProvider('refusals')]
+    public function github_に断られた理由を_回数の上限と権限で分ける(int $status, array $headers, string $message, string $expected): void
+    {
+        [$project] = $this->project();
+        Http::fake([self::API => Http::response(str_starts_with($message, '<') ? $message : ['message' => $message], $status, $headers)]);
+
+        $id = $this->postJson("/api/projects/{$project->id}/imports")->assertStatus(202)->json('data.id');
+
+        $this->assertStringContainsString($expected, $this->getJson("/api/imports/{$id}")->assertJsonPath('data.status', 'failed')->json('data.error_message'));
     }
 
     #[Test]

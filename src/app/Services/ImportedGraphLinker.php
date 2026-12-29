@@ -557,6 +557,10 @@ final readonly class ImportedGraphLinker
         $reconciledCodes = [];
         $reconciledEntries = [];
 
+        $previous = Import::query()->where('project_id', $import->project_id)->where('status', 'succeeded')
+            ->where('id', '<', $import->id)->latest('id')->first();
+        $previousRun = $previous ? GraphRun::latestPublished($previous->id) : null;
+
         foreach ($adoptedKaris as $kari) {
             if ($kari->locations()->where('import_id', $import->id)->exists()) {
                 $reconciledCodes[$kari->code] = null;
@@ -564,16 +568,8 @@ final readonly class ImportedGraphLinker
                 continue;
             }
 
-            $prevLoc = $kari->locations()
-                ->where('import_id', '<', $import->id)
-                ->orderByDesc('import_id')
-                ->orderByDesc('id')
-                ->first();
-            $prevCand = $kari->source_candidate_id !== null
-                ? GraphReviewCandidate::query()->find($kari->source_candidate_id)
-                : null;
-
-            if ($prevLoc === null || $prevCand === null) {
+            $prevCand = $previous && $previousRun ? AdoptionEvidence::candidate($kari, $previous, $previousRun) : null;
+            if ($prevCand === null) {
                 $kari->fill([
                     'reconcile_status' => 'not_found_hold',
                     'reconcile_note' => '前回の候補情報が不足しているため対応不明として保留しました（旧版の位置を現行コードとはみなしません）。',
@@ -584,7 +580,7 @@ final readonly class ImportedGraphLinker
                 continue;
             }
 
-            $path = (string) $prevLoc->file_path;
+            $path = (string) $prevCand->file_path;
             if (! isset($parsedSet[$path], $files[$path])) {
                 $kari->fill([
                     'reconcile_status' => 'not_found_hold',
@@ -632,8 +628,10 @@ final readonly class ImportedGraphLinker
                 $lines = $sourceLinesByPath[$path] ?? [];
                 $newSnippet = (string) ($lines[$m->startLine - 1] ?? '');
                 $newHash = hash('sha256', $newSnippet);
-                $changed = ($newHash !== $prevLoc->snippet_hash)
-                    || ((string) ($m->originValue ?? '') !== (string) ($prevCand->origin_value ?? ''));
+                $changed = ($newSnippet !== $prevCand->snippet)
+                    || $m->originValue !== $prevCand->origin_value
+                    || $m->startLine !== $prevCand->start_line
+                    || $m->comparisonExpression !== $prevCand->comparison_expression;
 
                 KariLocation::query()->create([
                     'import_id' => $import->id,

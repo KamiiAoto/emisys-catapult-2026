@@ -22,7 +22,7 @@ use RuntimeException;
 use stdClass;
 
 /**
- * AI に送る前の入力の確認・月の上限・AI の返事の検証をして、GeneratedQuestion にする（A1 #178）。
+ * AI に送る前の入力の確認・月と 1 日の上限・AI の返事の検証をして、GeneratedQuestion にする（A1 #178）。
  * 通信は QuestionDraftTransport に任せる。返事は信用せず、形・件数・文字数をここで全部確かめる（docs/ai.md 4.3）
  */
 final readonly class ValidatedQuestionGenerator implements QuestionGenerator
@@ -43,6 +43,7 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
         private CompactV31QuestionPromptBuilder $compactV31PromptBuilder = new CompactV31QuestionPromptBuilder,
         private DecisionSpecBuilder $decisionSpecBuilder = new DecisionSpecBuilder,
         private DecisionQuestionComposer $decisionComposer = new DecisionQuestionComposer,
+        private ?DailyAiLimit $dailyLimit = null,
     ) {
         unset($structuredPromptBuilder);
     }
@@ -245,7 +246,7 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
             $prompt = $this->compactV31PromptBuilder->build($input->structuredInput, $predictedRole);
             $reply = $this->transport instanceof GroqQuestionDraftTransport
                 ? $this->transport->requestPrompt($prompt)
-                : $this->transport->request(['description' => $input->description, 'snippet' => $input->snippet]);
+                : $this->transport->request(['description' => $prompt->systemInstruction, 'snippet' => $prompt->userPayloadJson]);
         } catch (JsonException) {
             $this->release($projectId);
 
@@ -352,7 +353,8 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
                 // 事前判定で AI を呼ばずに返した no_question は月次上限に数えない
                 $query->where('status', '!=', AiRequestStatus::NoQuestion->value)
                     ->orWhereNotNull('input_tokens')
-                    ->orWhereNotNull('output_tokens');
+                    ->orWhereNotNull('output_tokens')
+                    ->orWhere('response->external_ai_called', true);
             })
             ->count();
         if ($rows >= $this->monthlyLimit) {
@@ -366,6 +368,12 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
 
             return false;
         }
+        // 月の枠が取れたら、1 日の枠（利用者ごと・全体）も取る。取れなければ、月の枠を返す
+        if ($this->dailyLimit?->reserve() === false) {
+            Cache::decrement($key);
+
+            return false;
+        }
 
         return true;
     }
@@ -373,6 +381,7 @@ final readonly class ValidatedQuestionGenerator implements QuestionGenerator
     private function release(int $projectId): void
     {
         Cache::decrement($this->budgetWindow($projectId)[1]);
+        $this->dailyLimit?->release();
     }
 
     /** @return array{CarbonImmutable, string} その月の始まり（日本時間）と、数を置くキャッシュのキー */

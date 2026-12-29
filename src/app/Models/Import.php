@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 
 /**
  * 取込み 1 回ごとの記録。失敗しても行を残す（docs/db.md §4）
@@ -64,6 +65,16 @@ class Import extends Model
     public function graphRuns(): HasMany
     {
         return $this->hasMany(GraphRun::class);
+    }
+
+    /**
+     * 同じプロジェクトの仮置きの、状態の履歴（どの取込みで変わったかは持っていないので、日時で絞る）
+     *
+     * @return HasManyThrough<KariStatusHistory, Kari, $this>
+     */
+    public function kariStatusHistories(): HasManyThrough
+    {
+        return $this->hasManyThrough(KariStatusHistory::class, Kari::class, 'project_id', 'kari_id', 'project_id', 'id');
     }
 
     /**

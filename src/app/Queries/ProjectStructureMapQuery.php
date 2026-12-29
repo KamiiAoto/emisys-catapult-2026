@@ -313,6 +313,12 @@ final class ProjectStructureMapQuery
                 })
                 ->orderByDesc('id')
                 ->get();
+            // Both classifier neighbours and matches carry titles. Keep free text local.
+            foreach ($humanOnlyPrecedents as $pattern) {
+                if ((int) $pattern->project_id !== (int) $project->id) {
+                    $pattern->title = '共有パターン #'.$pattern->id;
+                }
+            }
             $syntheticPrecedents = ReviewPrecedent::query()
                 ->with('feedbacks')
                 ->where('role_source', 'synthetic_pretrain')
@@ -515,7 +521,7 @@ final class ProjectStructureMapQuery
                         $pretrainedChangedCount++;
                     }
                     $candEntry['role_prediction'] = $rolePrediction;
-                    $candEntry['precedent_match'] = $precedentMatcher->match($candEntry, $visiblePrecedents, 3, $rolePrediction);
+                    $candEntry['precedent_match'] = $precedentMatcher->match($candEntry, $visiblePrecedents, 3, $rolePrediction, (int) $project->id);
                     $predRoleKey = (string) ($rolePrediction['predicted_role'] ?? 'unknown');
                     $candidateByPredictedRole[$predRoleKey] = ($candidateByPredictedRole[$predRoleKey] ?? 0) + 1;
                     $assessKey = $evidenceMatch['assessment_status'];

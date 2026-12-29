@@ -7,13 +7,19 @@ namespace Tests\Feature\MosaicCode;
 use App\Enums\ImportStatus;
 use App\Enums\KariStatus;
 use App\Jobs\RunImport;
+use App\Models\GraphRun;
 use App\Models\Import;
 use App\Models\Kari;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\GithubRepository;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Process\InputStream;
+use Symfony\Component\Process\Process;
+use Tests\Concerns\UsesAnswerLink;
 use Tests\TestCase;
 
 /**
@@ -27,7 +33,7 @@ use Tests\TestCase;
  */
 final class PrCCandidateAdoptionAndReconcileTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseMigrations, UsesAnswerLink;
 
     private function runFixtureImport(Project $project, User $member, string $sourceDir, string $sha): Import
     {
@@ -120,18 +126,10 @@ final class PrCCandidateAdoptionAndReconcileTest extends TestCase
             ->assertCreated()
             ->json('data');
 
-        $sent = $this->actingAs($member)
-            ->postJson("/api/questions/{$draft['id']}/send", [
-                'draft_version' => $draft['draft_version'],
-            ])
-            ->assertOk()
-            ->json('data');
-        $token = basename((string) parse_url((string) $sent['answer_url'], PHP_URL_PATH));
-
-        $this->postJson("/api/answer/{$token}", [
-            'body' => '正式な開始時刻は 10 時です。',
-            'respondent_name' => 'テスト担当者',
-        ])->assertCreated();
+        $questionId = $draft['id'];
+        $this->postJson("/api/questions/{$questionId}/send", ['draft_version' => $draft['draft_version']])->assertOk();
+        $token = (string) $project->refresh()->answer_token;
+        $this->postAnswer($token, $questionId, ['body' => '正式な開始時刻は 10 時です。'])->assertCreated();
 
         $detailAnswered = $this->actingAs($member)->getJson("/api/karis/{$kariId}")->assertOk()->json('data');
         self::assertSame('answered', $detailAnswered['status']);
@@ -178,6 +176,10 @@ final class PrCCandidateAdoptionAndReconcileTest extends TestCase
         self::assertNull($closeV2['adopted_kari_id']);
         self::assertTrue($closeV2['counts_as_new']);
 
+        $this->postJson("/api/projects/{$project->id}/structure-map/candidates/{$openV2['db_id']}/adopt", ['description' => '再採用'])->assertOk()->assertJsonPath('data.id', $kariId);
+        self::assertSame(1, Kari::count());
+        $this->postJson("/api/projects/{$project->id}/structure-map/candidates/{$closeV2['db_id']}/adopt", ['description' => '別条件'])->assertCreated()->assertJsonPath('data.code', 'C-002');
+
         // Developer explicitly confirms code reflection -> fixed
         $this->actingAs($member)
             ->patchJson("/api/karis/{$kariId}/status", ['status' => KariStatus::Fixed->value])
@@ -213,6 +215,13 @@ final class PrCCandidateAdoptionAndReconcileTest extends TestCase
             File::deleteDirectory($tmp4);
         }
         self::assertSame('not_found_hold', Kari::query()->findOrFail($kariId)->reconcile_status);
+        $restored = $this->runFixtureImport($project, $member, $unmarked, str_repeat('5', 40));
+        $held = Kari::findOrFail($kariId);
+        self::assertSame('not_found_hold', $held->reconcile_status);
+        self::assertSame($restored->id, $held->reconcile_import_id);
+        self::assertFalse($held->locations()->where('import_id', $restored->id)->exists());
+        $this->getJson("/api/karis/{$kariId}")->assertOk()->assertJsonPath('data.impact_guide', null);
+
     }
 
     public function test_marked_kari_path_and_pr_b_defaults_remain_intact(): void
@@ -229,5 +238,198 @@ final class PrCCandidateAdoptionAndReconcileTest extends TestCase
         self::assertSame('app/*.php', $map['coverage']['scope']);
         self::assertFalse($map['role_classifier_meta']['include_pretrained']);
         self::assertSame(0, $map['role_classifier_meta']['synthetic_training_count']);
+    }
+
+    private function setupProject(): Project
+    {
+        $m = User::factory()->create();
+        $p = Project::factory()->create(['created_by' => $m->id]);
+        $p->members()->attach($m->id);
+        $this->actingAs($m);
+
+        return $p;
+    }
+
+    private function candidateId(Project $p, bool $open = true): int
+    {
+        $map = $this->getJson("/api/projects/{$p->id}/structure-map")->assertOk()->json('data');
+
+        return $this->findCandidate($map['candidates'], 'app/ReservationRules.php', $open ? 'self::OPEN_HOUR' : 'self::CLOSE_HOUR', $open ? '<' : '>')['db_id'];
+    }
+
+    public function test_previous_version_is_the_baseline(): void
+    {
+        $p = $this->setupProject();
+        $dir = sys_get_temp_dir().'/prc-'.uniqid();
+        File::copyDirectory(base_path('samples/reservation-app/unmarked'), $dir);
+        try {
+            $path = $dir.'/app/ReservationRules.php';
+            $src = File::get($path);
+            $id = $original = null;
+            foreach ([30, 60, 60, 90] as $i => $v) {
+                File::put($path, str_replace('OPEN_HOUR = 9;', "OPEN_HOUR = {$v};", $src));
+                $import = $this->runFixtureImport($p, User::sole(), $dir, str_repeat((string) ($i + 1), 40));
+                self::assertSame(ImportStatus::Succeeded, $import->status);
+                if (! $i) {
+                    $id = $this->candidateId($p);
+                    $this->postJson("/api/projects/{$p->id}/structure-map/candidates/{$id}/adopt", ['description' => '開始'])->assertCreated();
+                    $original = $import->id;
+
+                    continue;
+                }
+                $k = Kari::sole();
+                $this->getJson("/api/karis/{$k->id}")->assertOk()->assertJsonPath('data.impact_guide.origin_value', (string) $v);
+                self::assertSame($i === 2 ? 'matched' : 'changed_matched', $k->reconcile_status);
+                self::assertSame([$id, $original, str_repeat('1', 40)], [$k->source_candidate_id, $k->source_import_id, $k->source_commit_sha]);
+            }
+            $current = $this->candidateId($p);
+            Kari::sole()->update(['reconcile_commit_sha' => str_repeat('f', 40)]);
+            $this->postJson("/api/projects/{$p->id}/structure-map/candidates/{$current}/adopt", ['description' => '証跡不一致'])->assertUnprocessable();
+            self::assertSame(1, Kari::count());
+        } finally {
+            File::deleteDirectory($dir);
+        }
+    }
+
+    public static function races(): array
+    {
+        return ['same' => [true], 'different' => [false]];
+    }
+
+    #[DataProvider('races')]
+    public function test_parallel_adoption(bool $same): void
+    {
+        if (DB::getDriverName() !== 'mysql') {
+            self::markTestSkipped('MySQL row locks');
+        }
+        $p = $this->setupProject();
+        $this->runFixtureImport($p, User::sole(), base_path('samples/reservation-app/unmarked'), str_repeat('a', 40));
+        $ids = [$this->candidateId($p), $this->candidateId($p, $same)];
+        $worker = self::workerCode();
+        $workers = [];
+        DB::beginTransaction();
+        try {
+            Project::query()->lockForUpdate()->findOrFail($p->id);
+            foreach ($ids as $id) {
+                $proc = new Process([PHP_BINARY, '-r', $worker, (string) $p->id, (string) $id], base_path(), ['APP_ENV' => 'testing', 'SESSION_DRIVER' => 'array', 'CACHE_STORE' => 'array', 'DB_CONNECTION' => 'mysql', 'DB_DATABASE' => DB::getDatabaseName()]);
+                $proc->start();
+                $workers[] = $proc;
+            }
+            $until = microtime(true) + 6;
+            do {
+                usleep(20000);
+                $n = DB::selectOne('SELECT COUNT(DISTINCT REQUESTING_THREAD_ID) AS n FROM performance_schema.data_lock_waits WHERE BLOCKING_THREAD_ID=PS_CURRENT_THREAD_ID()')->n;
+            } while ($n < 2 && microtime(true) < $until);
+        } finally {
+            DB::rollBack();
+            foreach ($workers as $proc) {
+                $proc->wait();
+            }
+        }
+        $s = array_map(fn (Process $proc) => trim($proc->getOutput().$proc->getErrorOutput()), $workers);
+        sort($s);
+        self::assertSame(2, (int) $n, implode(',', $s));
+        self::assertSame($same ? ['200', '201'] : ['201', '201'], $s);
+        self::assertSame($same ? ['C-001'] : ['C-001', 'C-002'], Kari::orderBy('code')->pluck('code')->all());
+        foreach (Kari::all() as $k) {
+            self::assertSame(1, $k->statusHistories()->count());
+            $loc = $k->locations()->sole();
+            self::assertSame(1, DB::table('graph_kari_links')->where('kari_location_id', $loc->id)->count());
+            self::assertSame($k->code, DB::table('graph_review_candidates')->where('id', $k->source_candidate_id)->value('overlaps_kari_code'));
+        }
+    }
+
+    private static function workerCode(): string
+    {
+        return <<<'PHP'
+require 'vendor/autoload.php';
+$app=require 'bootstrap/app.php';
+$kernel=$app->make(Illuminate\Contracts\Http\Kernel::class);
+$request=Illuminate\Http\Request::create("/api/projects/$argv[1]/structure-map/candidates/$argv[2]/adopt",'POST',['description'=>'race'],[],[],['HTTP_ACCEPT'=>'application/json']);
+$app->instance('request',$request);
+$kernel->bootstrap();
+if (isset($argv[3])) {
+    $db = Illuminate\Support\Facades\DB::connection();
+    $db->beforeExecuting(static function ($sql) {
+        if (str_contains($sql, 'from `imports`') && str_contains($sql, 'for update')) {
+            echo "ready\n";
+            fgets(STDIN);
+        }
+    });
+    $db->listen(static function ($event) {
+        if (str_contains($event->sql, 'from `imports`') && str_contains($event->sql, 'for update')) {
+            echo "locked\n";
+            fgets(STDIN);
+        }
+    });
+    if ($argv[3] === 'publish') {
+        echo (new App\MosaicCode\Graph\SampleGraphWriter)->run((int)$argv[4], base_path(), 'samples/reservation-app/unmarked')->status;
+        exit;
+    }
+}
+auth()->setUser(App\Models\User::sole());
+echo $kernel->handle($request)->getStatusCode();
+PHP;
+    }
+
+    public static function publicationOrders(): array
+    {
+        return ['adopt first' => ['adopt', 'publish'], 'publish first' => ['publish', 'adopt']];
+    }
+
+    #[DataProvider('publicationOrders')]
+    public function test_adoption_against_publication(string $first, string $second): void
+    {
+        if (DB::getDriverName() !== 'mysql') {
+            self::markTestSkipped('MySQL publication locks');
+        }
+        $project = $this->setupProject();
+        $import = $this->runFixtureImport($project, User::sole(), base_path('samples/reservation-app/unmarked'), str_repeat('a', 40));
+        $candidate = $this->candidateId($project);
+        $old = GraphRun::latestPublished($import->id);
+        self::assertNotNull($old);
+        $inputs = $workers = [];
+        try {
+            // 公開側の processing 行も先に作り、両者を imports FOR UPDATE の直前で止める。
+            foreach ([$first, $second] as $role) {
+                $inputs[$role] = new InputStream;
+                $proc = new Process([PHP_BINARY, '-r', self::workerCode(), (string) $project->id, (string) $candidate, $role, (string) $import->id], base_path(), ['APP_ENV' => 'testing', 'SESSION_DRIVER' => 'array', 'CACHE_STORE' => 'array', 'DB_CONNECTION' => 'mysql', 'DB_DATABASE' => DB::getDatabaseName()], $inputs[$role], 15);
+                $workers[$role] = $proc;
+                $proc->start();
+                self::assertTrue($proc->waitUntil(fn ($type, $data) => str_contains($data, 'ready')), $proc->getErrorOutput());
+            }
+            $inputs[$first]->write("go\n");
+            self::assertTrue($workers[$first]->waitUntil(fn ($type, $data) => str_contains($data, 'locked')));
+            $inputs[$second]->write("go\n");
+            $until = microtime(true) + 5;
+            do {
+                $workers[$second]->isRunning();
+                usleep(20000);
+                $wait = DB::selectOne("SELECT COUNT(*) AS n FROM performance_schema.data_lock_waits w JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID=w.REQUESTING_ENGINE_LOCK_ID WHERE l.OBJECT_SCHEMA=DATABASE() AND l.OBJECT_NAME='imports' AND l.LOCK_TYPE='RECORD'")->n;
+            } while (! $wait && microtime(true) < $until);
+            self::assertGreaterThan(0, (int) $wait);
+            foreach ([$first, $second] as $role) {
+                $inputs[$role]->write("finish\n");
+                $inputs[$role]->close();
+                self::assertSame(0, $workers[$role]->wait(), $workers[$role]->getErrorOutput());
+            }
+            $adopted = $first === 'adopt';
+            self::assertSame("ready\nlocked\nsucceeded", $workers['publish']->getOutput());
+            self::assertSame("ready\nlocked\n".($adopted ? '201' : '409'), $workers['adopt']->getOutput());
+            self::assertGreaterThan($old->id, GraphRun::latestPublished($import->id)?->id);
+            $this->postJson("/api/projects/{$project->id}/structure-map/candidates/{$candidate}/adopt", ['description' => '旧版'])->assertConflict()->assertJsonPath('reason', 'version_mismatch');
+            foreach (['karis', 'kari_locations', 'kari_status_histories', 'graph_kari_links'] as $table) {
+                $this->assertDatabaseCount($table, $adopted ? 1 : 0);
+            }
+            self::assertSame($adopted ? 'C-001' : null, DB::table('graph_review_candidates')->where('id', $candidate)->value('overlaps_kari_code'));
+            if ($adopted) {
+                self::assertSame($candidate, Kari::sole()->source_candidate_id);
+                self::assertSame($old->id, DB::table('graph_kari_links')->sole()->graph_run_id);
+            }
+        } finally {
+            foreach ($workers as $proc) {
+                $proc->stop(0);
+            }
+        }
     }
 }

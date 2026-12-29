@@ -77,10 +77,13 @@ final class QuestionPurposeRouter
             ];
         }
 
-        $scopeUnknown = in_array('target_scope_unknown', $missing, true)
+        $scopeUnknown = ($structuredInput['target_unclear'] ?? false) || in_array('target_scope_unknown', $missing, true)
             || in_array('other_scope_doc_found_excluded', $missing, true);
 
-        if ($status === 'insufficient_evidence' || ! in_array($status, ['undecided', 'conflicting_evidence'], true) || $scopeUnknown) {
+        $adopted = $status === 'insufficient_evidence' && ($structuredInput['adopted'] ?? false)
+            && ! empty($structuredInput['adopted_subject']);
+        if ((! $adopted && ! in_array($status, ['undecided', 'conflicting_evidence'], true)) || $scopeUnknown
+            || in_array('old_or_other_version_doc_only_found', $missing, true)) {
             return [
                 'purpose' => self::PURPOSE_DEVELOPER_REVIEW_REQUIRED,
                 'generate_customer_question' => false,
@@ -98,7 +101,7 @@ final class QuestionPurposeRouter
             'generate_customer_question' => true,
             'reason' => $status === 'conflicting_evidence'
                 ? '同版・同対象の根拠間で相反が確認されたため、顧客向けに正式値・単位・条件を確認する質問を生成します。'
-                : '業務仕様の未決が確認されたため、顧客向けに正式値・単位・条件を確認する質問を生成します。',
+                : ($adopted ? '開発者が仮置きとして採用した業務条件の正式値を確認します。文書による未決の確認はありません。' : '業務仕様の未決が確認されたため、顧客向けに正式値・単位・条件を確認する質問を生成します。'),
             'warning' => null,
             'auto_excluded' => false,
             'auto_confirmed' => false,

@@ -44,7 +44,7 @@ class StoreProjectMemberRequest extends FormRequest
             'email.required_without' => 'GitHub のユーザー名か、メールアドレスのどちらかを入力してください。',
             'github_login.prohibits' => 'GitHub のユーザー名と、メールアドレスのどちらか1つだけを入力してください。',
             'github_login.regex' => 'GitHub のユーザー名は、英数字とハイフンで 39 字までです。',
-            'email.email' => 'メールアドレスの形で入力してください。',
+            'email.email' => 'メールアドレスを正しく入力してください。',
         ];
     }
 }

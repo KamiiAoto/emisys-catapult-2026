@@ -48,7 +48,8 @@ feature/… ──PR──▶ develop ──PR（節目ごと）──▶ main �
 | `SANCTUM_STATEFUL_DOMAINS` | 公開先のアドレス（`https://` を付けない。例：`xxxx.laravel.cloud`）。画面からの API にログインのクッキーを使うため（`docs/api.md` 4章） |
 | `DB_QUEUE_RETRY_AFTER` | `360`（`.env.example` と同じ）。ワーカーの時間切れ（300 秒）より長くする。短いと、長い取込みを別のワーカーが拾い直して 2 回動く |
 | `AI_PROVIDER`・`AI_MODEL`・`AI_API_KEY` | 質問案の AI（A1）。`groq`・`openai/gpt-oss-120b`・Groq の API キー（`config/ai.php`）。どれかが空なら AI は呼ばず、7-1 は `not_configured` を返す（ただし、送るコードの 1 行を 1 つに選べない仮置きは `invalid_input`。`docs/api.md` 7-1）。キーは手元の `.env` の値を使い回さず、公開用に作る |
-| `AI_TIMEOUT_SECONDS`・`AI_MONTHLY_LIMIT` | 空なら 30（秒）・100（プロジェクトごとの月の回数）。月の回数は、返事を待っている頼みもキャッシュで数えるので、`CACHE_STORE` は `database`（`.env.example` と同じ）か `redis` にする（`file`・`array` では、同時に来た頼みを数えそこねる） |
+| `AI_TIMEOUT_SECONDS`・`AI_MONTHLY_LIMIT` | 空なら 30（秒）・100（プロジェクトごとの月の回数）。回数は、返事を待っている頼みもキャッシュで数えるので、`CACHE_STORE` は `database`（`.env.example` と同じ）か `redis` にする（`file`・`array` では、同時に来た頼みを数えそこねる） |
+| `AI_DAILY_LIMIT_PER_USER`・`AI_DAILY_LIMIT` | 空なら 20（1 人の 1 日の回数）・90（アプリ全体の 1 日の回数）。日本時間の 0 時に 0 へ戻る。Groq の無料枠は組織全体で 1 日 100 回で、手元で使った分もそこに入る（手元と公開先の回数は、別々に数える） |
 
 - `APP_KEY` は、Custom の欄にすでに入っていればそのままでよい。なければ手元で `docker compose exec app php artisan key:generate --show` を実行し、出てきた `base64:…` を貼る。開発用の `.env` の値は使い回さない。
 - Custom に Injected と同じ名前を書くと上書きになる（画面に「You are overwriting … injected variable」と出る）。わざと変えるとき以外は書かない。`SESSION_DRIVER=database` はわざと上書きしている（セッションを DB に置く前提で作っているため）。
@@ -78,6 +79,27 @@ GitHub の **Settings → Developer settings → OAuth Apps → New OAuth App** 
 | 値を入れる所 | 各自の `.env`（各自が自分の GitHub で作ってよい） | Laravel Cloud の Custom environment variables |
 
 - Client secret は作ったときに 1 回だけ表示される。リポジトリ・Discord には貼らない。
+
+## 安全対策の確認（O3 #36）
+公開する前に、次を満たしているかを確かめる。コードを変えたら、ここも見直す。
+
+| 項目 | 満たし方 | 確かめる場所 |
+|---|---|---|
+| API はログインが必須 | お客様の回答の 2 本（`GET /api/answer`・`POST /api/answer/questions/{question}`）のほかは、`auth:sanctum` の中に置く。プロジェクトの物は、メンバーでなければ 403 | `src/routes/api.php`、`OpenApiRoutesTest`、`ProjectPolicyTest` |
+| 回答 URL は推測されにくい | `random_bytes(32)` から作る 64 文字 | `src/app/Support/AnswerLink.php` の `issue()`、`AnswerLinkApiTest` |
+| 回答 URL を DB に平文で置かない | 探すのは SHA-256（`projects.answer_token_hash`）。メンバーに見せるための元の文字は、暗号化して `projects.answer_token` に入れる | `AnswerLink.php`、`src/app/Models/Project.php` |
+| 回答 URL を止められる | 作り直すと、前の URL はその時から 404 になる。質問ごとに、期限は 14 日・回答は 1 回だけ | `AnswerLink.php` の `ensureUsable()`、`AnswerLinkApiTest`、`AnswerStoreApiTest` |
+| 回答 URL の文字をログに残さない | `/answer#文字` の形にし、API へは `X-Answer-Token` ヘッダーで送る。Laravel Cloud の例外報告では、このヘッダーを伏せる | 下の「回答 URL とログ」、`src/bootstrap/app.php`、`CloudExceptionReportTest` |
+| 回答の API の回数 | 2 本を合わせて、同じ IP から 1 分に 300 回まで。超えたら 429。同時に来た分だけ、300 回を少し超えることがある。CSRF が合わない POST は、数える前に 419 で断る（回答は保存されないが、`sessions` の行は増える）。`GET /sanctum/csrf-cookie` と、回答ページのほかの画面の URL には回数の上限が無く、クッキーなしで開くたびに `sessions` の行が 1 つ増える | `src/app/Providers/AppServiceProvider.php`、`AnswerLinkApiTest` |
+| AI の呼び出し回数 | プロジェクトごとに月 100 回、1 人 1 日 20 回、アプリ全体で 1 日 90 回 | `src/config/ai.php`、`AiDailyLimitTest`、`A1GroqQuestionGeneratorTest` |
+| 部品の脆弱性 | `composer audit --locked`・`npm audit` が 0 件 | 公開の前に打つ |
+| キーは環境変数だけ | 本番のキーとパスワードは、Laravel Cloud の環境変数だけに置く。Git に入れるのは、`.env.example` の項目名と、手元の開発用 DB のパスワード（`.env.example`・`compose.yaml`）だけ。利用者の GitHub のトークンは、DB に暗号化して入れ、API では返さない | `src/config/ai.php`、`src/app/Models/User.php` |
+
+## 回答 URL とログ
+お客様用の回答 URL の文字は、ログインの代わりの鍵になる。`/answer#文字` の形にして、Laravel Cloud の Access logs（手元では nginx のログ）に残らないようにしている（#244。`docs/api.md` 8章）。Laravel Cloud の例外報告はリクエストのヘッダーも送るので、`X-Answer-Token` は伏せる設定にしている（`src/bootstrap/app.php`）。
+
+- お客様のブラウザの履歴には残る。URL を知った人は、だれでも開ける。漏れたと思ったら、URL を作り直す（`docs/api.md` 5-8）。
+- #244 より前に渡した `/answer/文字` の形の URL は開けない。`/answer/` を `/answer#` に書き換えて渡し直す。前の形で開かれた文字はログに残っているので、本番で使った URL は作り直す。
 
 ## 費用
 - 最初の 1 か月（31 日）は無料（$5 分の利用クレジット付き）。その後は Starter プラン（月額＋使った分）。最新の料金は [料金ページ](https://laravel.com/cloud/pricing) で確認する。

@@ -1,20 +1,24 @@
 <script setup>
-// 取込み1回分の結果（API 仕様 5-7）。途中・終わった・失敗した、のどれでも出せる。
+// いちばん新しい取込みの結果（API 仕様 5-7）。途中・終わった・失敗した、のどれでも出せる。
+// 「新しい仮置き」の数を押すと、未質問の仮置きの一覧へ移る（新しい物だけに絞る条件は無いので、前からの未質問も出る）
 // 読み取りの警告（書式に合わない目印など）は、ファイルと行と一緒に出す。多いときは、はじめの数件だけ出して、残りはボタンで出す。
 import { computed, ref, watch } from 'vue';
 import { IMPORT_WARNING_LIMIT } from '../../constants/import';
 import { formatDateTime } from '../../utils/datetime';
+import { githubLineUrl } from '../../utils/githubUrl';
 import StatusBadge from '../ui/StatusBadge.vue';
+import UiIcon from '../ui/UiIcon.vue';
 
 const props = defineProps({
     item: { type: Object, required: true },
+    // 終わるまで結果を見ている間か。結果を読めずに見るのをやめたら、回る印も止める
+    tracking: { type: Boolean, default: false },
 });
 
-const sourceLabel = computed(() => (props.item.source_type === 'zip' ? 'zip' : 'GitHub'));
-const shortSha = computed(() => props.item.commit_sha.slice(0, 7));
-
 const showAll = ref(false);
-const shownWarnings = computed(() => (showAll.value ? props.item.warnings : props.item.warnings.slice(0, IMPORT_WARNING_LIMIT)));
+// url＝取り込んだ時のコードの、その行を GitHub で開く URL（GitHub 以外は空文字）
+const shownWarnings = computed(() => (showAll.value ? props.item.warnings : props.item.warnings.slice(0, IMPORT_WARNING_LIMIT))
+    .map((warning) => ({ ...warning, url: githubLineUrl(props.item, warning.file, warning.line) })));
 const hiddenCount = computed(() => props.item.warnings.length - IMPORT_WARNING_LIMIT);
 // 次の取込みの結果に変わったら、はじめの数件に戻す
 watch(() => props.item.id, () => {
@@ -23,77 +27,94 @@ watch(() => props.item.id, () => {
 </script>
 
 <template>
-    <div class="space-y-3 rounded border border-gray-200 p-4 text-sm">
-        <p class="flex flex-wrap items-center gap-2">
-            <span class="font-semibold">最新の取込み</span>
+    <div class="space-y-3 text-sm">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
             <StatusBadge
                 kind="import"
                 :value="item.status"
             />
-            <span class="text-gray-600">{{ formatDateTime(item.created_at) }}（{{ item.imported_by?.name }}）</span>
-        </p>
-        <p class="break-all text-gray-700">
-            {{ sourceLabel }}：{{ item.source }}
             <span
-                v-if="shortSha"
-                class="ml-1 font-mono text-xs text-gray-500"
-                title="取り込んだコミット"
-            >
-                {{ shortSha }}
+                v-if="item.status === 'processing' && tracking"
+                class="size-4 animate-spin rounded-full border-2 border-blue-600 border-t-transparent"
+                aria-hidden="true"
+            />
+            <span class="text-gray-600">{{ formatDateTime(item.created_at) }}・{{ item.imported_by?.name }}</span>
+            <span v-if="item.status === 'succeeded'">
+                目印 {{ item.marker_count }} 個<template v-if="item.new_kari_count">（<RouterLink
+                    :to="{ name: 'karis.index', params: { project: item.project_id }, query: { status: 'unasked' } }"
+                    class="text-blue-700 hover:underline"
+                >新しい仮置き {{ item.new_kari_count }} 個</RouterLink>）</template>
             </span>
-        </p>
+            <!-- コードを直して取り込み直すと、自動で「修正済み」になる。いくつなったかを、その場で見せる -->
+            <span
+                v-if="item.fixed_kari_count"
+                class="inline-flex items-center gap-1"
+            >
+                <UiIcon
+                    name="check"
+                    class="text-green-700"
+                />
+                <RouterLink
+                    :to="{ name: 'karis.index', params: { project: item.project_id }, query: { status: 'fixed' } }"
+                    class="text-blue-700 hover:underline"
+                >修正済みになった仮置き {{ item.fixed_kari_count }} 個</RouterLink>
+            </span>
+        </div>
 
         <p
-            v-if="item.status === 'processing'"
-            class="text-gray-600"
-        >
-            取り込んでいます…
-        </p>
-        <p
-            v-else-if="item.status === 'failed'"
-            class="rounded bg-red-50 px-3 py-2 text-red-800"
+            v-if="item.status === 'failed'"
+            class="text-red-800"
             role="alert"
         >
-            取り込めませんでした：{{ item.error_message || '理由は返ってきませんでした' }}
-        </p>
-        <p v-else>
-            目印を {{ item.marker_count }} 個 読み取りました（そのうち、新しい仮置き {{ item.new_kari_count }} 個）。
+            {{ item.error_message || '取り込めませんでした。もう一度お試しください。' }}
         </p>
 
-        <div
-            v-if="item.warnings.length"
-            class="rounded bg-amber-50 px-3 py-2"
-        >
-            <p class="font-medium text-amber-900">
-                ⚠ 目印の読み取りで、確かめてほしい所が {{ item.warnings.length }} 件あります。
-            </p>
-            <ul class="mt-2 space-y-1">
+        <div v-if="item.warnings.length">
+            <h3 class="font-semibold">
+                確認が必要な目印 {{ item.warnings.length }} 件
+            </h3>
+            <ul class="mt-1.5 space-y-1.5">
                 <li
                     v-for="warning in shownWarnings"
                     :key="`${warning.type}:${warning.file}:${warning.line}`"
-                    class="flex flex-wrap items-center gap-2"
+                    class="flex flex-wrap items-center gap-x-3 gap-y-0.5"
                 >
                     <StatusBadge
                         kind="warning"
                         :value="warning.type"
                     />
-                    <span class="font-mono text-xs">{{ warning.file }}:{{ warning.line }}</span>
+                    <!-- どの番号の目印か（番号が読めた警告にだけ付く） -->
                     <span
                         v-if="warning.code"
-                        class="font-mono text-xs text-gray-600"
+                        class="font-mono text-xs"
+                    >{{ warning.code }}</span>
+                    <a
+                        v-if="warning.url"
+                        :href="warning.url"
+                        target="_blank"
+                        rel="noopener"
+                        class="inline-flex items-center gap-1 break-all font-mono text-xs text-blue-700 hover:underline"
                     >
-                        {{ warning.code }}
-                    </span>
+                        {{ warning.file }}:{{ warning.line }}
+                        <UiIcon
+                            name="external"
+                            class="size-3.5"
+                        />
+                    </a>
+                    <span
+                        v-else
+                        class="break-all font-mono text-xs text-gray-600"
+                    >{{ warning.file }}:{{ warning.line }}</span>
                 </li>
             </ul>
             <button
                 v-if="hiddenCount > 0"
                 type="button"
-                class="mt-2 text-sm text-blue-700 underline hover:text-blue-900"
+                class="mt-2 text-blue-700 hover:underline"
                 :aria-expanded="showAll"
                 @click="showAll = !showAll"
             >
-                {{ showAll ? `はじめの ${IMPORT_WARNING_LIMIT} 件だけにする` : `残りの ${hiddenCount} 件も見る` }}
+                {{ showAll ? '折りたたむ' : `残りの ${hiddenCount} 件を表示` }}
             </button>
         </div>
     </div>

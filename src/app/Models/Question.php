@@ -20,7 +20,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $sent_at
  * @property Carbon|null $answer_token_expires_at
  */
-#[Fillable(['kari_id', 'ai_request_id', 'ai_body', 'body', 'dev_note', 'status', 'created_by', 'sent_by', 'sent_at', 'answer_token_hash', 'answer_token_expires_at'])]
+#[Fillable(['kari_id', 'ai_request_id', 'ai_body', 'body', 'dev_note', 'status', 'created_by', 'sent_by', 'sent_at', 'answer_token_expires_at'])]
 #[Hidden(['answer_token_hash'])]
 class Question extends Model
 {

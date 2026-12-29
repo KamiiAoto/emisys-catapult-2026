@@ -21,6 +21,16 @@ class KariGraphQuery
 
     private const LINK_READ_LIMIT = 500;
 
+    /** 画面にそのまま出す文（error_message）。範囲の文は、画面の KariGraph.vue の SCOPE_TEXT と同じ */
+    private const FAILED_TEXT = 'グラフを作れませんでした。';
+
+    private const FAILED_UNREAD_TEXT = 'この仮置きがあるファイルを読み取れなかったため、グラフを作れませんでした。';
+
+    private const FAILED_OUT_OF_SCOPE_TEXT = 'この仮置きがあるファイルは、グラフの対象外です。グラフになるのは、いちばん上の app フォルダの、すぐ下にある PHP のファイルだけです。';
+
+    /** グラフにする範囲（coverage_detail.scope）と、その範囲に入るパス */
+    private const SCOPE_PATTERNS = ['app/*.php' => '~\Aapp/[^/]*\.php\z~', 'app/**/*.php' => '~\Aapp/.+\.php\z~'];
+
     /**
      * @param  array<string, mixed>  $options
      * @return array<string, mixed>
@@ -29,7 +39,7 @@ class KariGraphQuery
     {
         return DB::transaction(function () use ($kari, $locationId, $options) {
             $location = DB::table('kari_locations')->where('kari_id', $kari->id)
-                ->where('id', $locationId)->first(['id', 'kari_id', 'import_id']);
+                ->where('id', $locationId)->first(['id', 'kari_id', 'import_id', 'file_path']);
             if ($location === null) {
                 throw new GraphInputException('location_id', 'この仮置きに属する場所を指定してください。');
             }
@@ -85,7 +95,7 @@ class KariGraphQuery
                     return Adapter::unavailable('processing', $snapshot);
                 }
                 if ($run->status === 'failed') {
-                    return Adapter::unavailable('failed', $snapshot, 'グラフの生成に失敗しました。');
+                    return Adapter::unavailable('failed', $snapshot, self::failedText($run->coverage_detail, $location->file_path));
                 }
                 if (
                     $run->status !== 'succeeded'
@@ -104,6 +114,10 @@ class KariGraphQuery
                 throw new GraphCapacityException('link_read_cap');
             }
             $link = Adapter::link($links->map(fn ($row) => (array) $row)->all(), $runId, $loc);
+            // 数か大きさの上限で読まなかったファイルは、範囲の外でも「照合できない」で保存される。範囲の外なら、対象外として返す
+            if (($link['reason'] ?? null) === 'source_or_scope_unverified' && self::isOutsideScope($run->coverage_detail, $location->file_path)) {
+                $link = array_merge($link, ['status' => 'out_of_scope', 'reason' => 'excluded_path']);
+            }
             $coverage = Adapter::coverage($run->coverage_status, $run->coverage_detail);
             $nodes = DB::table('graph_nodes')->where('graph_run_id', $runId)->orderBy('id')
                 ->limit(self::NODE_READ_LIMIT + 1)->sharedLock()->get(['id', 'graph_run_id', 'type', 'name', 'path', 'start_line', 'end_line']);
@@ -119,5 +133,34 @@ class KariGraphQuery
                 'edges' => $edges->map(fn ($row) => Adapter::edge((array) $row))->all(),
             ], $loc, $link, $options);
         });
+    }
+
+    /** 失敗した時の文。記録（coverage_detail）から、このファイルのせいだと分かる時だけ、理由を付ける */
+    private static function failedText(?string $json, string $path): string
+    {
+        $detail = self::decode($json);
+        $has = static fn (string $key): bool => in_array($path, array_column((array) ($detail[$key] ?? []), 'path'), true);
+
+        return match (true) {
+            $has('failed_paths') => self::FAILED_UNREAD_TEXT,
+            // 上限で読まなかったファイルは、どの一覧にも入らないので、範囲でも見る
+            $has('excluded_paths'), $has('unsupported'), self::isOutsideScope($json, $path) => self::FAILED_OUT_OF_SCOPE_TEXT,
+            default => self::FAILED_TEXT,
+        };
+    }
+
+    private static function isOutsideScope(?string $detail, string $path): bool
+    {
+        $pattern = self::SCOPE_PATTERNS[self::decode($detail)['scope'] ?? ''] ?? null;
+
+        return $pattern !== null && preg_match($pattern, $path) !== 1;
+    }
+
+    /** @return array<string, mixed> */
+    private static function decode(?string $detail): array
+    {
+        $decoded = json_decode($detail ?? '', true);
+
+        return is_array($decoded) ? $decoded : [];
     }
 }

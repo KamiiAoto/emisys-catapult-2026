@@ -24,6 +24,7 @@ final class DraftState
     private function __construct(
         public readonly string $version,
         public readonly bool $aiStale,
+        public readonly bool $requiresRegeneration = false,
     ) {}
 
     public static function of(Question $question): self
@@ -32,7 +33,10 @@ final class DraftState
             return new self('', false);
         }
 
-        $kariHash = $question->ai_request_id === null ? '' : KariInputHash::of($question->kari);
+        $structured = isset($question->aiRequest?->response['decision_spec']);
+        $current = $question->ai_request_id === null ? null : KariInput::read($question->kari, $structured);
+        $kariHash = $current->hash ?? '';
+        $context = $current?->toAi?->structuredInput['context_hash'] ?? null;
         $options = $question->options
             ->sortBy([['sort_order', 'asc'], ['id', 'asc']])
             ->map(fn (QuestionOption $option) => (string) $option->body)
@@ -50,6 +54,9 @@ final class DraftState
         $aiStale = $question->aiRequest !== null
             && ($question->aiRequest->input_hash !== $kariHash || $hasNewerNoQuestion);
 
-        return new self($version, $aiStale);
+        $requiresRegeneration = $structured && ($hasNewerNoQuestion || $context === null
+            || ($question->aiRequest?->response['decision_spec']['context_hash'] ?? null) !== $context);
+
+        return new self($version, $aiStale || $requiresRegeneration, $requiresRegeneration);
     }
 }

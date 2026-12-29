@@ -7,7 +7,7 @@ use Illuminate\Http\JsonResponse;
 use RuntimeException;
 
 /**
- * もう使えない回答リンクを開いた・送ったとき。410 と理由を返す（docs/api.md 8-1・8-2）
+ * もう答えられない質問に回答を送ったとき。410 と理由を返す（docs/api.md 8-2）
  */
 final class AnswerLinkGoneException extends RuntimeException
 {

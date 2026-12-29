@@ -1,0 +1,11 @@
+{
+  "message": "確認すべき未決事項が確認できないため、顧客への質問は生成しませんでした。",
+  "ai_status": "no_question",
+  "purpose": "developer_review_required",
+  "no_question_reason": "構造または根拠が取得できないため、開発者の確認事項として留めました（自動除外なし）。必要に応じて既存の手書き経路で質問を作成してください。",
+  "warnings": ["構造または根拠文書が取得できないため、AI による顧客質問の自動生成を行いませんでした。人の確認のうえ、必要に応じて手で下書きを作成してください。"],
+  "decision_spec": null,
+  "generation_source": "suppressed",
+  "external_ai_called": false,
+  "requires_human_confirmation": true
+}

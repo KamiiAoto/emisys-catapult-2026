@@ -74,6 +74,15 @@ final class DecisionSpecBuilder
 
         $subject = $this->deriveSubject($evidences, $effectiveRole);
         $unit = $this->extractUnit($combinedText, $impl['origin_value'] ?? null);
+        if (isset($v2Input['adopted_subject'])) {
+            $subject = $v2Input['adopted_subject'];
+            $unit = '';
+            foreach (['日数' => '日', '人数' => '人', '件数' => '件', '回数' => '回', '個数' => '個'] as $quantity => $suffix) {
+                if (str_contains($subject, $quantity)) {
+                    $unit = $suffix;
+                }
+            }
+        }
         $scope = $this->extractScope($evidences);
         $hasConditionalComplexity = $this->hasConditionalComplexity($evidences, $scope);
         $decisionItem = $this->deriveDecisionItem($status, $effectiveRole, $operator, $hasConditionalComplexity);
@@ -144,6 +153,8 @@ final class DecisionSpecBuilder
 
         return [
             'schema_version' => self::SCHEMA_VERSION,
+            'context_hash' => $v2Input['context_hash'] ?? null,
+            'adopted' => $v2Input['adopted'] ?? false,
             'subject' => $subject,
             'decision_item' => $decisionItem,
             'unit' => $unit,

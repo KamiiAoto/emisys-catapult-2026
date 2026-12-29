@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\ReviewPrecedentResource;
 use App\Models\Project;
 use App\Models\ReviewPrecedent;
 use App\Models\ReviewPrecedentFeedback;
@@ -13,6 +14,7 @@ use App\MosaicCode\Precedents\PrecedentStructureExtractor;
 use App\MosaicCode\Precedents\StructuralRoleFeatureExtractor;
 use App\Queries\ProjectStructureMapQuery;
 use App\Support\Graph\GraphInputException;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -51,7 +53,7 @@ class ReviewPrecedentController extends Controller
             })
             ->orderByDesc('id');
 
-        return response()->json(['data' => $query->get()]);
+        return response()->json(['data' => ReviewPrecedentResource::collection($query->get())]);
     }
 
     public function matchForCandidate(Request $request, Project $project, int $candidate, ProjectStructureMapQuery $query): JsonResponse
@@ -127,7 +129,7 @@ class ReviewPrecedentController extends Controller
             'developer_note' => $data['developer_note'] ?? null,
         ]);
 
-        return response()->json(['data' => $precedent], 201);
+        return response()->json(['data' => new ReviewPrecedentResource($precedent->refresh()->load('feedbacks'))], 201);
     }
 
     public function update(Request $request, Project $project, ReviewPrecedent $precedent): JsonResponse
@@ -158,11 +160,24 @@ class ReviewPrecedentController extends Controller
             'developer_note' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'is_shared_pattern' => ['sometimes', 'boolean'],
             'include_pretrained' => ['sometimes', 'boolean'],
-            'feedback' => ['sometimes', 'array'],
+            'feedback' => ['sometimes', 'array:verdict,reason,source_candidate_id', 'required_array_keys:verdict'],
             'feedback.verdict' => ['required_with:feedback', Rule::in(ReviewPrecedentFeedback::VERDICTS)],
-            'feedback.source_candidate_id' => ['nullable', 'integer', 'min:1'],
+            'feedback.source_candidate_id' => [
+                'bail', 'nullable', 'integer', 'min:1',
+                Rule::exists('graph_review_candidates', 'id')->where(
+                    fn (Builder $query) => $query->whereIn('graph_run_id', function (Builder $runs) use ($project): void {
+                        $runs->select('graph_runs.id')->from('graph_runs')
+                            ->join('imports', 'imports.id', '=', 'graph_runs.import_id')
+                            ->where('imports.project_id', $project->id);
+                    })
+                ),
+            ],
             'feedback.reason' => ['nullable', 'string', 'max:500'],
         ]);
+
+        if (! $precedent->canEditInProject((int) $project->id) && $request->except(['feedback', 'include_pretrained']) !== []) {
+            abort(403, 'この事例は評価記録のみ可能です。');
+        }
 
         // Feedback is appended independently — NEVER modifies the 3 judgment states or formal values.
         if (isset($data['feedback']) && is_array($data['feedback'])) {
@@ -185,9 +200,6 @@ class ReviewPrecedentController extends Controller
             : null;
         unset($mutable['feedback'], $mutable['role_correction_note'], $mutable['include_pretrained']);
         if ($mutable !== []) {
-            if (! $isOwner) {
-                abort(403, '共有事例の評価記録のみ可能です。事例本体の変更は元プロジェクトで行ってください。');
-            }
             if (isset($mutable['value_role']) && $mutable['value_role'] !== $precedent->value_role) {
                 /** @var User $user */
                 $user = $request->user();
@@ -205,7 +217,7 @@ class ReviewPrecedentController extends Controller
             $precedent->fill($mutable)->save();
         }
 
-        return response()->json(['data' => $precedent->fresh(['feedbacks'])]);
+        return response()->json(['data' => new ReviewPrecedentResource($precedent->refresh()->load('feedbacks'))]);
     }
 
     private function resolveIncludePretrained(Request $request): bool

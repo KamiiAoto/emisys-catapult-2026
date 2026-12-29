@@ -18,6 +18,28 @@ export function formatDateTime(value) {
     return Number.isNaN(date.getTime()) ? value : FORMAT.format(date);
 }
 
+// お客様に見せる期限。例：「1月7日 13:21」
+const DEADLINE = new Intl.DateTimeFormat('ja-JP', {
+    timeZone: 'Asia/Tokyo',
+    month: 'long',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+});
+
+export function formatDeadline(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : DEADLINE.format(date);
+}
+
+// 月と日だけを短く出す。例：formatMonthDay('2026-12-08T10:30:00+09:00') → '12/8'
+const MONTH_DAY = new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric' });
+
+export function formatMonthDay(value) {
+    const date = new Date(value ?? '');
+    return Number.isNaN(date.getTime()) ? '' : MONTH_DAY.format(date);
+}
+
 // value から今までに、days 日以上たったか。値が無い・読めないときは false
 export function isOlderThanDays(value, days, now = new Date()) {
     if (!value) {

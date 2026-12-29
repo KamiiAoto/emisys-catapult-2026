@@ -438,7 +438,7 @@ final class StructuredNormalA1IntegrationTest extends TestCase
             public function request(array $input): QuestionDraftReply
             {
                 $this->calls++;
-                if (str_contains($input['snippet'], 'SLOT_MINUTES')) {
+                if (str_contains($input['snippet'], '刻み')) {
                     return new QuestionDraftReply((string) $this->captured['Q-001:v2.0']['raw_content'], 1200, 200);
                 }
 

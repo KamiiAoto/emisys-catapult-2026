@@ -1,15 +1,32 @@
 <script setup>
 import { computed, useId } from 'vue';
-import { graphLayout } from './graphLayout.mjs';
+import InfoTip from '../ui/InfoTip.vue';
+import { graphLayout, nodeLabels } from './graphLayout.mjs';
 
 const props = defineProps({
     graph: { type: Object, default: null },
     loading: Boolean,
     error: { type: String, default: '' },
 });
+
+// 画面に出す言葉。API の値（METHOD・CALLS・partial など）と、中で使う番号は画面に出さない
+const NODE_TEXT = { FILE: 'ファイル', CLASS: 'クラス', FUNCTION: '関数', METHOD: 'メソッド' };
+const EDGE_TEXT = { CONTAINS: '中に含む', CALLS: '呼び出す' };
+// 仮置きの場所が、グラフのどこに当たるか（link.status）。1 つに決まったとき（linked）は、太枠で分かるので文を出さない
+const LINK_TEXT = {
+    linked: '',
+    ambiguous: 'この仮置きの場所を、1 つに決められませんでした。',
+    unmatched: 'この仮置きの場所が見つからないため、グラフを表示できません。',
+    out_of_scope: 'この仮置きがあるファイルは、グラフの対象外です。',
+};
+// グラフになるファイル（取込みで読む範囲。graph.md・#221）。範囲を広げる時は、ここと KariGraphQuery の FAILED_OUT_OF_SCOPE_TEXT も直す
+const SCOPE_TEXT = 'グラフになるのは、いちばん上の app フォルダの、すぐ下にある PHP のファイルだけです。';
+// unmatched のうち、場所は分かっていて、ファイルの方を読み取れなかった時の理由（link.reason）
+const UNREAD_FILE = ['parse_failed', 'source_or_scope_unverified'];
+
 const arrow = useId();
 const layout = computed(() => {
-    if (props.graph?.status !== 'succeeded' || !props.graph?.link || !props.graph?.snapshot || !props.graph?.coverage) {
+    if (props.graph?.status !== 'succeeded' || !props.graph?.link || !props.graph?.snapshot || !props.graph?.coverage || !Object.hasOwn(LINK_TEXT, props.graph.link.status)) {
         return null;
     }
     try {
@@ -23,25 +40,54 @@ const statusMessage = computed(() => {
         return '';
     }
     if (props.graph.status === 'not_generated') {
-        return 'この取込み版のグラフは未生成です。';
+        return 'この取り込みのグラフは、まだありません。';
     }
     if (props.graph.status === 'processing') {
-        return '解析中です。';
+        return 'グラフを作っています…';
     }
     if (props.graph.status === 'failed') {
-        return props.graph.error_message || 'グラフの生成に失敗しました。';
+        return props.graph.error_message || 'グラフを作れませんでした。';
     }
     if (props.graph.status === 'succeeded' && props.graph.link === null) {
-        return '仮置きとの照合結果は未保存です。';
+        return 'この仮置きがグラフのどこに当たるかは、まだ調べていません。';
     }
-    return 'グラフの状態を確認できません。';
+    return 'グラフを表示できません。';
 });
-const linkText = computed(() => ({
-    linked: '照合済み',
-    ambiguous: '複数候補（未確定）',
-    unmatched: '解析対象内の照合失敗',
-    out_of_scope: '解析対象外',
-})[props.graph?.link?.status] ?? '照合結果なし');
+const linkText = computed(() => {
+    const { status, reason } = props.graph?.link ?? {};
+    if (status === 'unmatched' && UNREAD_FILE.includes(reason)) {
+        return 'この仮置きがあるファイルを読み取れなかったため、グラフを表示できません。';
+    }
+    return status === 'out_of_scope' ? LINK_TEXT[status] + SCOPE_TEXT : LINK_TEXT[status];
+});
+// 箱の中に出す名前（入りきる長さにした物）。省いていない名前は、マウスを乗せた時と一覧に出す
+const labels = computed(() => nodeLabels(layout.value?.nodes ?? []));
+// 読み取れなかった所。数（unresolved_reference_count）に入るのは「つながり」だけで、丸ごと読み取れなかったファイルは入らない。数があっても、ほかに抜けた所が無いとは言えない
+const coverageText = computed(() => {
+    const { status, unresolved_reference_count: places } = props.graph?.coverage ?? {};
+    if (places) {
+        return `つながりを読み取れなかった所が ${places} か所あります。ほかにも、読み取れなかったコードがあるかもしれません。`;
+    }
+    return status === 'partial' ? '一部のコードを読み取れませんでした。' : '';
+});
+// 太枠の説明。メソッドか関数の外（クラスの定数など）のときは、その場所が入っているクラスかファイルが太枠になる
+const boldText = computed(() => {
+    const link = props.graph?.link;
+    if (link?.status === 'ambiguous') {
+        return 'この仮置きの場所の候補';
+    }
+    if (link?.match_level === 'enclosing_fallback') {
+        return `この仮置きが入っている${link.precision === 'file' ? 'ファイル' : 'クラス'}`;
+    }
+    return 'この仮置きの場所';
+});
+
+// 線の説明（図の線にマウスを乗せたとき）と、一覧に出す文。まだ確認していない線（candidate）には「（候補）」を付ける
+const candidateMark = (edge) => (edge.status === 'candidate' ? '（候補）' : '');
+const nodeName = (id) => layout.value.nodes.find((node) => node.id === id).name;
+const edgeSentence = (edge) => (edge.type === 'CALLS'
+    ? `${nodeName(edge.source)} が ${nodeName(edge.target)} を呼び出す`
+    : `${nodeName(edge.source)} の中に ${nodeName(edge.target)} がある`) + candidateMark(edge);
 </script>
 
 <template>
@@ -50,7 +96,7 @@ const linkText = computed(() => ({
         aria-live="polite"
     >
         <p v-if="loading">
-            構造グラフを取得しています。
+            読み込んでいます…
         </p>
         <p
             v-else-if="error"
@@ -59,7 +105,7 @@ const linkText = computed(() => ({
             {{ error }}
         </p>
         <p v-else-if="!graph">
-            構造グラフは取得されていません。
+            グラフをまだ読み込んでいません。
         </p>
         <p v-else-if="graph.status !== 'succeeded' || graph.link === null">
             {{ statusMessage }}
@@ -68,29 +114,40 @@ const linkText = computed(() => ({
             v-else-if="!layout"
             role="alert"
         >
-            グラフのデータ形式が不正です。
+            グラフを表示できません。
         </p>
         <template v-else>
-            <p>取込み {{ graph.snapshot.import_id }} / グラフ {{ graph.snapshot.graph_run_id }} — {{ linkText }}<span v-if="graph.link.match_level === 'enclosing_fallback'">（包含する要素への粗い照合）</span><span v-else-if="graph.link.match_level === 'direct'">（直接照合）</span></p>
-            <p v-if="graph.link.reason">
-                理由: {{ graph.link.reason }}
+            <p v-if="linkText">
+                {{ linkText }}
             </p>
-            <p>解析被覆: {{ graph.coverage.status }}（対象外 {{ graph.coverage.unsupported_count }} / 未解決参照 {{ graph.coverage.unresolved_reference_count }}）</p>
+            <p v-if="coverageText && layout.nodes.length">
+                {{ coverageText }}
+            </p>
             <p
-                v-if="graph.truncated"
+                v-if="graph.truncated && layout.nodes.length"
                 class="font-semibold"
             >
-                表示範囲の上限に到達しました。解析被覆とは別の制限です。
+                この図は一部だけです。出ていない箱や線があります。
             </p>
-            <p class="text-gray-600">
-                実線: 確定辺 / 破線: 候補辺（未承認） / 太枠: 照合候補または確定照合。静的な関係であり実行時の挙動を保証しません。
+            <p
+                v-if="layout.nodes.length"
+                class="flex flex-wrap items-center gap-x-4 text-gray-600"
+            >
+                <span>実線：コードから読み取れたつながり</span>
+                <span>破線：まだ確認していない候補</span>
+                <span class="inline-flex items-center gap-x-2">
+                    太枠：{{ boldText }}
+                    <InfoTip label="グラフの見方">
+                        コードを読み取って作った図です。実際に動かした時のつながりとは、違うことがあります。{{ SCOPE_TEXT }}
+                    </InfoTip>
+                </span>
             </p>
-            <p v-if="!layout.nodes.length">
-                表示対象のノードがありません。
+            <p v-else-if="!['unmatched', 'out_of_scope'].includes(graph.link.status)">
+                グラフを表示できません。
             </p>
             <div
-                v-else
-                class="overflow-auto rounded border border-gray-300"
+                v-if="layout.nodes.length"
+                class="overflow-auto rounded border border-gray-200"
                 style="max-height: 32rem"
             >
                 <svg
@@ -121,7 +178,7 @@ const linkText = computed(() => ({
                         stroke-width="1.5"
                         :stroke-dasharray="edge.status === 'candidate' ? '6 4' : undefined"
                         :marker-end="`url(#${arrow})`"
-                    ><title>{{ edge.type }} / {{ edge.status }} / {{ edge.id }}</title></path>
+                    ><title>{{ EDGE_TEXT[edge.type] }}{{ candidateMark(edge) }}</title></path>
                     <g
                         v-for="node in layout.nodes"
                         :key="node.id"
@@ -142,23 +199,23 @@ const linkText = computed(() => ({
                             y="-6"
                             text-anchor="middle"
                             font-size="11"
-                        >{{ node.type }} · #{{ node.id }}</text>
+                        >{{ NODE_TEXT[node.type] }}</text>
                         <text
                             y="12"
                             text-anchor="middle"
                             font-size="11"
-                        >{{ node.name.length > 24 ? `${node.name.slice(0, 21)}…` : node.name }}</text>
+                        >{{ labels.get(node.id) }}</text>
                     </g>
                 </svg>
             </div>
-            <details>
-                <summary>ノードと辺の詳細</summary>
+            <details v-if="layout.nodes.length">
+                <summary>一覧で見る</summary>
                 <ul class="list-disc pl-5">
                     <li
                         v-for="node in layout.nodes"
                         :key="node.id"
                     >
-                        #{{ node.id }} {{ node.type }} {{ node.name }} — {{ node.path }}:{{ node.start_line }}–{{ node.end_line }}
+                        {{ NODE_TEXT[node.type] }} {{ node.name }} — {{ node.path }}:{{ node.start_line }}–{{ node.end_line }}
                     </li>
                 </ul>
                 <ul class="list-disc pl-5">
@@ -166,7 +223,7 @@ const linkText = computed(() => ({
                         v-for="edge in layout.edges"
                         :key="edge.id"
                     >
-                        #{{ edge.id }}: {{ edge.source }} → {{ edge.target }} / {{ edge.type }} / {{ edge.status }}<span v-if="edge.site"> — {{ edge.site.path }}:{{ edge.site.line }}</span>
+                        {{ edgeSentence(edge) }}<span v-if="edge.site"> — {{ edge.site.path }}:{{ edge.site.line }}</span>
                     </li>
                 </ul>
             </details>

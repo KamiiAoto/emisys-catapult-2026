@@ -55,7 +55,7 @@ final class PrecedentMatcher
      *   requires_human_confirmation: true
      * }
      */
-    public function match(array $candidate, iterable $precedents, int $limit = 3, ?array $rolePrediction = null): array
+    public function match(array $candidate, iterable $precedents, int $limit = 3, ?array $rolePrediction = null, ?int $projectId = null): array
     {
         $sig = $this->extractor->extract($candidate);
         $candidateRole = $sig['value_role'];
@@ -109,14 +109,14 @@ final class PrecedentMatcher
                 continue;
             }
 
-            $feedback = $this->summarizeFeedback($p);
+            $feedback = $this->summarizeFeedback($p, $projectId);
             $effectiveScore = max(0, $baseScore + $feedback['adjustment']);
 
             $scored[] = [
                 'effective_score' => $effectiveScore,
                 'base_score' => $baseScore,
                 'presentation_status' => $feedback['presentation_status'],
-                'record' => $this->toReferenceEntry($p, $baseScore, $effectiveScore, $maxBaseScore, $reasons, $feedback),
+                'record' => $this->toReferenceEntry($p, $baseScore, $effectiveScore, $maxBaseScore, $reasons, $feedback, $projectId),
             ];
         }
 
@@ -158,7 +158,7 @@ final class PrecedentMatcher
      *   recent_history: list<array{id: int, verdict: string, source_candidate_id: ?int, created_at: ?string}>
      * }
      */
-    private function summarizeFeedback(ReviewPrecedent $p): array
+    public function summarizeFeedback(ReviewPrecedent $p, ?int $projectId): array
     {
         $rows = $p->relationLoaded('feedbacks') ? $p->feedbacks : $p->feedbacks()->get();
         $helpful = 0;
@@ -171,7 +171,7 @@ final class PrecedentMatcher
             } elseif ($row->verdict === 'not_helpful') {
                 $notHelpful++;
             }
-            if (count($history) < 5) {
+            if ($projectId !== null && (int) $row->project_id === $projectId && count($history) < 5) {
                 $history[] = [
                     'id' => (int) $row->id,
                     'verdict' => (string) $row->verdict,
@@ -222,6 +222,7 @@ final class PrecedentMatcher
         int $maxBaseScore,
         array $reasons,
         array $feedback,
+        ?int $projectId,
     ): array {
         $adjSign = $feedback['adjustment'] >= 0 ? '+'.$feedback['adjustment'] : (string) $feedback['adjustment'];
         $statusLabel = match ($feedback['presentation_status']) {
@@ -233,6 +234,7 @@ final class PrecedentMatcher
 
         return [
             'id' => $p->id,
+            'can_edit' => $p->canEditInProject($projectId),
             'title' => $p->title,
             'score' => $effectiveScore,
             'base_score' => $baseScore,
@@ -251,15 +253,16 @@ final class PrecedentMatcher
                 'version_relation' => $p->version_relation,
             ],
             'feedback_summary' => $feedback,
-            'candidate_disposition' => $p->candidate_disposition,
-            'spec_decision_status' => $p->spec_decision_status,
-            'code_reflection_status' => $p->code_reflection_status,
+            ...($p->is_synthetic || ($projectId !== null && (int) $p->project_id === $projectId) ? [
+                'candidate_disposition' => $p->candidate_disposition,
+                'spec_decision_status' => $p->spec_decision_status,
+                'code_reflection_status' => $p->code_reflection_status,
+            ] : []),
             'effective_evidence_types' => $p->effective_evidence_types,
             'conditions_to_verify' => $p->conditions_to_verify,
             'question_pattern' => $p->question_pattern,
             'is_synthetic' => (bool) $p->is_synthetic,
             'role_source' => (string) ($p->getAttribute('role_source') ?? 'human'),
-            'role_correction_history' => is_array($p->getAttribute('role_correction_history')) ? $p->getAttribute('role_correction_history') : [],
             'is_reference_pattern_only' => true,
             'facts_transferable' => false,
             'auto_confirmed' => false,

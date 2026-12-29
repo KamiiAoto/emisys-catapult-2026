@@ -20,10 +20,13 @@ use App\Models\Kari;
 use App\Models\Project;
 use App\Models\ReviewPrecedent;
 use App\Models\User;
+use App\Queries\KariInput;
 use App\Services\GithubRepository;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Tests\Concerns\UsesAnswerLink;
 use Tests\TestCase;
 
 /**
@@ -42,6 +45,7 @@ use Tests\TestCase;
 final class PrDDecisionFlowPortTest extends TestCase
 {
     use DatabaseMigrations;
+    use UsesAnswerLink;
 
     private function runFixtureImport(Project $project, User $member, string $sourceDir, string $sha): Import
     {
@@ -163,6 +167,151 @@ final class PrDDecisionFlowPortTest extends TestCase
         self::assertNotEmpty($res['body']);
     }
 
+    public function test_neutral_adoption_and_changed_value(): void
+    {
+        config(['ai.prompt_mode' => 'structured']);
+        self::assertFalse((bool) config('graph.include_pretrained_roles'));
+
+        $unmarked = base_path('samples/reservation-app/unmarked');
+        $member = User::factory()->create();
+        $project = Project::factory()->create(['created_by' => $member->id]);
+        $project->members()->attach($member->id);
+
+        // 1. Import unmarked C4 & adopt MAX_DAYS_AHEAD
+        $tmp = storage_path('framework/testing/days-'.uniqid());
+        self::assertTrue(File::copyDirectory($unmarked, $tmp));
+        $file = $tmp.'/app/ReservationRules.php';
+        File::put($file, str_replace('$now->modify(\'+\'.self::MAX_DAYS_AHEAD.\' days\')', 'self::MAX_DAYS_AHEAD', File::get($file)));
+        $this->runFixtureImport($project, $member, $tmp, str_repeat('1', 40));
+        $map = $this->actingAs($member)->getJson("/api/projects/{$project->id}/structure-map")->assertOk()->json('data');
+        $days = null;
+        $openCand = null;
+        foreach ($map['candidates'] as $c) {
+            if (($c['token'] ?? '') === 'self::MAX_DAYS_AHEAD' && ($c['operator'] ?? '') === '>') {
+                $days = $c;
+            }
+            if (($c['token'] ?? '') === 'self::OPEN_HOUR' && ($c['operator'] ?? '') === '<') {
+                $openCand = $c;
+            }
+        }
+        self::assertNotNull($days);
+        self::assertNotNull($openCand);
+
+        $adoption = $this->actingAs($member)
+            ->postJson("/api/projects/{$project->id}/structure-map/candidates/{$days['db_id']}/adopt", [
+                'description' => '予約できる日数の上限',
+                'reason' => '業務確認',
+            ])
+            ->assertCreated()
+            ->json('data');
+        $id = (int) $adoption['id'];
+
+        [, $counter] = $this->bindCountingFakeGenerator(structuredMode: true, monthlyLimit: 2);
+        $directDraft = $this->actingAs($member)
+            ->postJson("/api/karis/{$id}/questions/generate")
+            ->assertCreated()
+            ->assertJsonPath('data.generation_source', 'decision_direct_template')
+            ->assertJsonPath('data.external_ai_called', false)
+            ->json('data');
+        self::assertSame(0, $counter->calls);
+        self::assertStringNotContainsString('正式には正式な', (string) $directDraft['body']);
+        self::assertStringNotContainsString('MAX_DAYS_AHEAD', (string) $directDraft['body']);
+
+        self::assertStringContainsString('何日', $directDraft['body']);
+        self::assertSame('insufficient_evidence', $directDraft['decision_spec']['assessment_status']);
+        File::put($file, str_replace('MAX_DAYS_AHEAD = 30', 'MAX_DAYS_AHEAD = 60', File::get($file)));
+        $this->runFixtureImport($project, $member, $tmp, str_repeat('2', 40));
+        File::deleteDirectory($tmp);
+        $url = "/api/questions/{$directDraft['id']}";
+        $version = $this->getJson($url)->assertOk()->assertJsonPath('data.ai_stale', true)->json('data.draft_version');
+        $this->postJson($url.'/send', ['draft_version' => $version, 'accept_stale' => true])->assertConflict()->assertJsonPath('reason', 'ai_stale');
+        $updated = $this->postJson("/api/karis/{$id}/questions/generate", ['draft_version' => $version])->assertSuccessful()->assertJsonPath('data.ai_stale', false)->assertJsonPath('data.decision_spec.provisional_value', '60');
+        self::assertNotSame($directDraft['decision_spec']['internal_binding']['target_candidate_id'], $updated->json('data.decision_spec.internal_binding.target_candidate_id'));
+        $kari = Kari::findOrFail($id);
+        $kari->update(['reconcile_status' => 'not_found_hold']);
+        $version = $this->getJson($url)->assertJsonPath('data.requires_regeneration', true)->json('data.draft_version');
+        $this->postJson("/api/karis/{$id}/questions/generate", ['draft_version' => $version])->assertOk()->assertJsonPath('ai_status', 'no_question');
+        self::assertSame(0, $counter->calls);
+    }
+
+    public function test_shared_boundary_conflict_and_jst_windows(): void
+    {
+        config(['ai.prompt_mode' => 'structured', 'ai.provider' => 'groq', 'ai.api_key' => 'fake', 'ai.model' => 'fake', 'ai.daily_limit_per_user' => 1, 'ai.daily_limit' => 1, 'ai.monthly_limit' => 2]);
+        $this->travelTo(now('Asia/Tokyo')->setDate(2026, 11, 29)->setTime(23, 59));
+        $member = User::factory()->create();
+        $project = Project::factory()->create(['created_by' => $member->id]);
+        $project->members()->attach($member->id);
+        $import = $this->runFixtureImport($project, $member, base_path('samples/reservation-app/unmarked'), str_repeat('3', 40));
+        $map = $this->actingAs($member)->getJson("/api/projects/{$project->id}/structure-map")->assertOk()->json('data');
+        $open = collect($map['candidates'])->firstWhere('token', 'self::OPEN_HOUR');
+        $id = $this->postJson("/api/projects/{$project->id}/structure-map/candidates/{$open['db_id']}/adopt", ['description' => '受付開始時刻は正式合意済み'])->assertCreated()->json('data.id');
+        $kari = Kari::findOrFail($id);
+        $url = "/api/karis/{$id}/questions/generate";
+        $otherProject = Project::factory()->create(['created_by' => $member->id]);
+        $shared = ReviewPrecedent::query()->create([
+            'project_id' => $otherProject->id,
+            'title' => '秘密タイトル',
+            'is_shared_pattern' => true,
+            'is_synthetic' => false,
+            'role_source' => 'human',
+            'origin_kind' => 'class_const',
+            'match_kind' => 'direct',
+            'operator_family' => 'lt_family',
+            'value_kind' => 'integer',
+            'usage_shape' => 'generic_comparison',
+            'value_role' => 'time_boundary',
+            'evidence_pattern' => 'insufficient_evidence',
+            'version_relation' => 'version_unspecified',
+            'candidate_disposition' => 'deferred',
+            'spec_decision_status' => 'undecided',
+            'code_reflection_status' => 'not_reflected',
+            'effective_evidence_types' => ['社内確認'],
+            'conditions_to_verify' => ['秘密98765'],
+        ]);
+
+        $shared->feedbacks()->create(['project_id' => $otherProject->id, 'recorded_by' => $member->id, 'verdict' => 'helpful', 'reason' => '秘密評価']);
+        $context = KariInput::read($kari, true)->toAi->structuredInput;
+        $entry = $context['reference_precedents']['matched_precedents'][0];
+        self::assertFalse($entry['can_edit']);
+        self::assertArrayNotHasKey('candidate_disposition', $entry);
+        self::assertStringNotContainsString('秘密', serialize($context));
+        Http::preventStrayRequests();
+        $calls = 0;
+        Http::fake(function ($request) use (&$calls, $import) {
+            $calls++;
+            $payload = $request['messages'][1]['content'];
+            self::assertDoesNotMatchRegularExpression('/秘密|98765|@|OPEN_HOUR|project_id|candidate_id|山田/u', $payload);
+            self::assertStringContainsString('適用範囲', $payload);
+            if ($calls === 3) {
+                $import->update(['declared_version' => 'v2']);
+            }
+
+            return Http::response(['choices' => [['message' => ['content' => json_encode([
+                'outcome' => 'question_needed', 'draft_question' => $calls === 1 ? '確認不要です。' : '受付開始の正式な値・単位・適用範囲を教えてください。', 'suggested_options' => [], 'warnings' => [], 'no_question_reason' => null,
+            ], JSON_THROW_ON_ERROR)]]]]);
+        });
+        $this->postJson($url)->assertOk()->assertJsonPath('ai_status', 'no_question');
+        self::assertSame(0, $calls);
+        foreach (['対象不明の未決値', '受付開始時刻は純粋な技術パラメータ', '旧版の受付開始時刻は未決', '予約日数または件数の上限'] as $ambiguous) {
+            $kari->update(['description' => $ambiguous]);
+            $this->postJson($url)->assertOk()->assertJsonPath('ai_status', 'no_question');
+        }
+        self::assertSame(0, $calls);
+        $kari->update(['description' => '受付開始時刻の根拠が相反。山田 test@example.org']);
+        $this->postJson($url)->assertStatus(503)->assertJsonPath('ai_status', 'invalid_output');
+        self::assertSame(0, $kari->questions()->count());
+        $this->postJson($url)->assertStatus(503)->assertJsonPath('ai_status', 'budget_exceeded');
+        $this->travel(2)->minutes();
+        $draft = $this->postJson($url)->assertCreated()->assertJsonPath('data.generation_source', 'ai_v3_1')->json('data');
+        $args = ['draft_version' => $draft['draft_version']];
+        $this->travel(1)->hour();
+        $this->postJson($url, $args)->assertStatus(503)->assertJsonPath('ai_status', 'budget_exceeded');
+        $this->travel(1)->day();
+        $this->postJson($url, $args)->assertConflict()->assertJsonPath('reason', 'changed_during_generation');
+        self::assertSame(3, $calls);
+        $this->getJson("/api/questions/{$draft['id']}")->assertOk()->assertJsonPath('data.ai_stale', true);
+    }
+
     public function test_structured_opt_in_full_flow_direct_zero_quota_v31_one_call_stale_and_failure(): void
     {
         config(['ai.prompt_mode' => 'structured']);
@@ -211,11 +360,12 @@ final class PrDDecisionFlowPortTest extends TestCase
         self::assertStringNotContainsString('SLOT_MINUTES', (string) $directDraft['body']);
 
         // Send -> customer answer -> code change (30 -> 15) -> re-import (changed_matched)
-        $sent = $this->actingAs($member)->postJson("/api/questions/{$directDraft['id']}/send", [
+        $this->actingAs($member)->postJson("/api/questions/{$directDraft['id']}/send", [
             'draft_version' => $directDraft['draft_version'],
         ])->assertOk()->json('data');
-        $token = basename((string) parse_url((string) $sent['answer_url'], PHP_URL_PATH));
-        $this->postJson("/api/answer/{$token}", ['body' => '正式には 15 分単位です。'])->assertCreated();
+        $questionId = (int) $directDraft['id'];
+        $token = (string) $project->refresh()->answer_token;
+        $this->postAnswer($token, $questionId, ['body' => '正式には 15 分単位です。'])->assertCreated();
 
         $tmp = sys_get_temp_dir().'/emisys-prd-v2-'.uniqid();
         self::assertTrue(File::copyDirectory($unmarked, $tmp));

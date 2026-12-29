@@ -12,18 +12,11 @@ namespace App\Ai\Structured;
  *   回答が返った後に開発者が反映箇所を特定できる状態を維持する。
  * - 外部 AI 送信用（`ai_payload`）：定数名・変数名・クラス名・PHP スニペットを一切含めず、
  *   値の役割・用途と根拠本文の業務条件（部屋別料金表など）だけを渡す。
- * - 現行の `StructuredQuestionValidator`・`QuestionPurposeRouter`・構造認識・G7・事例学習は変更しない。
+ * - 事例や根拠の自由記述は外部へ転記しない。
  */
 final class CompactV31QuestionInputBuilder
 {
     public const SCHEMA_VERSION = 'a1_candidate_input_v3_1';
-
-    /** @var list<string> 汎用テンプレートのみで情報価値の低い定型文 */
-    private const BOILERPLATE_HINTS = [
-        '今回の対象版・対象業務の仕様書で実際の役割を確認してください',
-        '正式な値・単位・適用条件をご教示ください。',
-        '人工教師パターン（実案件根拠なし）',
-    ];
 
     public function __construct(
         private readonly BusinessTermSanitizer $sanitizer = new BusinessTermSanitizer,
@@ -47,41 +40,30 @@ final class CompactV31QuestionInputBuilder
         $snippet = (string) ($usage['comparison_snippet'] ?? ($impl['comparison_expression'] ?? ''));
         $usageSummary = $this->sanitizer->describeUsage($operator, $snippet, $predictedRole);
 
-        $evidences = $this->compactSanitizedEvidences(
-            is_array($v2Input['evidences'] ?? null) ? $v2Input['evidences'] : [],
-            includeStance: $status === 'conflicting_evidence',
-        );
-
-        $targetLabel = $this->sanitizer->deriveTargetLabel($evidences, $predictedRole);
-        $decision = $this->buildDecision($status, $targetLabel, (string) ($v2Input['what_is_undecided'] ?? ''));
-
-        $current = ['usage' => $usageSummary];
-        if (isset($impl['origin_value']) && $impl['origin_value'] !== '') {
-            $current = ['value' => (string) $impl['origin_value']] + $current;
+        // 外部には固定語彙のみ。引用、値、事例の自由記述、内部バインディングは渡さない。
+        $terms = ['予約', '受付開始', '終了時刻', '貸出', '注文', '購入', '利用', '申込', '配送', '返却', 'キャンセル', '刻み幅', '日数', '件数', '人数', '回数', '個数', '金額', '料金', '時間', '期間', '数量', '上限', '下限', '部屋別', '部屋種別', '税込', '税抜', '端数', '平日', '休日'];
+        $labels = [];
+        foreach ($v2Input['evidences'] ?? [] as $evidence) {
+            if (! ($evidence['usable_for_current_target'] ?? true)) {
+                continue;
+            }
+            foreach ($terms as $term) {
+                if (str_contains((string) ($evidence['quote'] ?? ''), $term)) {
+                    $labels[$term] = true;
+                }
+            }
         }
-
         $payload = [
             'status' => $status,
-            'target' => $targetLabel,
-            'decision' => $decision,
-            'current' => $current,
+            'target' => implode('・', array_keys($labels)) ?: '対象の業務条件',
+            'decision' => $status === 'conflicting_evidence'
+                ? '根拠が相反しています。正式な値・単位・適用範囲を中立に確認する'
+                : '正式な値と単位を確認する',
+            'current' => ['usage' => $usageSummary],
+            'scope_note' => '対象の条件だけを確認し、別条件や具体値を推測しない',
         ];
-
-        $scope = is_array($v2Input['question_scope'] ?? null) ? $v2Input['question_scope'] : [];
-        $siblings = is_array($scope['sibling_candidates_excluded'] ?? null) ? $scope['sibling_candidates_excluded'] : [];
-        if ($siblings !== []) {
-            $payload['scope_note'] = '対象箇所のみを確認し、同じ行・周辺の別条件は質問に含めないこと。';
-        }
-
-        if ($evidences !== []) {
-            $payload['evidences'] = $evidences;
-        }
-
-        $checkHints = $this->extractCheckHints(
-            is_array($v2Input['reference_precedents'] ?? null) ? $v2Input['reference_precedents'] : null,
-        );
-        if ($checkHints !== []) {
-            $payload['check_hints'] = $checkHints;
+        if (! empty($v2Input['reference_precedents']['matched_precedents'])) {
+            $payload['check_hints'] = ['今回の対象版と適用範囲を照合する'];
         }
 
         return $payload;
@@ -134,121 +116,5 @@ final class CompactV31QuestionInputBuilder
             'internal_binding' => $this->buildInternalBinding($v2Input, $predictedRole),
             'ai_payload' => $this->projectForAi($v2Input, $predictedRole),
         ];
-    }
-
-    private function buildDecision(string $status, string $targetLabel, string $rawDecision): string
-    {
-        if ($status === 'conflicting_evidence') {
-            $cleaned = $this->sanitizer->sanitizeText($rawDecision);
-
-            return $cleaned !== '' ? $cleaned : "{$targetLabel}について、根拠間の記述が相反しているため正式仕様が未確定。";
-        }
-        $cleaned = $this->sanitizer->sanitizeText($rawDecision);
-        if ($cleaned !== '' && ! BusinessTermSanitizer::containsInternalIdentifier($cleaned)) {
-            $cleaned = preg_replace('/^実装値\s+/', "{$targetLabel}（現行の仮値 ", $cleaned) ?? $cleaned;
-            if (str_contains($cleaned, '（現行の仮値 ') && str_contains($cleaned, ' が')) {
-                $cleaned = preg_replace('/（現行の仮値 ([^ ]+) が/', '（現行の仮値 $1）が', $cleaned) ?? $cleaned;
-            }
-
-            return $cleaned;
-        }
-
-        return "{$targetLabel}の正式仕様が未確定。";
-    }
-
-    /**
-     * @param  array<int, mixed>  $rawEvidences
-     * @return list<array<string, string>>
-     */
-    private function compactSanitizedEvidences(array $rawEvidences, bool $includeStance): array
-    {
-        $out = [];
-        foreach ($rawEvidences as $ev) {
-            if (! is_array($ev) || ($ev['usable_for_current_target'] ?? true) !== true) {
-                continue;
-            }
-            $title = $this->sanitizer->sanitizeText((string) ($ev['title'] ?? ''));
-            $quote = $this->sanitizer->sanitizeEvidenceQuote((string) ($ev['quote'] ?? ''));
-            if ($quote === '' && $title === '') {
-                continue;
-            }
-            $item = [];
-            if ($title !== '') {
-                $item['title'] = $title;
-            }
-            if ($quote !== '') {
-                $item['quote'] = $quote;
-            }
-            if ($includeStance && isset($ev['doc_stance']) && is_string($ev['doc_stance']) && $ev['doc_stance'] !== '') {
-                $item['stance'] = $ev['doc_stance'];
-            }
-            $out[] = $item;
-        }
-
-        return $out;
-    }
-
-    /**
-     * @param  array<string, mixed>|null  $referencePrecedents
-     * @return list<string>
-     */
-    private function extractCheckHints(?array $referencePrecedents): array
-    {
-        if ($referencePrecedents === null) {
-            return [];
-        }
-        $matched = is_array($referencePrecedents['matched_precedents'] ?? null)
-            ? $referencePrecedents['matched_precedents']
-            : [];
-
-        $hints = [];
-        foreach ($matched as $prec) {
-            if (! is_array($prec)) {
-                continue;
-            }
-            $isSynthetic = (bool) ($prec['is_synthetic'] ?? false);
-            foreach (is_array($prec['conditions_to_verify'] ?? null) ? $prec['conditions_to_verify'] : [] as $cond) {
-                if (! is_string($cond)) {
-                    continue;
-                }
-                $c = $this->sanitizer->sanitizeText($cond);
-                if ($c === '' || $this->isBoilerplate($c) || ($isSynthetic && ! $this->hasConcreteHint($c))) {
-                    continue;
-                }
-                if (! in_array($c, $hints, true)) {
-                    $hints[] = $c;
-                }
-                if (count($hints) >= 3) {
-                    return $hints;
-                }
-            }
-            $qPattern = isset($prec['question_pattern']) && is_string($prec['question_pattern'])
-                ? $this->sanitizer->sanitizeText($prec['question_pattern'])
-                : '';
-            if ($qPattern !== '' && ! $this->isBoilerplate($qPattern) && ! $isSynthetic && ! in_array($qPattern, $hints, true)) {
-                $hints[] = $qPattern;
-                if (count($hints) >= 3) {
-                    return $hints;
-                }
-            }
-        }
-
-        return $hints;
-    }
-
-    private function isBoilerplate(string $text): bool
-    {
-        foreach (self::BOILERPLATE_HINTS as $bp) {
-            if ($text === $bp || str_contains($text, '人工教師パターン')) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private function hasConcreteHint(string $text): bool
-    {
-        return mb_strlen($text) >= 6 && preg_match('/実際の役割を確認してください|正式な値・単位・適用条件をご教示ください/u', $text) !== 1;
     }
 }

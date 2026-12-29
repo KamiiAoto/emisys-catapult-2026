@@ -235,6 +235,16 @@ final class StructuredQuestionValidator
     {
         $violations = [];
 
+        if (($structuredInput['assessment_status'] ?? '') === 'conflicting_evidence'
+            && (! preg_match('/正式|正しい/u', $question) || ! str_contains($question, '単位')
+                || ! preg_match('/範囲|条件|対象/u', $question))) {
+            $violations[] = 'missing_conflict_confirmation';
+        }
+
+        if (preg_match('/(?:正式(?:値|な値|仕様)|確定値)(?:は|として)\s*[0-9０-９]+[^？?。]*(?:です。|とします。|で確定)/u', $question)) {
+            $violations[] = 'asserted_formal_value';
+        }
+
         // 1. Reject U08-style "no confirmation needed" sentences stuffed into draft_question
         if (preg_match('/確認は?不要|追加の?確認は?不要|質問の?送付は?不要|送付は?不要です|再質問は?不要/u', $question) === 1) {
             $violations[] = 'no_question_text_in_draft';

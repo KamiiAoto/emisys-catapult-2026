@@ -46,6 +46,7 @@ class QuestionResource extends JsonResource
             ])->all(),
             'ai_warnings' => self::aiWarnings($question),
             'ai_stale' => $draft->aiStale,
+            ...($draft->requiresRegeneration ? ['requires_regeneration' => true] : []),
             'draft_version' => $draft->version,
             'generation_source' => self::generationSource($question),
             'external_ai_called' => (bool) ($question->aiRequest?->response['external_ai_called'] ?? ($question->ai_request_id !== null && $question->aiRequest?->provider !== 'decision-direct-template')),

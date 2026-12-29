@@ -8,11 +8,14 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../api/client';
 import { graphLayout } from '../components/graph/graphLayout.mjs';
-import BackLink from '../components/ui/BackLink.vue';
+import ProjectHeader from '../components/projects/ProjectHeader.vue';
+import { useApiGet } from '../composables/useApiGet';
 import { IMPORT_POLL_MS } from '../constants/import';
 
 const route = useRoute();
 const projectId = computed(() => String(route.params.project));
+// 上の名前とタブに出す（5-3）。読めなくても、マップは出す
+const { data: projectData, error: projectError } = useApiGet(() => `/api/projects/${projectId.value}`);
 
 const imports = ref([]);
 const selectedImport = ref('latest'); // 'latest' 自動追従 / 数値文字列は過去版の明示指定
@@ -1148,22 +1151,16 @@ function impactOutcomeLabel(outcome) {
 
 <template>
     <section class="space-y-3">
+        <ProjectHeader
+            :project-id="projectId"
+            :project="projectData?.data"
+            :error-status="projectError?.status"
+            current="map"
+        />
+
         <!-- 1. 上部：ヘッダ・表示版セレクタ・サマリー -->
         <header class="space-y-3 rounded-lg border border-slate-200 bg-white p-4">
             <div class="flex flex-wrap items-center gap-3">
-                <BackLink :to="{ name: 'projects.show', params: { project: projectId } }">
-                    プロジェクト詳細に戻る
-                </BackLink>
-                <h1 class="text-lg font-bold text-slate-900">
-                    コード構造マップ
-                    <span
-                        v-if="mapData?.project?.name"
-                        class="ml-2 text-sm font-medium text-slate-500"
-                    >
-                        {{ mapData.project.name }}
-                    </span>
-                </h1>
-
                 <div class="ml-auto flex flex-wrap items-center gap-2">
                     <label class="flex items-center gap-2 text-xs text-slate-600">
                         <span class="font-semibold">表示版</span>
@@ -2616,7 +2613,10 @@ function impactOutcomeLabel(outcome) {
                                             {{ pr.role_source === 'synthetic_pretrain' ? '人工教師' : '開発者確認済み' }}
                                         </span>
                                     </div>
-                                    <div class="flex flex-wrap gap-1 text-[10px] text-slate-700">
+                                    <div
+                                        v-if="pr.candidate_disposition"
+                                        class="flex flex-wrap gap-1 text-[10px] text-slate-700"
+                                    >
                                         <span class="rounded bg-white px-1.5 py-0.5">採否: {{ DISPOSITION_LABELS[pr.candidate_disposition] || pr.candidate_disposition }}</span>
                                         <span class="rounded bg-white px-1.5 py-0.5">仕様: {{ SPEC_LABELS[pr.spec_decision_status] || pr.spec_decision_status }}</span>
                                         <span class="rounded bg-white px-1.5 py-0.5">反映: {{ REFLECTION_LABELS[pr.code_reflection_status] || pr.code_reflection_status }}</span>
@@ -2638,29 +2638,31 @@ function impactOutcomeLabel(outcome) {
                                         >
                                             役立たなかった
                                         </button>
-                                        <select
-                                            v-model="roleCorrectionDrafts[pr.id]"
-                                            class="rounded border border-slate-300 bg-white px-1 py-0.5 text-[10px]"
-                                        >
-                                            <option value="">
-                                                役割を訂正…
-                                            </option>
-                                            <option
-                                                v-for="(label, key) in ROLE_LABELS"
-                                                :key="key"
-                                                :value="key"
+                                        <template v-if="pr.can_edit === true">
+                                            <select
+                                                v-model="roleCorrectionDrafts[pr.id]"
+                                                class="rounded border border-slate-300 bg-white px-1 py-0.5 text-[10px]"
                                             >
-                                                {{ label }}
-                                            </option>
-                                        </select>
-                                        <button
-                                            type="button"
-                                            class="rounded border border-indigo-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50"
-                                            :disabled="roleCorrectionSavingId === pr.id || !roleCorrectionDrafts[pr.id]"
-                                            @click="correctPrecedentRole(pr.id)"
-                                        >
-                                            訂正保存
-                                        </button>
+                                                <option value="">
+                                                    役割を訂正…
+                                                </option>
+                                                <option
+                                                    v-for="(label, key) in ROLE_LABELS"
+                                                    :key="key"
+                                                    :value="key"
+                                                >
+                                                    {{ label }}
+                                                </option>
+                                            </select>
+                                            <button
+                                                type="button"
+                                                class="rounded border border-indigo-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50"
+                                                :disabled="roleCorrectionSavingId === pr.id || !roleCorrectionDrafts[pr.id]"
+                                                @click="correctPrecedentRole(pr.id)"
+                                            >
+                                                訂正保存
+                                            </button>
+                                        </template>
                                     </div>
                                 </div>
                             </template>

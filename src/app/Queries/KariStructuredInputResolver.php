@@ -11,6 +11,7 @@ use App\Models\ReviewPrecedent;
 use App\MosaicCode\Evidence\A1CandidateInputBuilder;
 use App\MosaicCode\Evidence\CandidateEvidenceMatcher;
 use App\MosaicCode\Precedents\PrecedentMatcher;
+use App\Services\AdoptionEvidence;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -46,7 +47,14 @@ final class KariStructuredInputResolver
         $targetVersion = $import !== null && $import->declared_version !== null ? (string) $import->declared_version : null;
         $targetScope = $import !== null && $import->declared_scope !== null ? (string) $import->declared_scope : null;
 
+        $latest = $kari->project->latestSucceededImport()->first();
+        if ($latest?->id !== $importId) {
+            return null;
+        }
         $published = GraphRun::latestPublished($importId);
+        if ($isAdopted && $published === null) {
+            return null;
+        }
 
         $evidenceDocs = DB::table('import_evidence_documents')
             ->where('import_id', $importId)
@@ -74,18 +82,18 @@ final class KariStructuredInputResolver
         $calls = [];
 
         if ($published !== null) {
-            if ($kari->source_candidate_id !== null) {
-                $candRow = DB::table('graph_review_candidates')
-                    ->where('id', (int) $kari->source_candidate_id)
-                    ->where('graph_run_id', $published->id)
-                    ->first();
-            }
-            if ($candRow === null) {
-                $candRow = DB::table('graph_review_candidates')
-                    ->where('graph_run_id', $published->id)
-                    ->where('overlaps_kari_code', $kari->code)
-                    ->orderBy('id')
-                    ->first();
+            if ($isAdopted) {
+                $candRow = AdoptionEvidence::candidate($kari, $latest, $published);
+                if ($candRow === null || $published->reviewCandidates()->where('overlaps_kari_code', $kari->code)
+                    ->where('g7_verified', true)->where('g7_outcome', 'candidate')->count() !== 1) {
+                    return null;
+                }
+            } else {
+                $matches = $published->reviewCandidates()->where('overlaps_kari_code', $kari->code)->limit(2)->get();
+                if ($matches->count() > 1) {
+                    return null;
+                }
+                $candRow = $matches->first();
             }
 
             $link = DB::table('graph_kari_links')
@@ -242,12 +250,12 @@ final class KariStructuredInputResolver
         $hasAgreed = in_array('agreed', $stances, true);
         $hasUndecided = in_array('undecided', $stances, true);
         $hasConflict = in_array('conflicting', $stances, true);
-        if ($hasConflict || ($hasAgreed && $hasUndecided)) {
+        if (in_array('technical_non_spec', $stances, true)) {
+            $assessmentStatus = 'technical_non_spec';
+        } elseif ($hasConflict || ($hasAgreed && $hasUndecided)) {
             $assessmentStatus = 'conflicting_evidence';
         } elseif ($hasUndecided) {
             $assessmentStatus = 'undecided';
-        } elseif (in_array('technical_non_spec', $stances, true)) {
-            $assessmentStatus = 'technical_non_spec';
         } elseif ($hasAgreed) {
             $assessmentStatus = 'formal_agreed';
         } else {
@@ -300,9 +308,18 @@ final class KariStructuredInputResolver
             })
             ->orderByDesc('id')
             ->get();
+        foreach ($visiblePrecedents as $pattern) {
+            if (! $pattern->is_synthetic && (int) $pattern->project_id !== $kari->project_id) {
+                $pattern->question_pattern = null;
+                $pattern->conditions_to_verify = [];
+                $pattern->effective_evidence_types = [];
+                $pattern->title = '共有パターン #'.$pattern->id;
+            }
+        }
         $precedentGuidance = (new PrecedentMatcher)->match(
             [...$candidatePayload, 'evidence_match' => $evidenceResult],
             $visiblePrecedents,
+            projectId: $kari->project_id,
         );
 
         $built = (new A1CandidateInputBuilder)->build(
@@ -322,11 +339,19 @@ final class KariStructuredInputResolver
             precedentGuidance: $precedentGuidance,
         );
 
-        // 補助役割を Decision Spec 構築用に内部メタとして付与（v3.1 外部 AI ペイロードには送信しない）
-        $predictedRole = $precedentGuidance['matched_precedents'][0]['matched_structure']['value_role'] ?? null;
-        if (is_string($predictedRole) && $predictedRole !== '' && $predictedRole !== 'unknown') {
-            $built['predicted_role'] = $predictedRole;
+        // 採用は人の判断。文書の未決・合意や過去事例の役割推定とは区別する。
+        $built['adopted'] = $isAdopted;
+        $built['target_unclear'] = $isAdopted && (preg_match('/対象不明|対象が不明|曖昧|旧版|どちらか|または|又は/u', $primaryText) === 1
+            || (count($combinedUsable) === 1 && ! preg_match('/予約|受付|開始|終了|時刻|料金|単価|貸出|注文|購入|利用|申込|配送|返却|キャンセル|会員|在庫|割引|送料|支払|期限/u', $primaryText)));
+        $built['adopted_subject'] = null;
+        if ($isAdopted && $primaryStance === 'unclear' && $evidenceResult['excluded_evidences'] === []
+            && count($combinedUsable) === 1
+            && preg_match('/^(?:予約|貸出|注文|購入|利用|申込|受付|配送|返却|キャンセル)(?:できる|可能な?|の)?(?:日数|件数|人数|回数|個数|金額|料金|時間|期間|数量|枠)(?:の)?(?:上限|下限|制限|最大値|最小値)$/u', $primaryText)) {
+            $built['adopted_subject'] = $primaryText;
         }
+        $built['evidence_digest'] = hash('sha256', serialize([$targetVersion, $targetScope, $evidenceDocs]));
+
+        $built['context_hash'] = hash('sha256', serialize($built));
 
         return $built;
     }

@@ -13,6 +13,7 @@ use App\Ai\Structured\StructuredQuestionPromptBuilder;
 use App\Ai\ValidatedQuestionGenerator;
 use App\Enums\ImportStatus;
 use App\Enums\KariStatus;
+use App\Models\GraphRun;
 use App\Models\Import;
 use App\Models\ImportEvidenceDocument;
 use App\Models\Kari;
@@ -88,6 +89,22 @@ final class DecisionFlowIntegrationTest extends TestCase
             'description' => $description,
             'marker_present' => $sourceType === Kari::SOURCE_MARKER,
         ]);
+        if ($sourceType === Kari::SOURCE_CANDIDATE_ADOPTED) {
+            $run = GraphRun::latestPublished($import->id) ?? GraphRun::factory()->create([
+                'import_id' => $import->id, 'status' => 'succeeded', 'coverage_status' => 'partial', 'coverage_detail' => ['fixture' => true],
+            ]);
+            preg_match('/self::(\\w+)|\\$(yenPerHour|nightRate)/', $snippet, $match);
+            $candidate = $run->reviewCandidates()->forceCreate([
+                'file_path' => $filePath, 'file_path_sha256' => hash('sha256', $filePath),
+                'start_line' => $line, 'end_line' => $line, 'start_offset' => $line * 100, 'end_offset' => $line * 100 + strlen($snippet),
+                'constant_name' => $match[1] ?: $match[2], 'operator' => match ($code) {
+                    'C-001' => '%','C-002' => '>=','C-005' => '>','C-006' => '<',default => '*'
+                },
+                'side' => 'right', 'snippet' => $snippet, 'content_sha256' => hash('sha256', $snippet),
+                'g7_verified' => true, 'g7_outcome' => 'candidate', 'overlaps_kari_code' => $code, 'overlap_reason' => 'adopted_as_kari',
+            ]);
+            $kari->update(['source_import_id' => $import->id, 'source_candidate_id' => $candidate->id, 'source_commit_sha' => $import->commit_sha]);
+        }
         if ($docTitle !== null && $docContent !== null) {
             $docPath = "docs/issues/{$code}.md";
             ImportEvidenceDocument::query()->create([
@@ -313,6 +330,7 @@ final class DecisionFlowIntegrationTest extends TestCase
                 'accept_stale' => true,
             ])
             ->assertOk()
-            ->assertJsonStructure(['data' => ['answer_url', 'answer_url_expires_at']]);
+            ->assertJsonMissingPath('data.answer_url')
+            ->assertJsonStructure(['data' => ['answer_url_expires_at']]);
     }
 }
