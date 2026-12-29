@@ -164,7 +164,7 @@ class QuestionController extends Controller
     }
 
     /**
-     * 7-4 送る。送った人と日時を記録し、質問を sent・仮置きを asked にして、プロジェクトの回答リンクを返す。
+     * 7-4 送る。送った人と日時を記録し、質問を sent・仮置きを asked にして、期限を返す。
      * リンクは質問ごとに作らない（5-8）。確かめる順は docs/api.md 7-4 の 1〜6
      */
     public function send(Request $request, Question $question): JsonResponse
@@ -211,12 +211,7 @@ class QuestionController extends Controller
             return $current;
         });
 
-        // ロックを待つ間にリンクが作り直されていても今のリンクを返すように、読み直す
-        $project = $question->kari->project()->firstOrFail();
-        $project->ensureAnswerLink();
-
         return response()->json(['data' => [
-            'answer_url' => $project->answerUrl(),
             'answer_url_expires_at' => $sent->answer_token_expires_at?->toIso8601String(),
         ]]);
     }

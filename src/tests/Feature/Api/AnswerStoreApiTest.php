@@ -225,7 +225,7 @@ class AnswerStoreApiTest extends TestCase
     #[Test]
     public function 質問を送ってから回答するまで_api_でつながる(): void
     {
-        // 7-4 で送った返事のリンクで答え、7-5 に回答が出る
+        // 7-4 で送った質問に、5-3 のリンクで答え、7-5 に回答が出る
         $me = User::factory()->create();
         $project = Project::factory()->create();
         $project->members()->attach($me);
@@ -235,7 +235,8 @@ class AnswerStoreApiTest extends TestCase
             'options' => [['body' => '15 分'], ['body' => '30 分']],
         ])->assertCreated();
         $question = $kari->questions()->sole();
-        $url = $this->sendQuestion($me, $question)->assertOk()->json('data.answer_url');
+        $this->sendQuestion($me, $question)->assertOk();
+        $url = $this->getJson("/api/projects/{$project->id}")->assertOk()->json('data.answer_url');
         $token = self::answerTokenIn($url);
 
         $this->app['auth']->forgetGuards();
