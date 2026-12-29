@@ -22,7 +22,7 @@ const props = defineProps({
 const {
     data, error, notes, wall, box, ready, sent, answered, blank, sending, draftsKept, write, put, takeOut, gather, send,
 } = useAnswerBoard(props.token);
-const { size, items, places, height, padNotes, resize, moveTo, join, rename, deal, justRefilled, putBack } = useAnswerLayout(notes, wall);
+const { size, items, places, height, padNotes, resize, moveTo, join, rename, deal, justRefilled, hold, putBack } = useAnswerLayout(notes, wall);
 
 const projectName = computed(() => data.value?.data.project_name ?? '');
 const linkDead = computed(() => error.value?.status === 404);
@@ -121,6 +121,7 @@ async function close(from, onward) {
     asking.value = false;
     justMoved();
     if (toFolder) {
+        hold();
         put(note);
     }
     await nextTick();
@@ -167,10 +168,15 @@ async function openFolder() {
     }
     message.value = '';
     await move(() => {
-        gather();
+        collect();
         folderOpen.value = true;
     });
     folderEl.value?.focusSend();
+}
+
+function collect() {
+    hold();
+    gather();
 }
 
 // 答えが無い付箋を送ろうとしたとき：注意の文と一緒に開く
@@ -235,6 +241,7 @@ function putAll(list) {
     const ready = alive.filter(hasAnswer);
     message.value = '';
     if (ready.length) {
+        hold();
         ready.forEach(put);
     } else if (alive.length) {
         ask(alive[0]);
@@ -297,6 +304,7 @@ async function backToWall(note, event) {
     }
     justMoved();
     await move(() => {
+        hold();
         takeOut(note);
         putBack(note.id);
     });
@@ -309,7 +317,7 @@ async function submit() {
     }
     if (!ready.value.length) {
         if (answered.value.length) {
-            await move(gather);
+            await move(collect);
         } else if (blank.value.length) {
             ask(blank.value[0]);
         }

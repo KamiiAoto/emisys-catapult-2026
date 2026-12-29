@@ -125,7 +125,7 @@ class ProjectMemberApiTest extends TestCase
 
         $this->addByLogin('taro')
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['github_login' => 'まだ一度もエミシスにログインしていません']);
+            ->assertJsonValidationErrors(['github_login' => 'まだこのアプリにログインしていません']);
 
         $this->assertSame(1, $this->project->members()->count());
     }
@@ -179,7 +179,7 @@ class ProjectMemberApiTest extends TestCase
 
         $this->addByLogin('hanako-dev')
             ->assertStatus(503)
-            ->assertExactJson(['message' => 'GitHub に問い合わせられませんでした。少し待ってから、もう一度足してください。']);
+            ->assertExactJson(['message' => 'GitHub と通信できませんでした。少し待ってから、もう一度追加してください。']);
 
         $this->assertFalse($this->project->members()->whereKey($hanako->id)->exists());
     }

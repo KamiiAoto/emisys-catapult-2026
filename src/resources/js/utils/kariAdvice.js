@@ -1,5 +1,5 @@
 // 仮置きの警告を、状態と組み合わせて「何が起きたか（reason）」と「何をすればよいか（text）」にする（API 仕様 2章「仮置きの警告」）。
-// 仮置き詳細（F4）は、バッジを並べずに reason と text を 1 つの案内で出す。仮置き一覧（F3）は、バッジの下に text だけを出す。
+// 仮置き詳細（F4）は、バッジを並べずに reason と text を 1 つの案内で出す。仮置き一覧（F3）は、警告の言葉だけを出し、この案内は出さない。
 // 返す値：{ tone, reason, text }（tone は StatusBadge と同じ色の名前）。することが無いとき・仮置きがまだ無い（null）ときは null。
 // 例：kariAdvice({ status: 'asked', warnings: ['marker_removed'] }) → { tone: 'red', reason: '目印が消えています。', text: 'コードの同じ場所に…' }
 

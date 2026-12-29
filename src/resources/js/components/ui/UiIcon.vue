@@ -5,7 +5,7 @@ defineProps({
     name: {
         type: String,
         required: true,
-        validator: (v) => ['info', 'external', 'check', 'warning', 'close', 'plus', 'copy', 'back'].includes(v),
+        validator: (v) => ['info', 'external', 'check', 'warning', 'close', 'plus', 'copy', 'back', 'search'].includes(v),
     },
 });
 </script>
@@ -56,6 +56,10 @@ defineProps({
         <path
             v-else-if="name === 'back'"
             d="M11.8 5 6.8 10l5 5"
+        />
+        <path
+            v-else-if="name === 'search'"
+            d="M13.6 8.8a4.8 4.8 0 1 1-9.6 0 4.8 4.8 0 0 1 9.6 0ZM12.4 12.4l3.8 3.8"
         />
     </svg>
 </template>

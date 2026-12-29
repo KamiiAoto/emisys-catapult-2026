@@ -9,6 +9,7 @@
     "imported_by": { "id": 1, "name": "開発 太郎" },
     "marker_count": 8,
     "new_kari_count": 0,
+    "fixed_kari_count": 1,
     "warnings": [
       { "type": "duplicate_code", "code": "Q-003", "file": "public/reserve.js", "line": 3 },
       { "type": "invalid_format", "file": "public/reserve.js", "line": 12 }

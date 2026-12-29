@@ -1,7 +1,7 @@
 <script setup>
 import { computed, useId } from 'vue';
 import InfoTip from '../ui/InfoTip.vue';
-import { graphLayout } from './graphLayout.mjs';
+import { graphLayout, nodeLabels } from './graphLayout.mjs';
 
 const props = defineProps({
     graph: { type: Object, default: null },
@@ -19,6 +19,10 @@ const LINK_TEXT = {
     unmatched: 'この仮置きの場所が見つからないため、グラフを表示できません。',
     out_of_scope: 'この仮置きがあるファイルは、グラフの対象外です。',
 };
+// グラフになるファイル（取込みで読む範囲。graph.md・#221）。範囲を広げる時は、ここと KariGraphQuery の FAILED_OUT_OF_SCOPE_TEXT も直す
+const SCOPE_TEXT = 'グラフになるのは、いちばん上の app フォルダの、すぐ下にある PHP のファイルだけです。';
+// unmatched のうち、場所は分かっていて、ファイルの方を読み取れなかった時の理由（link.reason）
+const UNREAD_FILE = ['parse_failed', 'source_or_scope_unverified'];
 
 const arrow = useId();
 const layout = computed(() => {
@@ -49,15 +53,22 @@ const statusMessage = computed(() => {
     }
     return 'グラフを表示できません。';
 });
-const linkText = computed(() => LINK_TEXT[props.graph?.link?.status]);
-// グラフに出ていない所。対象外のファイルがあるだけでは partial にならないので、partial で数が 0 のときは、ほかに読み取れなかった所がある
-const coverageText = computed(() => {
-    const { status, unsupported_count: files, unresolved_reference_count: places } = props.graph?.coverage ?? {};
-    const outside = files ? `PHP 以外のファイル ${files} 件は、グラフに出ていません。` : '';
-    if (places) {
-        return `${outside}つながりを読み取れなかった所が ${places} か所あります。`;
+const linkText = computed(() => {
+    const { status, reason } = props.graph?.link ?? {};
+    if (status === 'unmatched' && UNREAD_FILE.includes(reason)) {
+        return 'この仮置きがあるファイルを読み取れなかったため、グラフを表示できません。';
     }
-    return status === 'partial' ? `${outside}一部のコードを読み取れませんでした。` : outside;
+    return status === 'out_of_scope' ? LINK_TEXT[status] + SCOPE_TEXT : LINK_TEXT[status];
+});
+// 箱の中に出す名前（入りきる長さにした物）。省いていない名前は、マウスを乗せた時と一覧に出す
+const labels = computed(() => nodeLabels(layout.value?.nodes ?? []));
+// 読み取れなかった所。数（unresolved_reference_count）に入るのは「つながり」だけで、丸ごと読み取れなかったファイルは入らない。数があっても、ほかに抜けた所が無いとは言えない
+const coverageText = computed(() => {
+    const { status, unresolved_reference_count: places } = props.graph?.coverage ?? {};
+    if (places) {
+        return `つながりを読み取れなかった所が ${places} か所あります。ほかにも、読み取れなかったコードがあるかもしれません。`;
+    }
+    return status === 'partial' ? '一部のコードを読み取れませんでした。' : '';
 });
 // 太枠の説明。メソッドか関数の外（クラスの定数など）のときは、その場所が入っているクラスかファイルが太枠になる
 const boldText = computed(() => {
@@ -109,14 +120,14 @@ const edgeSentence = (edge) => (edge.type === 'CALLS'
             <p v-if="linkText">
                 {{ linkText }}
             </p>
-            <p v-if="coverageText">
+            <p v-if="coverageText && layout.nodes.length">
                 {{ coverageText }}
             </p>
             <p
                 v-if="graph.truncated && layout.nodes.length"
                 class="font-semibold"
             >
-                この仮置きに近い所だけを表示しています。
+                この図は一部だけです。出ていない箱や線があります。
             </p>
             <p
                 v-if="layout.nodes.length"
@@ -127,7 +138,7 @@ const edgeSentence = (edge) => (edge.type === 'CALLS'
                 <span class="inline-flex items-center gap-x-2">
                     太枠：{{ boldText }}
                     <InfoTip label="グラフの見方">
-                        コードを読み取って作った図です。実際に動かした時のつながりとは、違うことがあります。
+                        コードを読み取って作った図です。実際に動かした時のつながりとは、違うことがあります。{{ SCOPE_TEXT }}
                     </InfoTip>
                 </span>
             </p>
@@ -193,7 +204,7 @@ const edgeSentence = (edge) => (edge.type === 'CALLS'
                             y="12"
                             text-anchor="middle"
                             font-size="11"
-                        >{{ node.name.length > 24 ? `${node.name.slice(0, 21)}…` : node.name }}</text>
+                        >{{ labels.get(node.id) }}</text>
                     </g>
                 </svg>
             </div>
