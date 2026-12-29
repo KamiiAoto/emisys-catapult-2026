@@ -22,7 +22,7 @@ const props = defineProps({
 const {
     data, error, notes, wall, box, ready, sent, answered, blank, sending, draftsKept, write, put, takeOut, gather, send,
 } = useAnswerBoard(props.token);
-const { size, items, places, height, padNotes, resize, moveTo, join, rename, deal, putBack } = useAnswerLayout(notes, wall);
+const { size, items, places, height, padNotes, resize, moveTo, join, rename, deal, justRefilled, putBack } = useAnswerLayout(notes, wall);
 
 const projectName = computed(() => data.value?.data.project_name ?? '');
 const linkDead = computed(() => error.value?.status === 404);
@@ -115,7 +115,8 @@ async function close(from, onward) {
     const note = opened.value;
     const toFolder = asking.value && hasAnswer(note) && !isDead(note);
     // フォルダに入れると、残りの付箋が動いて別の物が来ることがあるので、押された物は先に調べる
-    const next = onward?.x === undefined ? null : document.elementFromPoint(onward.x, onward.y)?.closest('button');
+    const isPress = onward?.x !== undefined;
+    const next = isPress ? document.elementFromPoint(onward.x, onward.y)?.closest('button') : null;
     opened.value = null;
     asking.value = false;
     justMoved();
@@ -143,7 +144,7 @@ async function close(from, onward) {
         (id ? noteEl(id) : next)?.click();
     } else if (onward === 'folder') {
         openFolder();
-    } else if (onward && el) {
+    } else if (onward && !isPress && el) {
         noteToward(el, onward)?.focus();
     }
 }
@@ -187,12 +188,14 @@ function guard(event) {
     }
 }
 
-// 残りから次の付箋を並べる
+// 残りから次の付箋を並べる。最後の 1 枚が無くなって、自動で並んだ直後に押したときは、もう一度は並べず、並んだ付箋を見せる
 async function dealMore() {
-    const [first] = padNotes.value;
+    const id = justRefilled(JUST_MOVED_MS) ?? padNotes.value[0].id;
     justMoved();
-    await move(() => deal());
-    const el = noteEl(first.id);
+    if (padNotes.value[0]?.id === id) {
+        await move(() => deal());
+    }
+    const el = noteEl(id);
     el?.focus({ preventScroll: true });
     el?.scrollIntoView({ block: 'nearest' });
 }
