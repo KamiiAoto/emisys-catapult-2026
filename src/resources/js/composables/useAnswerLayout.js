@@ -3,7 +3,8 @@
 //   groups … 重ねた束（id・name・ids）。ids は上から見える順。フォルダに入れた付箋も、戻せるように残しておく
 //   pad … 数が多いときに、まだ並べていない付箋の ID
 //   layouts … 置いた位置（spots。note:ID・group:ID → x・y・z）。ボードの幅（width）と文字の大きさ（rem）ごとに持つ。
-//             auto は、ほかの幅の並びを見せているときに、出てきた付箋を自動で置いただけの写し。お客様が動かしたら、写しではなくなる
+//             後の物ほど、最後に動かしたのが新しい。at は、最後に動かしたときのボードの幅
+//             auto は、ほかの幅の並びを見せているときに、付箋が出てきたり、フォルダに出し入れしたりしたので留めた写し。お客様が動かしたら、写しではなくなる
 //
 // お客様が動かすまでは、番号の順に並べる（位置を持たない）。一度でも動かしたら、置いた所に留める。
 // 初めての幅では、ほかの幅の並びのうち収まる物を見せ、無ければ番号の順に並べる。そこで動かしたら、その幅の並びを別に作る
@@ -85,16 +86,20 @@ export function useAnswerLayout(notes, wall) {
         }));
     }
 
-    // 今の幅で動かした並び。無ければ、ほかの幅の並びのうち、今の幅に収まって、幅がいちばん近い物。それも無ければ、番号の順に並べる
+    // 今の幅で最後に動かした並び。無ければ、ほかの幅の並びのうち、今の幅に収まって、幅がいちばん近い物。それも無ければ、番号の順に並べる
     const widthGap = (item) => Math.abs(item.width - width.value);
     // 狭い画面では、付箋の幅もボードに合わせて少し変わる。付箋の幅が大きく違うとき（2 列と 1 列）は、別の画面とみなす
-    const isSameWidth = (item) => widthGap(item) <= SAME_WIDTH_PX && Math.abs(item.w - size.value.w) <= SAME_WIDTH_PX;
-    const fits = (item) => item.w === size.value.w
-        && items.value.every(({ place }) => !item.spots[place] || item.spots[place].x + item.w <= width.value);
+    const isNear = (item, board) => Math.abs(board - width.value) <= SAME_WIDTH_PX && Math.abs(item.w - size.value.w) <= SAME_WIDTH_PX * 2;
+    const isMadeHere = (item) => isNear(item, item.width);
+    // 作った幅から離れていても、最後に動かした幅に近ければ、その並びを見せ続ける
+    const isSameWidth = (item) => isMadeHere(item) || isNear(item, item.at);
+    // 付箋の幅の違いが少しなら、付箋の間に収まるので、位置はそのまま使える
+    const fits = (item) => Math.abs(item.w - size.value.w) <= SAME_WIDTH_PX
+        && items.value.every(({ place }) => !item.spots[place] || item.spots[place].x + size.value.w <= width.value);
     const layout = computed(() => {
-        const usable = layouts.value.filter((item) => item.rem === rem.value).sort((a, b) => widthGap(a) - widthGap(b));
+        const usable = layouts.value.filter((item) => item.rem === rem.value);
         const own = usable.filter((item) => !item.auto);
-        return own.find(isSameWidth) ?? usable.find(isSameWidth) ?? own.find(fits);
+        return own.findLast(isSameWidth) ?? usable.find(isSameWidth) ?? usable.sort((a, b) => widthGap(a) - widthGap(b)).find(fits);
     });
     const spotOf = (item) => layout.value?.spots[item.place];
     const places = computed(() => {
@@ -147,26 +152,37 @@ export function useAnswerLayout(notes, wall) {
     }
 
     // 今の幅の並びに書き込めるようにする。位置を変える前に必ず呼ぶ。ほかの幅の並びを見せていたら、写しを作って、元の並びは変えない。
-    // auto … 自動で置くだけのとき。お客様が動かすとき（auto でない）は、前の写しを捨てる（次にその幅で見るときに、新しい並びから作り直す）
+    // auto … 自動で置くとき・留めるだけのとき。お客様が動かすとき（auto でない）は、前の写しを捨てる（次にその幅で見るときに、新しい並びから作り直す）
     function prepare({ auto = false } = {}) {
         let current = layout.value;
-        if (!current || !isSameWidth(current)) {
+        if (!current || !(auto ? isSameWidth : isMadeHere)(current)) {
             const shown = items.value.filter((item) => !current || spotOf(item)).map((item) => [item.place, places.value.get(item.key)]);
-            const spots = [...Object.entries(current?.spots ?? {}), ...shown].map(([place, spot]) => [place, { ...spot }]);
-            current = { w: size.value.w, width: width.value, rem: rem.value, auto, spots: Object.fromEntries(spots) };
-        } else if (auto || !current.auto) {
-            if (!auto) {
-                layouts.value = layouts.value.filter((item) => !item.auto);
+            // フォルダの中など、見えていない付箋の位置は、今の幅に収まる物だけを写す（収まらない物は、戻したときに空いている所へ置く）
+            const hidden = Object.entries(current?.spots ?? {}).filter(([, spot]) => spot.x + size.value.w <= width.value);
+            const spots = [...hidden, ...shown].map(([place, spot]) => [place, { ...spot }]);
+            current = { w: size.value.w, width: width.value, at: width.value, rem: rem.value, auto, spots: Object.fromEntries(spots) };
+            if (auto) {
+                layouts.value = [...layouts.value.filter((item) => !item.auto), current];
             }
-            return;
         }
-        const own = layouts.value.filter((item) => !item.auto);
-        layouts.value = auto ? [...own, current] : [...own, { ...current, auto: false }].slice(-MAX_LAYOUTS);
+        if (!auto) {
+            const others = layouts.value.filter((item) => !item.auto && item !== current);
+            layouts.value = [...others, { ...current, at: width.value, auto: false }].slice(-MAX_LAYOUTS);
+        }
+    }
+
+    // フォルダに出し入れする前に呼ぶ。付箋を動かしたことがあれば（並びがあれば）、今見えている並びを留める。
+    // 出ている付箋によって、収まる並びが変わるので、留めないと、出し入れしただけで別の並びに替わる
+    function hold() {
+        if (layouts.value.length && !(layout.value && isSameWidth(layout.value))) {
+            prepare({ auto: true });
+            save();
+        }
     }
 
     const spotsOf = (place) => Object.fromEntries(layouts.value
         .filter(({ spots }) => spots[place])
-        .map(({ w, width: board, rem: unit, auto, spots }) => [[w, board, unit, ...(auto ? ['auto'] : [])].join('/'), spots[place]]));
+        .map(({ w, width: board, at, rem: unit, auto, spots }) => [[w, board, unit, auto ? 'auto' : at].join('/'), spots[place]]));
 
     function save() {
         for (const note of notes.value.filter((n) => !n.sent)) {
@@ -185,12 +201,13 @@ export function useAnswerLayout(notes, wall) {
         for (const [key, spot] of Object.entries(saved ?? {})) {
             const [w, board, unit = 16] = key.split('/', 3).map(Number);
             const auto = key.endsWith('/auto');
+            const at = Number(key.split('/')[3]) || board;
             if (!w || !board || !unit || !spot) {
                 continue;
             }
             let found = layouts.value.find((l) => l.w === w && l.width === board && l.rem === unit && l.auto === auto);
             if (!found) {
-                layouts.value.push({ w, width: board, rem: unit, auto, spots: {} });
+                layouts.value.push({ w, width: board, at, rem: unit, auto, spots: {} });
                 found = layouts.value.at(-1);
             }
             found.spots[place] = spotFrom(spot);
@@ -345,5 +362,5 @@ export function useAnswerLayout(notes, wall) {
         rem.value = parseFloat(getComputedStyle(document.documentElement).fontSize);
     }
 
-    return { size, items, places, height, padNotes, resize, moveTo, join, rename, deal, justRefilled, putBack };
+    return { size, items, places, height, padNotes, resize, moveTo, join, rename, deal, justRefilled, hold, putBack };
 }
