@@ -19,8 +19,8 @@ const LINK_TEXT = {
     unmatched: 'この仮置きの場所が見つからないため、グラフを表示できません。',
     out_of_scope: 'この仮置きがあるファイルは、グラフの対象外です。',
 };
-// グラフになるファイル（取込みで読む範囲。graph.md・#221）。範囲を広げる時は、ここも直す
-const SCOPE_TEXT = 'グラフになるのは、app フォルダのすぐ下にある PHP のファイルだけです。';
+// グラフになるファイル（取込みで読む範囲。graph.md・#221）。範囲を広げる時は、ここと KariGraphQuery の FAILED_OUT_OF_SCOPE_TEXT も直す
+const SCOPE_TEXT = 'グラフになるのは、いちばん上の app フォルダの、すぐ下にある PHP のファイルだけです。';
 // unmatched のうち、場所は分かっていて、ファイルの方を読み取れなかった時の理由（link.reason）
 const UNREAD_FILE = ['parse_failed', 'source_or_scope_unverified'];
 
