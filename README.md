@@ -69,6 +69,8 @@ make setup
 
 http://localhost:8080 を開いて、ログイン画面が出れば OK（最初はイメージの用意などで 5 分ほどかかる）。PC を再起動したあとなど、止まったときも `make setup` でよい。
 
+> Windows（WSL）で 500 のエラーが出たら、`docker compose exec app chown -R www-data:www-data storage bootstrap/cache` を打って、開き直す。
+
 **2. GitHub でログインできるようにする**
 
 1. [GitHub の OAuth App を作る画面](https://github.com/settings/applications/new)で、手元用の App を作る。
