@@ -6,6 +6,8 @@ import { shallowReactive } from 'vue';
 const renewed = shallowReactive(new Map());
 // 作り直しの返事を待っているプロジェクトの ID。タブを移って戻っても、もう一度は押せないようにする
 const renewing = shallowReactive(new Set());
+// プロジェクトの ID → 作り直した後の文。返事を待つ間にタブを移っても、移った先で出す
+const renewTexts = shallowReactive(new Map());
 </script>
 
 <script setup>
@@ -29,6 +31,9 @@ const props = defineProps({
     url: { type: String, required: true },
 });
 
+// 作り直す前にコピーした URL が、まだクリップボードに残っていることがある。そのまま貼って、開けない URL を送らないように知らせる
+const COPY_AGAIN = '新しい URL をコピーしてください。';
+
 const inputEl = ref(null);
 const { state, copy, reset } = useCopy();
 
@@ -41,7 +46,7 @@ const current = computed(() => {
     return url;
 });
 const busy = computed(() => renewing.has(props.projectId));
-const renewText = ref('');
+const renewText = computed(() => renewTexts.get(props.projectId) ?? '');
 const errorText = ref('');
 
 // 別の URL に変わったら、前の「コピーしました」を消す
@@ -81,7 +86,7 @@ async function isLatest() {
 }
 
 async function copyUrl() {
-    renewText.value = '';
+    renewTexts.delete(props.projectId);
     errorText.value = '';
     // 確かめ終わるのを待ってからコピーすると、Safari では、押した直後でないとみなされて断られる。先にコピーし、確かめてから「コピーしました」を出す
     await copy(current.value, isLatest());
@@ -95,6 +100,10 @@ async function copyUrl() {
 let left = false;
 onBeforeUnmount(() => {
     left = true;
+    // 見せ終わった文は、次のタブに持ち越さない
+    if (!busy.value) {
+        renewTexts.delete(props.projectId);
+    }
 });
 
 async function renew() {
@@ -104,7 +113,7 @@ async function renew() {
     const { projectId, projectName } = props;
     const before = current.value;
     const userId = me.value?.id;
-    renewText.value = '';
+    renewTexts.delete(projectId);
     errorText.value = '';
     const ok = await confirmDialog({
         title: '回答ページの URL を作り直しますか？',
@@ -115,6 +124,8 @@ async function renew() {
     if (!ok || left) {
         return;
     }
+    // 使えなくなる URL の「コピーしました」と、コピーできなかったときの欄を消す（失敗しても戻さない）
+    reset();
     const noticeKey = `answer-link-${projectId}`;
     closeNotice(noticeKey);
     renewing.add(projectId);
@@ -122,16 +133,28 @@ async function renew() {
         // 見ていた URL を送る。その間にほかのメンバーが作り直していたら、サーバが断る（409）ので、できたばかりの URL を止めない
         const { data } = await api.post(`/api/projects/${projectId}/answer-link`, { answer_url: before });
         learn(before, data.answer_url);
-        renewText.value = '作り直しました。';
+        renewTexts.set(projectId, `作り直しました。${COPY_AGAIN}`);
     } catch (e) {
         // 返事だけが届かず、サーバでは作り直せていることもあるので、今の URL を聞く
         const now = await readUrl(projectId).catch(() => null);
-        if (now !== null && now !== before) {
+        const changed = now !== null && now !== before;
+        if (changed) {
             learn(before, now);
-            renewText.value = e.status === 409 ? 'ほかのメンバーが先に作り直しました。' : '作り直しました。';
+        }
+        if (changed && now !== '') {
+            renewTexts.set(projectId, `${e.status === 409 ? 'ほかのメンバーが先に作り直しました。' : '作り直しました。'}${COPY_AGAIN}`);
             return;
         }
-        errorText.value = `${now === null ? '作り直せたか確認できませんでした。' : '作り直せませんでした。'}${e.message}`;
+        if (changed) {
+            // サーバで URL を読めなくなっていた（5-3 の ""）。コピーできる URL は無く、「作り直しが必要です」が出る
+            errorText.value = '作り直せませんでした。';
+        } else {
+            // 4xx（ログイン切れなど）は、サーバが断ったので、作り直されていない。今の URL を聞けなくても、そう言い切れる
+            const refused = e.status >= 400 && e.status < 500;
+            // 409 は、見ていた URL がもう使えないということ。今の URL を聞けなくても、コピーし直すように知らせる
+            const stale = e.status === 409 && before !== '';
+            errorText.value = `${now === null && !refused ? '作り直せたか確認できませんでした。' : '作り直せませんでした。'}${e.message}${stale ? COPY_AGAIN : ''}`;
+        }
         // 待つ間にほかの画面へ移っていたら、移った先で知らせる（前の URL がまだ使えるかもしれないことに気づけるように）
         if (left) {
             showNotice(noticeKey, {
