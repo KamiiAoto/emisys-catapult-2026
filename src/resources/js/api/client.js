@@ -71,9 +71,13 @@ export async function request(method, path, body, headers) {
         await ensureCsrfCookie(true);
         res = await send(method, path, body, headers);
     }
-    const data = res.status === 204 ? null : await res.json().catch(() => null);
+    const data = res.status === 204 ? null : await res.json().catch(() => undefined);
     if (!res.ok) {
-        throw new ApiError(res.status, data);
+        throw new ApiError(res.status, data ?? null);
+    }
+    // 成功の返事なのに中身を読めない＝返事の途中で通信が切れた。空のまま渡すと、画面が真っ白になる・英語のエラーが出る
+    if (data === undefined) {
+        throw new ApiError(0);
     }
     return data;
 }
