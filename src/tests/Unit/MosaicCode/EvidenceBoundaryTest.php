@@ -74,6 +74,46 @@ final class EvidenceBoundaryTest extends TestCase
         self::assertSame($expected, $result['assessment_status'] === 'formal_agreed');
     }
 
+    private const AGREEMENT = 'LoanRule::LIMIT は 125 で正式合意済み。';
+
+    public static function documentStates(): iterable
+    {
+        yield 'review pending' => [self::AGREEMENT."\n- 状態: この文書は承認待ち", 'undecided'];
+        yield 'review reopened' => [self::AGREEMENT."\nこの合意は未決に戻した。", 'undecided'];
+        yield 'header' => ["- 状態：承認待ち\n".self::AGREEMENT, 'undecided'];
+        yield 'withdrawn' => [self::AGREEMENT.'この合意を撤回した。', 'undecided'];
+        yield 'outside quote' => [self::AGREEMENT.str_repeat("\n補足", 15)."\n本文書は撤回済み。", 'undecided'];
+        yield 'unrelated' => [self::AGREEMENT."\n別件は承認待ち。別の合意を撤回した。返却はできない。", 'formal_agreed'];
+        yield 'negated' => [self::AGREEMENT.'この文書は承認待ちではない。', 'formal_agreed'];
+    }
+
+    #[DataProvider('documentStates')]
+    public function test_document_state(string $text, string $expected): void
+    {
+        $result = (new CandidateEvidenceMatcher)->match($this->candidate(), [$this->doc($text)], '2.0', 'alpha');
+        self::assertSame($expected, $result['assessment_status']);
+        self::assertSame(hash('sha256', $text), $result['usable_evidences'][0]['content_sha256']);
+        self::assertStringContainsString(self::AGREEMENT, $result['usable_evidences'][0]['quote']);
+    }
+
+    public function test_conflict_is_limited_to_current_evidence(): void
+    {
+        $matcher = new CandidateEvidenceMatcher;
+        $positive = $this->doc(self::AGREEMENT);
+        $pending = self::AGREEMENT."\nこの合意は未決に戻した。";
+        $negative = $this->doc($pending, '2.0');
+        foreach ([[$positive, $negative], [$negative, $positive]] as $docs) {
+            $result = $matcher->match($this->candidate(), $docs, '2.0', 'alpha');
+            self::assertSame('conflicting_evidence', $result['assessment_status']);
+            self::assertCount(2, $result['usable_evidences']);
+        }
+        $others = [$this->doc($pending, 'v1'), $this->doc($pending, 'v2.0', 'beta')];
+        $result = $matcher->match($this->candidate(), [$positive, ...$others], '2.0', 'alpha');
+        self::assertSame('formal_agreed', $result['assessment_status']);
+        self::assertSame('mismatch', $result['excluded_evidences'][0]['version_match']);
+        self::assertSame('mismatch', $result['excluded_evidences'][1]['scope_match']);
+    }
+
     public function test_literal_is_not_a_symbol(): void
     {
         $result = (new CandidateEvidenceMatcher)->match(['match_kind' => 'literal_direct', 'origin_info' => ['symbol' => '0.125', 'value' => '0.125']], [$this->doc('125 は正式合意済み')], 'v2.0', 'alpha');
