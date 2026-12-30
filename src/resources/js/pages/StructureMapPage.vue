@@ -163,10 +163,11 @@ function idInQuery(name) {
 }
 
 watch(projectId, () => {
-    selectedImport.value = idInQuery('import_id') ?? 'latest';
-    openLocationId = Number(idInQuery('location_id')) || null;
+    selectedImport.value = 'latest';
     expandedClasses.value = new Set();
     selection.value = null;
+    selectedImport.value = idInQuery('import_id') ?? selectedImport.value;
+    openLocationId = Number(idInQuery('location_id')) || null;
     fetchAll({ keepSelection: false });
 }, { immediate: true });
 
