@@ -136,10 +136,13 @@ onBeforeUnmount(stopStory);
                     />;</span>
                     <div class="question">
                         <div class="head">
-                            <span
-                                class="badge"
-                                v-text="step >= 2 ? '回答済み' : '未回答'"
-                            />
+                            <div class="top">
+                                <span>お客様への質問</span>
+                                <span
+                                    class="badge"
+                                    v-text="step >= 2 ? '回答済み' : '未回答'"
+                                />
+                            </div>
                             <p>予約できる時間は、何分刻みにしますか？</p>
                         </div>
                         <ul>
@@ -306,15 +309,22 @@ onBeforeUnmount(stopStory);
     font-weight: 600;
 }
 
-.badge {
-    display: inline-block;
+.top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     margin-bottom: 0.4em;
+    color: var(--color-gray-600);
+    font-size: 0.85em;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.badge {
     padding: 0.1em 0.6em;
     border-radius: 4px;
     background: var(--color-gray-100);
     color: var(--color-gray-800);
-    font-size: 0.85em;
-    font-weight: 500;
     transition: background 0.3s, color 0.3s;
 }
 
