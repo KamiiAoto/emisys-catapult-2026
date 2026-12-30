@@ -151,7 +151,7 @@ final readonly class ImportedGraphLinker
             $configSources = $this->loadConfigSources($root);
             $configCatalog = ConfigValueCatalog::fromSources($configSources);
             $evidenceIndexer = new RepoEvidenceIndexer;
-            $contextFiles = array_fill_keys(['config/app.php', 'config/spec.php', 'config/product.php'], true);
+            $contextFiles = array_fill_keys(['config/app.php', 'config/spec.php', 'config/product.php', 'config/billing.php'], true);
             $evidenceDocs = $evidenceIndexer->collect($root);
 
             $g3Extractor = new UnifiedComparisonExtractor;

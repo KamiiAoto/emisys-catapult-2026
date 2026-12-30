@@ -80,6 +80,16 @@ final class CandidateEvidenceMatcher
                 : '設定経由の候補ではないため対象外。',
         ];
 
+        $subject = $isConfig ? $originSymbol : $qualifiedRef;
+        $name = preg_quote($subject, '~');
+        if (! $isConfig && $subject !== '' && preg_match('~^(?:class|method):([^:]+)~', (string) $enclosingScope, $class)) {
+            $fqcn = ltrim($class[1], '\\');
+            if (str_contains($fqcn, '\\')) {
+                $name = '(?:'.$name.'|\\\\?'.preg_quote($fqcn.'::'.$leafSymbol, '~').')';
+            }
+        }
+        $subjectPattern = '~(?<![A-Za-z0-9_:.\\\\])'.$name.'(?![A-Za-z0-9_.\\\\]|::)~';
+        $agreementValues = [];
         $usable = [];
         $excluded = [];
         $hasVersionMismatch = false;
@@ -94,12 +104,11 @@ final class CandidateEvidenceMatcher
             $lines = preg_split("/\r\n|\n|\r/", $doc['content']) ?: [];
 
             // Match strictly on symbols/classes/config path — NEVER on bare numeric values!
-            $subject = $isConfig ? $originSymbol : $qualifiedRef;
             $strong = [];
             $weak = [];
             foreach ($lines as $index => $line) {
                 foreach (preg_split('/[。！\n;；]|(?<=？)/u', $line) ?: [] as $sentence) {
-                    if ($subject !== '' && preg_match('/(?<![A-Za-z0-9_:.\\\\])'.preg_quote($subject, '/').'(?![A-Za-z0-9_:.])/', $sentence)) {
+                    if ($subject !== '' && preg_match($subjectPattern, $sentence)) {
                         $strong[] = $sentence;
                         $hitLineNos[] = $index + 1;
                     } elseif (strlen($leafSymbol) >= 3 && preg_match('/(?<![A-Za-z0-9_:.])'.preg_quote($leafSymbol, '/').'(?![A-Za-z0-9_])/', $sentence)) {
@@ -150,9 +159,14 @@ final class CandidateEvidenceMatcher
             }
             $quote = implode("\n", array_slice($lines, $startLine - 1, $endLine - $startLine + 1));
             $stance = $this->classifyDocStance(implode("\n", array_merge($strong, $weak)));
-            if ($stance === 'agreed' && ($originStatus === 'unresolved' || $originValue === null
-                || ! $this->hasExplicitAgreement($strong, $subject, $originValue))) {
-                $stance = 'unclear';
+            $agreement = null;
+            if ($stance === 'agreed') {
+                if ($originStatus !== 'unresolved' && $originValue !== null) {
+                    $agreement = $this->explicitAgreementValue($strong, $name, $originValue);
+                }
+                if ($agreement === null || $agreement !== $originValue) {
+                    $stance = 'unclear';
+                }
             }
 
             if ($strong !== [] && in_array($stance, ['agreed', 'unclear'], true)
@@ -163,6 +177,8 @@ final class CandidateEvidenceMatcher
             $exclusionReason = null;
             if ($versionMatch === 'mismatch') {
                 $exclusionReason = "version_mismatch (doc={$doc['declared_version']}, target={$targetVersion})";
+            } elseif ($doc['declared_scope'] === null && RepoEvidenceIndexer::hasScopeDeclaration($doc['metadata_json'] ?? null)) {
+                $exclusionReason = 'scope_invalid_or_conflicting';
             } elseif ($scopeMatch === 'mismatch') {
                 $exclusionReason = "scope_mismatch (doc={$doc['declared_scope']}, target={$targetScope})";
             } elseif ($versionMatch === 'unspecified' && $targetVersion !== null) {
@@ -190,6 +206,11 @@ final class CandidateEvidenceMatcher
 
             if ($exclusionReason === null) {
                 $usable[] = $record;
+                // A different value alone cannot confirm the candidate. Compare only exact current contexts.
+                if ($agreement !== null && $stance !== 'undecided' && $versionMatch === 'match'
+                    && $scopeMatch === 'match' && strcasecmp((string) $targetScope, (string) $doc['declared_scope']) === 0) {
+                    $agreementValues[$agreement] = true;
+                }
             } else {
                 $excluded[] = $record;
             }
@@ -206,7 +227,7 @@ final class CandidateEvidenceMatcher
                 }
             }
             $hasUndecided = in_array('undecided', $stances, true);
-            $hasConflict = in_array('conflicting', $stances, true);
+            $hasConflict = count($agreementValues) > 1 || in_array('conflicting', $stances, true);
             if ($hasConflict || ($hasAgreed && $hasUndecided)) {
                 $assessmentStatus = 'conflicting_evidence';
             } elseif ($hasUndecided) {
@@ -351,32 +372,38 @@ final class CandidateEvidenceMatcher
     }
 
     /** @param list<string> $sentences */
-    private function hasExplicitAgreement(array $sentences, string $subject, string $value): bool
+    private function explicitAgreementValue(array $sentences, string $name, string $value): ?string
     {
         // 対象・値・合意を一つの文で解釈できる場合だけ採用する。
         if ($value === '' || trim($value) !== $value || preg_match('/[\p{C}「」"\x27`]/u', $value)) {
-            return false;
+            return null;
         }
-        $literal = preg_quote($value, '~');
-        $quoted = '(?:"'.$literal.'"|\x27'.$literal.'\x27|`'.$literal.'`|「'.$literal.'」)';
         $number = preg_match('/\A[+-]?\d+(?:\.\d+)?\z/', $value) === 1;
+        $literal = $number ? '[+-]?\d+(?:\.\d+)?' : preg_quote($value, '~');
+        $quoted = '(?:"'.$literal.'"|\x27'.$literal.'\x27|`'.$literal.'`|「'.$literal.'」)';
         $token = $number || preg_match('/\A[A-Za-z_][A-Za-z0-9_-]*\z/', $value)
             ? '(?:'.$quoted.'|'.$literal.')' : $quoted;
-        $name = preg_quote($subject, '~');
         $pattern = '~\A\s*(?:[-*]\s+)?(?:`'.$name.'`|'.$name.')\s*'
             .'(?:は|を|=|:|：)\s*(?:仮置きではなく、\s*)?(?:正式仕様として\s*)?'
-            .$token.'\s*'.($number ? '(?:名|人|件|日|時間|時|分|秒|円)?\s*' : '')
+            .'(?<value>'.$token.')\s*'.($number ? '(?:名|人|件|日|時間|時|分|秒|円)?\s*' : '')
             .'(?:で|に|として|と)?\s*(?:正式合意済み|確定済み|正式に確定|承認が完了)(?:している|です)?\s*\z~u';
 
-        $found = false;
+        $found = null;
         foreach ($sentences as $sentence) {
             if ($this->classifyDocStance($sentence) !== 'agreed') {
                 continue;
             }
-            if (preg_match($pattern, $sentence) !== 1) {
-                return false;
+            if (preg_match($pattern, $sentence, $matches) !== 1) {
+                return null;
             }
-            $found = true;
+            $literalValue = $matches['value'];
+            if (in_array(mb_substr($literalValue, 0, 1), ['"', "'", '`', '「'], true)) {
+                $literalValue = mb_substr($literalValue, 1, -1);
+            }
+            if ($found !== null && $found !== $literalValue) {
+                return null;
+            }
+            $found = $literalValue;
         }
 
         return $found;
