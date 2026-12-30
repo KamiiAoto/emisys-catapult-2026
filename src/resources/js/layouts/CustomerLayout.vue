@@ -8,7 +8,7 @@ import DevPageLinks from '../components/DevPageLinks.vue';
     <div class="min-h-screen bg-gray-50 text-gray-900">
         <header class="bg-primary">
             <p class="mx-auto max-w-6xl px-4 py-3 text-lg font-semibold text-white">
-                emisys
+                karitore
             </p>
         </header>
         <main class="mx-auto max-w-6xl px-4 py-6">
