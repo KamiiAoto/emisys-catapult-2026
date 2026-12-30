@@ -6,6 +6,7 @@ namespace Tests\Feature\Api;
 
 use App\Enums\ImportStatus;
 use App\Jobs\RunImport;
+use App\Models\GraphNode;
 use App\Models\Import;
 use App\Models\User;
 use App\Services\GithubRepository;
@@ -14,6 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\TestCase;
 
 /** 取り込んだコードから、グラフを出せない理由が画面の文になるまでを通す（GitHub の返事だけ、偽物にする）。 */
@@ -81,6 +83,17 @@ final class KariGraphReasonApiTest extends TestCase
         $this->graph($files)->assertJsonPath('data.status', 'failed')->assertJsonPath('data.error_message', $message);
     }
 
+    public function test_unread_file_is_not_blamed_when_the_graph_failed_for_another_reason(): void
+    {
+        // ほかのファイルからグラフを作れたのに、保存の途中で失敗した
+        GraphNode::creating(static fn () => throw new RuntimeException('save failed'));
+
+        $this->graph(['app/Ok.php' => "<?php\nfinal class Ok {}\n", 'app/Rule.php' => self::MARKED."class {\n"])
+            ->assertJsonPath('data.status', 'failed')
+            ->assertJsonPath('data.error_message', 'グラフを作れませんでした。');
+        self::assertSame(['app/Rule.php'], array_column(json_decode(DB::table('graph_runs')->sole()->coverage_detail, true)['failed_paths'], 'path'));
+    }
+
     /** @return array<string, array{array<string, string>}> */
     public static function limits(): array
     {
@@ -101,6 +114,28 @@ final class KariGraphReasonApiTest extends TestCase
         $response->assertJsonPath('data.status', 'succeeded')
             ->assertJsonPath('data.link.status', 'out_of_scope')
             ->assertJsonPath('data.link.reason', 'excluded_path');
+    }
+
+    /** @return array<string, array{array<string, string>, string}> */
+    public static function bladeFillers(): array
+    {
+        return ['読んだ時' => [[], 'unsupported_language'], '数の上限で読まなかった時' => [self::fill('app/P'), 'source_or_scope_unverified']];
+    }
+
+    /**
+     * .blade.php は、app のすぐ下にあってもグラフの対象外（上限で読まなかった時も、読んだ時と同じ状態で返す）
+     *
+     * @param  array<string, string>  $filler
+     */
+    #[DataProvider('bladeFillers')]
+    public function test_blade_file_right_under_app_is_out_of_scope(array $filler, string $savedReason): void
+    {
+        $files = ['app/Ok.php' => "<?php\nfinal class Ok {}\n", 'app/page.blade.php' => "{{-- KARI(Q-001): 仮の値 --}}\n<p>5</p>\n"];
+        $this->graph($files + $filler)->assertJsonPath('data.link.status', 'out_of_scope');
+        self::assertSame($savedReason, DB::table('graph_kari_links')->sole()->reason);
+
+        DB::table('graph_runs')->update(['coverage_detail->scope' => 'app/**/*.php']);
+        $this->reload()->assertJsonPath('data.link.status', 'out_of_scope');
     }
 
     public function test_in_scope_file_skipped_by_the_file_limit_stays_unmatched(): void

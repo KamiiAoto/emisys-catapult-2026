@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\ImportStatus;
 use App\Models\GraphReviewCandidate;
 use App\Models\GraphRun;
 use App\Models\Import;
@@ -31,6 +32,7 @@ use App\Support\ImportManifest;
 use DomainException;
 use FilesystemIterator;
 use Illuminate\Support\Facades\DB;
+use LogicException;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
@@ -191,7 +193,7 @@ final readonly class ImportedGraphLinker
             }
 
             $evidenceIndexer = new RepoEvidenceIndexer;
-            $detectedContext = $evidenceIndexer->detectConfigContext($configSources);
+            $contextFiles = array_fill_keys(['config/app.php', 'config/spec.php', 'config/product.php'], true);
             $evidenceDocs = $evidenceIndexer->collect($root);
 
             $g3Extractor = new UnifiedComparisonExtractor;
@@ -285,6 +287,10 @@ final readonly class ImportedGraphLinker
                             }
                         }
 
+                        // 業務別の版・範囲は実際に候補の由来になった設定ファイルに限定する。
+                        if ($cand->matchKind === 'config_hop' && $cand->originStatus === 'resolved_in_config' && isset($cand->originLocation['file'])) {
+                            $contextFiles[$cand->originLocation['file']] = true;
+                        }
                         $extractedCandidates[] = [
                             'node_key' => $nodeKey,
                             'file_path' => $cand->file,
@@ -326,6 +332,7 @@ final readonly class ImportedGraphLinker
                     $g3Failed = true;
                 }
             }
+            $detectedContext = $evidenceIndexer->detectConfigContext(array_intersect_key($configSources, $contextFiles));
             $g3Candidates = $extractedCandidates;
             $g3ScanStatus = $g3Failed ? 'partial' : 'completed';
 
@@ -350,8 +357,13 @@ final readonly class ImportedGraphLinker
         // G3 候補を confirmed グラフとは別テーブルへ保存し、candidate_scan_status を記録する。
         // snippet は ImportApplier::fitText() で TEXT 列の上限（65,535 バイト）に収める（G7 検証は原文のまま維持）。
         // チャンク分割＋単一トランザクションで保存し、失敗時に部分保存を成功と誤認しない。
-        $this->saveCandidates($run, $g3Candidates, $ids, $g3ScanStatus);
+        $this->saveCandidates($run, $g3Candidates, $ids, $g3ScanStatus, function (int $lockedImportId) use ($detectedContext, $evidenceDocs): void {
+            $this->saveEvidence($lockedImportId, $detectedContext, $evidenceDocs);
+        });
+    }
 
+    private function saveEvidence(int $importId, array $detectedContext, array $evidenceDocs): void
+    {
         $now = now();
         Import::query()->whereKey($importId)->update([
             'declared_version' => $detectedContext['declared_version'],
@@ -370,7 +382,7 @@ final readonly class ImportedGraphLinker
                     'content_sha256' => $doc['content_sha256'],
                     'declared_version' => $doc['declared_version'],
                     'declared_scope' => $doc['declared_scope'],
-                    'metadata_json' => json_encode($doc['metadata_json'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    'metadata_json' => json_encode($doc['metadata_json'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
                     'created_at' => $now,
                     'updated_at' => $now,
                 ];
@@ -387,13 +399,27 @@ final readonly class ImportedGraphLinker
      * @param  list<array<string, mixed>>  $g3Candidates
      * @param  array<string, int>  $nodeIdsByKey
      */
-    private function saveCandidates(GraphRun $run, array $g3Candidates, array $nodeIdsByKey, string $g3ScanStatus): void
+    private function saveCandidates(GraphRun $run, array $g3Candidates, array $nodeIdsByKey, string $g3ScanStatus, ?callable $saveEvidence = null): void
     {
+        // G6 と同様、待機前に作られた外側の読取ビューを引き継がない。
+        if (DB::transactionLevel() !== 0 || DB::getPdo()->inTransaction()) {
+            throw new LogicException('Candidate persistence requires its own transaction.');
+        }
+
         $now = now();
         $candRows = [];
         foreach ($g3Candidates as $cand) {
             $originLoc = $cand['origin_location'];
             $viaLoc = $cand['via_location'];
+            // G7 検証後に保存用のコピーだけを調整する。識別子や値の部分一致は許さない。
+            $cand['origin_file'] = $originLoc['file'] ?? null;
+            foreach (['constant_name' => 255, 'origin_symbol' => 512, 'origin_value' => 255, 'origin_file' => 1024, 'via_variable' => 128, 'enclosing_scope' => 512] as $field => $limit) {
+                $value = $cand[$field];
+                if ($value !== null && (! mb_check_encoding($value, 'UTF-8') || mb_strlen($value, 'UTF-8') > $limit)) {
+                    $cand[$field] = null;
+                    $cand['origin_status'] = 'unresolved';
+                }
+            }
             $candRows[] = [
                 'graph_run_id' => $run->id,
                 'node_id' => $cand['node_key'] !== null ? ($nodeIdsByKey[$cand['node_key']] ?? null) : null,
@@ -409,7 +435,7 @@ final readonly class ImportedGraphLinker
                 'origin_symbol' => $cand['origin_symbol'],
                 'origin_value' => $cand['origin_value'],
                 'origin_status' => $cand['origin_status'],
-                'origin_file' => $originLoc['file'] ?? null,
+                'origin_file' => $cand['origin_file'],
                 'origin_start_line' => $originLoc['start_line'] ?? null,
                 'origin_end_line' => $originLoc['end_line'] ?? null,
                 'origin_start_offset' => $originLoc['start_offset'] ?? null,
@@ -422,9 +448,9 @@ final readonly class ImportedGraphLinker
                 'via_end_offset' => $viaLoc['end_offset'] ?? null,
                 'operator' => $cand['operator'],
                 'side' => $cand['side'],
-                'comparison_expression' => is_string($cand['comparison_expression']) ? ImportApplier::fitText($cand['comparison_expression']) : null,
+                'comparison_expression' => is_string($cand['comparison_expression']) ? ImportApplier::fitText(mb_scrub($cand['comparison_expression'], 'UTF-8')) : null,
                 'enclosing_scope' => $cand['enclosing_scope'],
-                'snippet' => ImportApplier::fitText($cand['snippet']),
+                'snippet' => ImportApplier::fitText(mb_scrub($cand['snippet'], 'UTF-8')),
                 'content_sha256' => $cand['content_sha256'],
                 'status' => 'review_candidate',
                 'evidence_status' => $cand['evidence_status'],
@@ -448,8 +474,15 @@ final readonly class ImportedGraphLinker
         }
 
         try {
-            DB::transaction(function () use ($run, $candRows, $g3ScanStatus): void {
+            DB::transaction(function () use ($run, $candRows, $g3ScanStatus, $saveEvidence): void {
+                // G1・G6 と同じ順で排他し、通常読取は両ロックの取得後に行う。
+                $import = Import::query()->lockForUpdate()->findOrFail($run->import_id);
                 $lockedRun = GraphRun::query()->lockForUpdate()->findOrFail($run->id);
+                if ($lockedRun->import_id !== $import->id || $import->status !== ImportStatus::Succeeded
+                    || GraphRun::latestPublished($import->id)?->id !== $lockedRun->id) {
+                    throw new DomainException('Import or graph is not published.');
+                }
+
                 foreach (array_chunk($candRows, self::CANDIDATE_INSERT_CHUNK_SIZE) as $chunk) {
                     if (! GraphReviewCandidate::query()->insert($chunk)) {
                         throw new RuntimeException('Candidate insert failed.');
@@ -458,7 +491,12 @@ final readonly class ImportedGraphLinker
                 if (GraphReviewCandidate::query()->where('graph_run_id', $lockedRun->id)->count() !== count($candRows)) {
                     throw new RuntimeException('Incomplete candidate set.');
                 }
-                $lockedRun->update(['candidate_scan_status' => $g3ScanStatus]);
+                if ($saveEvidence !== null) {
+                    $saveEvidence($import->id);
+                }
+                if (! $lockedRun->update(['candidate_scan_status' => $g3ScanStatus])) {
+                    throw new RuntimeException('Candidate scan status update failed.');
+                }
             });
         } catch (Throwable $e) {
             // SQLite は COMMIT が BUSY でも PDO の取引が残る場合がある。

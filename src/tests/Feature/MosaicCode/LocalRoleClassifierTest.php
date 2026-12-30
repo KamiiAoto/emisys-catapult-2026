@@ -61,6 +61,41 @@ final class LocalRoleClassifierTest extends TestCase
         ]);
     }
 
+    public function test_single_human_role_cannot_give_high_confidence(): void
+    {
+        $project = Project::factory()->create(['created_by' => User::factory()->create()->id]);
+        $limit = [
+            'match_kind' => 'direct',
+            'operator' => '>',
+            'side' => 'left',
+            'origin_info' => ['kind' => 'class_const', 'symbol' => 'self::MAX_ARCHIVE_BYTES', 'value' => '100'],
+            'comparison' => ['expression' => '$size > self::MAX_ARCHIVE_BYTES'],
+            'full_line_quote' => 'if ($size > self::MAX_ARCHIVE_BYTES) { return false; }',
+        ];
+        $example = $this->makePrecedent($project, 'archive', 'upper_limit', $limit);
+        $example->is_synthetic = false;
+        $example->save();
+        $classifier = app(LocalRoleClassifier::class);
+        $results = [];
+        foreach (['1', 'self::TYPE_DIRECTORY'] as $operand) {
+            $query = $limit;
+            $query['operator'] = '===';
+            $query['origin_info'] = ['kind' => $operand === '1' ? 'literal' : 'class_const', 'symbol' => $operand, 'value' => '1'];
+            $query['comparison']['expression'] = '$type === '.$operand;
+            $query['full_line_quote'] = 'if ($type === '.$operand.') { return false; }';
+            $results[$operand] = $classifier->predict($query, [], [$example]);
+        }
+        $results['limit'] = $classifier->predict($limit, [], [$example]);
+        foreach ($results as $label => $result) {
+            fwrite(STDERR, sprintf("%s %s %s %.3f\n", $label, $result['predicted_role'], $result['confidence_status'], $result['confidence']));
+        }
+        self::assertSame('upper_limit', $results['limit']['predicted_role']);
+        foreach ($results as $result) {
+            self::assertNotSame('high', $result['confidence_status']);
+            self::assertLessThan(0.70, $result['confidence']);
+        }
+    }
+
     public function test_business_separated_training_improves_unseen_factory_role_estimation(): void
     {
         $member = User::factory()->create();

@@ -5,6 +5,11 @@ declare(strict_types=1);
 namespace App\MosaicCode\Evidence;
 
 use FilesystemIterator;
+use PhpParser\Error;
+use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Scalar\String_;
+use PhpParser\Node\Stmt\Return_;
+use PhpParser\ParserFactory;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
@@ -130,7 +135,7 @@ final class RepoEvidenceIndexer
                 'content_sha256' => hash('sha256', $content),
                 'declared_version' => $this->extractDeclaredVersion($content, $meta),
                 'declared_scope' => $this->extractDeclaredScope($meta),
-                'metadata_json' => $meta,
+                'metadata_json' => array_map(static fn (string $value): string => mb_substr($value, 0, 128), $meta),
             ];
         }
 
@@ -145,29 +150,56 @@ final class RepoEvidenceIndexer
     {
         $versions = [];
         $scopes = [];
-        foreach ($configSourcesByPath as $source) {
-            if (preg_match_all("/['\"](?:version|app_version|spec_version)['\"]\s*=>\s*['\"]([^'\"]+)['\"]/", $source, $vm) > 0) {
-                foreach ($vm[1] as $v) {
-                    $trimmed = trim($v);
-                    if ($trimmed !== '') {
-                        $versions[$trimmed] = true;
-                    }
+        $parser = (new ParserFactory)->createForNewestSupportedVersion();
+        foreach ($configSourcesByPath as $path => $source) {
+            if (in_array($path, ['config/services.php', 'config/oauth.php', 'config/auth.php'], true)) {
+                continue;
+            }
+            try {
+                $statements = $parser->parse($source) ?? [];
+            } catch (Error) {
+                continue;
+            }
+            $return = end($statements);
+            if (! $return instanceof Return_ || ! $return->expr instanceof Array_) {
+                continue;
+            }
+
+            // サービスの入れ子やコメントを読まず、汎用キー単独はアプリ設定に限る。
+            $fields = [];
+            foreach ($return->expr->items as $item) {
+                if ($item->key instanceof String_) {
+                    $fields[$item->key->value][] = $item->value instanceof String_ ? $item->value->value : null;
                 }
             }
-            if (preg_match_all("/['\"](?:facility|scope|tenant|target_scope)['\"]\s*=>\s*['\"]([^'\"]+)['\"]/", $source, $sm) > 0) {
-                foreach ($sm[1] as $s) {
-                    $trimmed = trim($s);
-                    if ($trimmed !== '') {
-                        $scopes[$trimmed] = true;
+            $product = in_array($path, ['config/app.php', 'config/product.php', 'config/spec.php'], true);
+            $paired = isset($fields['version'], $fields['scope']);
+            foreach ($fields as $key => $values) {
+                foreach ($values as $value) {
+                    if (in_array($key, ['app_version', 'spec_version'], true) || (($product || $paired) && $key === 'version')) {
+                        $versions[] = $this->contextValue($value, 64);
+                    }
+                    if ($key === 'target_scope' || (($product || $paired) && in_array($key, ['scope', 'facility', 'tenant'], true))) {
+                        $scopes[] = $this->contextValue($value, 128);
                     }
                 }
             }
         }
 
         return [
-            'declared_version' => count($versions) === 1 ? array_key_first($versions) : null,
-            'declared_scope' => count($scopes) === 1 ? array_key_first($scopes) : null,
+            'declared_version' => count(array_unique($versions)) === 1 ? $versions[0] : null,
+            'declared_scope' => count(array_unique($scopes)) === 1 ? $scopes[0] : null,
         ];
+    }
+
+    private function contextValue(?string $value, int $limit): ?string
+    {
+        if ($value === null || ! mb_check_encoding($value, 'UTF-8') || mb_strlen($value) > $limit || preg_match('/\p{C}/u', $value)) {
+            return null;
+        }
+        $value = trim($value);
+
+        return $value === '' ? null : $value;
     }
 
     private function classifyDocKind(string $relPath): string
@@ -222,7 +254,7 @@ final class RepoEvidenceIndexer
                 $key = mb_strtolower(trim($m[1]));
                 $val = trim($m[2]);
                 if ($key !== '' && $val !== '') {
-                    $meta[$key] = mb_substr($val, 0, 128);
+                    $meta[$key] = isset($meta[$key]) && $meta[$key] !== $val ? '' : $val;
                 }
             }
         }
@@ -239,16 +271,13 @@ final class RepoEvidenceIndexer
             if (! isset($meta[$k])) {
                 continue;
             }
-            if (preg_match('/\b(v\d+(?:\.\d+)*)\b/i', $meta[$k], $m) === 1) {
-                return strtolower($m[1]);
-            }
 
-            return mb_substr($meta[$k], 0, 64);
+            return $this->contextValue($meta[$k], 64);
         }
 
         $firstLine = trim((string) strtok($content, "\r\n"));
         if (preg_match('/\[(v\d+(?:\.\d+)*)\]/i', $firstLine, $m) === 1) {
-            return strtolower($m[1]);
+            return $this->contextValue(strtolower($m[1]), 64);
         }
 
         return null;
@@ -263,12 +292,8 @@ final class RepoEvidenceIndexer
             if (! isset($meta[$k])) {
                 continue;
             }
-            $raw = $meta[$k];
-            if (preg_match('/\A([a-z0-9][a-z0-9._-]{1,63})\b/i', $raw, $m) === 1) {
-                return strtolower($m[1]);
-            }
 
-            return mb_substr($raw, 0, 128);
+            return $this->contextValue($meta[$k], 128);
         }
 
         return null;

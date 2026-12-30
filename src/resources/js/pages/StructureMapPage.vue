@@ -4,7 +4,7 @@
 // - デフォルトは最新版に自動追従し、過去版は表示版セレクタで明示的に選んだ場合のみ表示する。
 // - 処理中（processing）のあいだは IMPORT_POLL_MS 間隔で再取得し、完了後に最新マップへ自動更新する。
 // - G7 検証済み候補（graph_review_candidates）の同一行・同一定数の全出現位置を保持したまま表示する。
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../api/client';
 import { graphLayout } from '../components/graph/graphLayout.mjs';
@@ -46,7 +46,9 @@ const SPEC_LABELS = { undecided: '未決', confirmed: '確定', conflicting: '�
 const REFLECTION_LABELS = { not_reflected: '未反映', reflected: '反映済み', not_needed: '不要', pending_review: '確認待ち' };
 
 const precedentFormOpen = ref(false);
-const precedentSaving = ref(false);
+// 送信の排他は保存先ごと、通知と自動閉鎖は送信時のフォームだけに限定する。
+const pendingSaves = shallowReactive(new Map());
+const precedentSaving = computed(() => pendingSaves.has(precedentTarget.value));
 const precedentSaveMessage = ref('');
 const precedentSaveError = ref('');
 const feedbackSavingId = ref(null);
@@ -77,17 +79,39 @@ async function adoptCandidateAsKari() {
         adoptSaving.value = false;
     }
 }
-const precedentForm = ref({
-    title: '',
-    value_role: 'unknown',
-    candidate_disposition: 'deferred',
-    spec_decision_status: 'undecided',
-    code_reflection_status: 'not_reflected',
-    effective_evidence_types: '',
-    conditions_to_verify: '',
-    question_pattern: '',
-    is_shared_pattern: false,
-});
+// ページ内だけで下書きを保持。表示用IDが同じでも保存先が変われば別の下書き。
+const precedentDrafts = new Map();
+const precedentForm = ref(null);
+let activeSave = null;
+
+function newPrecedentForm() {
+    const predRole = selectedCandidate.value?.role_prediction?.predicted_role;
+    return {
+        title: '',
+        value_role: predRole && predRole !== 'unknown' ? predRole : 'unknown',
+        candidate_disposition: 'deferred',
+        spec_decision_status: 'undecided',
+        code_reflection_status: 'not_reflected',
+        effective_evidence_types: '',
+        conditions_to_verify: '',
+        question_pattern: '',
+        is_shared_pattern: false,
+    };
+}
+
+function togglePrecedentForm() {
+    const target = precedentTarget.value;
+    if (!target) {
+        precedentForm.value = null;
+        return;
+    }
+    precedentForm.value = precedentDrafts.get(target) ?? newPrecedentForm();
+    precedentDrafts.set(target, precedentForm.value);
+    activeSave = null;
+    precedentSaveMessage.value = '';
+    precedentSaveError.value = '';
+    precedentFormOpen.value = !precedentFormOpen.value;
+}
 
 function splitLines(text) {
     return String(text ?? '')
@@ -98,34 +122,57 @@ function splitLines(text) {
 
 async function savePrecedentFromCandidate() {
     const cand = selectedCandidate.value;
-    if (!cand || !cand.db_id) {
+    const target = precedentTarget.value;
+    if (!cand || !target || !precedentFormOpen.value || precedentSaving.value) {
         return;
     }
-    precedentSaving.value = true;
+    const draft = precedentForm.value;
+    const snapshot = { ...draft };
+    const operation = { target };
+    pendingSaves.set(target, operation);
+    activeSave = operation;
+    const isCurrent = () => !unmounted && activeSave === operation && precedentTarget.value === operation.target;
     precedentSaveMessage.value = '';
     precedentSaveError.value = '';
-    adoptFormOpen.value = false;
-    adoptError.value = '';
-    adoptForm.value = { description: '', reason: '' };
     try {
         await api.post(`/api/projects/${projectId.value}/structure-map/candidates/${cand.db_id}/precedents`, {
-            title: precedentForm.value.title.trim() || `${cand.match_kind || 'direct'} 確認パターン`,
-            value_role: precedentForm.value.value_role || 'unknown',
-            candidate_disposition: precedentForm.value.candidate_disposition,
-            spec_decision_status: precedentForm.value.spec_decision_status,
-            code_reflection_status: precedentForm.value.code_reflection_status,
-            effective_evidence_types: splitLines(precedentForm.value.effective_evidence_types),
-            conditions_to_verify: splitLines(precedentForm.value.conditions_to_verify),
-            question_pattern: precedentForm.value.question_pattern.trim() || null,
-            is_shared_pattern: Boolean(precedentForm.value.is_shared_pattern),
+            title: snapshot.title.trim() || `${cand.match_kind || 'direct'} 確認パターン`,
+            value_role: snapshot.value_role || 'unknown',
+            candidate_disposition: snapshot.candidate_disposition,
+            spec_decision_status: snapshot.spec_decision_status,
+            code_reflection_status: snapshot.code_reflection_status,
+            effective_evidence_types: splitLines(snapshot.effective_evidence_types),
+            conditions_to_verify: splitLines(snapshot.conditions_to_verify),
+            question_pattern: snapshot.question_pattern.trim() || null,
+            is_shared_pattern: Boolean(snapshot.is_shared_pattern),
         });
+        // 全フィールドはプリミティブ。送信後の編集があれば下書きをそのまま残す。
+        if (unmounted || precedentDrafts.get(target) !== draft
+            || Object.keys(snapshot).some((key) => draft[key] !== snapshot[key])) {
+            return;
+        }
+        precedentDrafts.delete(target);
+        if (!isCurrent()) {
+            if (precedentTarget.value === target && precedentFormOpen.value && precedentForm.value === draft) {
+                precedentForm.value = newPrecedentForm();
+                precedentDrafts.set(target, precedentForm.value);
+            }
+            return;
+        }
         precedentSaveMessage.value = '確認方法の参考事例を保存しました（既定はプロジェクト専用・3状態独立記録）。';
         precedentFormOpen.value = false;
         await fetchAll({ keepSelection: true });
     } catch (e) {
-        precedentSaveError.value = e?.message || '参考事例の保存に失敗しました。';
+        if (isCurrent()) {
+            precedentSaveError.value = e?.message || '参考事例の保存に失敗しました。';
+        }
     } finally {
-        precedentSaving.value = false;
+        if (pendingSaves.get(target) === operation) {
+            pendingSaves.delete(target);
+        }
+        if (activeSave === operation) {
+            activeSave = null;
+        }
     }
 }
 
@@ -394,24 +441,9 @@ function selectCandidate(cand) {
         selectAndRevealNode(cand.enclosing_node_id);
     }
     selection.value = { kind: 'candidate', id: cand.id };
-    precedentFormOpen.value = false;
-    precedentSaveMessage.value = '';
-    precedentSaveError.value = '';
     adoptFormOpen.value = false;
     adoptError.value = '';
     adoptForm.value = { description: '', reason: '' };
-    const predRole = cand.role_prediction?.predicted_role;
-    precedentForm.value = {
-        title: '',
-        value_role: predRole && predRole !== 'unknown' ? predRole : 'unknown',
-        candidate_disposition: 'deferred',
-        spec_decision_status: 'undecided',
-        code_reflection_status: 'not_reflected',
-        effective_evidence_types: '',
-        conditions_to_verify: '',
-        question_pattern: '',
-        is_shared_pattern: false,
-    };
     if (cand.enclosing_node_id) {
         nextTick(() => scrollNodeIntoView(cand.enclosing_node_id));
     }
@@ -1057,6 +1089,19 @@ const g5Layout = computed(() => {
 const selectedNode = computed(() => (selection.value?.kind === 'node' ? nodeById.value.get(selection.value.id) ?? null : null));
 const selectedKari = computed(() => (selection.value?.kind === 'kari' ? karis.value.find((k) => String(k.location_id) === selection.value.id) ?? null : null));
 const selectedCandidate = computed(() => (selection.value?.kind === 'candidate' ? candidates.value.find((c) => c.id === selection.value.id) ?? null : null));
+const precedentTarget = computed(() => {
+    const id = selectedCandidate.value?.db_id;
+    return id ? JSON.stringify([projectId.value, id]) : null;
+});
+
+watch(precedentTarget, () => {
+    activeSave = null;
+    precedentFormOpen.value = false;
+    precedentSaveMessage.value = '';
+    precedentSaveError.value = '';
+    precedentForm.value = null;
+}, { flush: 'sync' });
+
 const selectedOos = computed(() => (selection.value?.kind === 'oos' ? unsupportedPaths.value.find((u) => u.path === selection.value.id) ?? null : null));
 
 const sameCodeKaris = computed(() => {
@@ -1871,7 +1916,7 @@ function impactOutcomeLabel(outcome) {
                                         v-for="(cand, ci) in me.candidates"
                                         :key="cand.id"
                                         :transform="`translate(8, ${(me.karis.length ? 62 : 40) + ci * 24})`"
-                                        @click.stop="selection = { kind: 'candidate', id: cand.id }"
+                                        @click.stop="selectCandidate(cand)"
                                     >
                                         <rect
                                             :width="me.w - 16"
@@ -2131,7 +2176,7 @@ function impactOutcomeLabel(outcome) {
                                             v-for="(cand, ci) in me.candidates"
                                             :key="cand.id"
                                             :transform="`translate(8, ${(me.karis.length ? 62 : 40) + ci * 24})`"
-                                            @click.stop="selection = { kind: 'candidate', id: cand.id }"
+                                            @click.stop="selectCandidate(cand)"
                                         >
                                             <rect
                                                 :width="me.w - 16"
@@ -2492,7 +2537,8 @@ function impactOutcomeLabel(outcome) {
                                 <button
                                     type="button"
                                     class="rounded border border-indigo-300 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-900 hover:bg-indigo-100"
-                                    @click="precedentFormOpen = !precedentFormOpen"
+                                    :disabled="!precedentTarget"
+                                    @click="togglePrecedentForm"
                                 >
                                     {{ precedentFormOpen ? '閉じる' : '判断を事例保存' }}
                                 </button>
