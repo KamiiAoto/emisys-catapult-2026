@@ -116,7 +116,7 @@ router.beforeEach(async (to) => {
     }
 });
 
-const appName = import.meta.env.VITE_APP_NAME || 'emisys';
+const appName = import.meta.env.VITE_APP_NAME || 'karitore';
 
 router.afterEach((to) => {
     document.title = to.meta.title ? `${to.meta.title} | ${appName}` : appName;

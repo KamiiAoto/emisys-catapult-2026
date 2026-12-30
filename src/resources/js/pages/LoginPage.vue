@@ -74,9 +74,9 @@ function loginWithMock() {
         :goal="button"
         :alert="alert"
     >
-        <!-- VITE_APP_NAME は環境ごとに違う（手元は Laravel、公開先は emisys-catapult-2026）ので、ここでは使わない -->
+        <!-- VITE_APP_NAME は環境ごとに違う（手元は .env の APP_NAME、公開先は emisys-catapult-2026）ので、ここでは使わない -->
         <p class="name">
-            emisys
+            karitore
         </p>
         <h1 class="mt-1.5 text-base font-medium text-gray-600">
             ログイン

@@ -1,4 +1,4 @@
-# emisys
+# karitore
 
 お客様の回答を待つ間に**仮に決めた仕様（仮置き）**を、質問・回答・直すコードの場所までつなげて管理する Web アプリ。
 
@@ -16,7 +16,7 @@ NEXT ENGINEER CATAPULT 2026 のチーム開発（メンター企業：株式会�
 ## 解決したいこと
 開発中に仕様が決まらないと、「ひとまずこの値」で作り進めることがある。これが増えると、どこが仮なのか分からなくなり、回答が来てもコードを直し忘れる。
 
-emisys では、仮に決めた場所の上に、番号付きの目印を 1 行書いておく。
+karitore では、仮に決めた場所の上に、番号付きの目印を 1 行書いておく。
 
 ```php
 // KARI(Q-001): 予約できる時間の単位が分からないので、ひとまず 30 分刻みにしている
@@ -77,7 +77,7 @@ http://localhost:8080 を開いて、ログイン画面が出れば OK（最初�
 
    | 欄 | 値 |
    |---|---|
-   | Application name | 自由（例：`emisys-local`） |
+   | Application name | 自由（例：`karitore-local`） |
    | Homepage URL | `http://localhost:8080` |
    | Authorization callback URL | `http://localhost:8080/auth/github/callback` |
 
