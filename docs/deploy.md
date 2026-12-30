@@ -43,6 +43,7 @@ feature/… ──PR──▶ develop ──PR（節目ごと）──▶ main �
 | `APP_ENV` | `production`（Injected にあれば不要） |
 | `APP_DEBUG` | `false`（Injected にあれば不要） |
 | `APP_KEY` | `base64:…`（下を参照） |
+| `APP_NAME` | `karitore`。画面の左上とタブに出る製品名。Injected の値（`emisys-catapult-2026`）をわざと上書きする（下を参照） |
 | `SESSION_DRIVER`・`QUEUE_CONNECTION` | `database`（データベースをつなぐときの画面で勧められ、チェックを入れたままにすると入る） |
 | `GITHUB_CLIENT_ID`・`GITHUB_CLIENT_SECRET` | GitHub でログインするための **公開用の** OAuth App の値（下を参照。`config/services.php` の `github`）。戻り先は `APP_URL` ＋ `/auth/github/callback` で決まるので、別の変数は要らない |
 | `SANCTUM_STATEFUL_DOMAINS` | 公開先のアドレス（`https://` を付けない。例：`xxxx.laravel.cloud`）。画面からの API にログインのクッキーを使うため（`docs/api.md` 4章） |
@@ -52,7 +53,8 @@ feature/… ──PR──▶ develop ──PR（節目ごと）──▶ main �
 | `AI_DAILY_LIMIT_PER_USER`・`AI_DAILY_LIMIT` | 空なら 20（1 人の 1 日の回数）・90（アプリ全体の 1 日の回数）。日本時間の 0 時に 0 へ戻る。Groq の無料枠は組織全体で 1 日 100 回で、手元で使った分もそこに入る（手元と公開先の回数は、別々に数える） |
 
 - `APP_KEY` は、Custom の欄にすでに入っていればそのままでよい。なければ手元で `docker compose exec app php artisan key:generate --show` を実行し、出てきた `base64:…` を貼る。開発用の `.env` の値は使い回さない。
-- Custom に Injected と同じ名前を書くと上書きになる（画面に「You are overwriting … injected variable」と出る）。わざと変えるとき以外は書かない。`SESSION_DRIVER=database` はわざと上書きしている（セッションを DB に置く前提で作っているため）。
+- Custom に Injected と同じ名前を書くと上書きになる（画面に「You are overwriting … injected variable」と出る）。わざと変えるとき以外は書かない。`APP_NAME` と `SESSION_DRIVER=database` はわざと上書きしている（製品名を出すためと、セッションを DB に置く前提で作っているため）。
+- `APP_NAME` を変えると、セッションとキャッシュの名前も変わる。全員がログインし直しになり、AI の 1 日の回数は、その日だけ 0 から数え直しになる。
 - 値を変えたら、もう一度デプロイしないと反映されない。
 - 公開先には `DEMO_GITHUB_IDS` を入れない。ダミーデータ（`DatabaseSeeder`）だけが使う値で、公開先ではシーダーを動かさない。
 
