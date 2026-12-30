@@ -268,7 +268,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* 色は app.css のものを使う。付箋の黄色とピンクは、回答ページ（AnswerBoard.vue）と同じ値 */
+/* 色は app.css のものを使う。付箋の黄色とピンクだけは app.css に無いので、ここで決める */
 .scene {
     --note: oklch(91% 0.1 96);
     --answer: oklch(87% 0.055 0);
