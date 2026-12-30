@@ -104,6 +104,7 @@ PHP;
                 'status' => 'succeeded',
                 'extractor_version' => 'g1-import-1',
                 'coverage_status' => 'complete_for_declared_scope',
+                'coverage_detail' => $run->coverage_detail,
                 'candidate_scan_status' => 'not_analyzed',
             ]);
             $bulkNode = $bulkRun->nodes()->create([
@@ -175,6 +176,7 @@ PHP;
                 'status' => 'succeeded',
                 'extractor_version' => 'g1-import-1',
                 'coverage_status' => 'complete_for_declared_scope',
+                'coverage_detail' => $run->coverage_detail,
                 'candidate_scan_status' => 'not_analyzed',
             ]);
             $failNode = $failRun->nodes()->create([
