@@ -55,30 +55,49 @@ const feedbackSavingId = ref(null);
 const roleCorrectionDrafts = ref({});
 const roleCorrectionSavingId = ref(null);
 const adoptFormOpen = ref(false);
-const adoptSaving = ref(false);
+const pendingAdoptions = shallowReactive(new Set());
+const adoptSaving = computed(() => pendingAdoptions.has(adoptTarget.value));
 const adoptError = ref('');
 const adoptForm = ref({ description: '', reason: '' });
+let adoptSession = 0;
+
+// 同じ候補でも、閉じて再開したフォームには古い応答を反映しない。
+watch(adoptFormOpen, () => {
+    adoptSession++;
+    adoptError.value = '';
+}, { flush: 'sync' });
 
 async function adoptCandidateAsKari() {
     const cand = selectedCandidate.value;
-    if (!cand?.db_id || !adoptForm.value.description.trim()) {
+    const target = adoptTarget.value;
+    const { description, reason } = adoptForm.value;
+    if (!target || loading.value || !adoptFormOpen.value || adoptSaving.value
+        || cand.adopted_kari_id || !description.trim()) {
         return;
     }
-    adoptSaving.value = true;
+    const session = adoptSession;
+    const isCurrent = () => !unmounted && session === adoptSession && target === adoptTarget.value
+        && description === adoptForm.value.description && reason === adoptForm.value.reason;
+    pendingAdoptions.add(target);
     adoptError.value = '';
     try {
         await api.post(`/api/projects/${projectId.value}/structure-map/candidates/${cand.db_id}/adopt`, {
-            description: adoptForm.value.description.trim(),
-            reason: adoptForm.value.reason.trim() || null,
+            description: description.trim(),
+            reason: reason.trim() || null,
         });
-        adoptFormOpen.value = false;
-        await fetchAll({ keepSelection: true });
+        if (isCurrent()) {
+            adoptFormOpen.value = false;
+            await fetchAll({ keepSelection: true });
+        }
     } catch (e) {
-        adoptError.value = e?.message || '仮置きとしての採用に失敗しました。';
+        if (isCurrent()) {
+            adoptError.value = e?.message || '仮置きとしての採用に失敗しました。';
+        }
     } finally {
-        adoptSaving.value = false;
+        pendingAdoptions.delete(target);
     }
 }
+
 // ページ内だけで下書きを保持。表示用IDが同じでも保存先が変われば別の下書き。
 const precedentDrafts = new Map();
 const precedentForm = ref(null);
@@ -441,9 +460,6 @@ function selectCandidate(cand) {
         selectAndRevealNode(cand.enclosing_node_id);
     }
     selection.value = { kind: 'candidate', id: cand.id };
-    adoptFormOpen.value = false;
-    adoptError.value = '';
-    adoptForm.value = { description: '', reason: '' };
     if (cand.enclosing_node_id) {
         nextTick(() => scrollNodeIntoView(cand.enclosing_node_id));
     }
@@ -1089,6 +1105,18 @@ const g5Layout = computed(() => {
 const selectedNode = computed(() => (selection.value?.kind === 'node' ? nodeById.value.get(selection.value.id) ?? null : null));
 const selectedKari = computed(() => (selection.value?.kind === 'kari' ? karis.value.find((k) => String(k.location_id) === selection.value.id) ?? null : null));
 const selectedCandidate = computed(() => (selection.value?.kind === 'candidate' ? candidates.value.find((c) => c.id === selection.value.id) ?? null : null));
+const adoptTarget = computed(() => {
+    const id = selectedCandidate.value?.db_id;
+    return id ? JSON.stringify([projectId.value, id]) : null;
+});
+
+// 最新版の自動更新では、表示IDが同じまま候補の保存先が変わる場合がある。
+watch([adoptTarget, selectedImport, () => mapData.value?.snapshot?.import_id, () => mapData.value?.snapshot?.graph_run_id], () => {
+    adoptFormOpen.value = false;
+    adoptError.value = '';
+    adoptForm.value = { description: '', reason: '' };
+}, { flush: 'sync' });
+
 const precedentTarget = computed(() => {
     const id = selectedCandidate.value?.db_id;
     return id ? JSON.stringify([projectId.value, id]) : null;
