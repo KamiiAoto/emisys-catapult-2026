@@ -155,6 +155,11 @@ final class CandidateEvidenceMatcher
                 $stance = 'unclear';
             }
 
+            if ($strong !== [] && in_array($stance, ['agreed', 'unclear'], true)
+                && $this->hasBlockingDocumentState($doc['content'])) {
+                $stance = 'undecided';
+            }
+
             $exclusionReason = null;
             if ($versionMatch === 'mismatch') {
                 $exclusionReason = "version_mismatch (doc={$doc['declared_version']}, target={$targetVersion})";
@@ -375,6 +380,17 @@ final class CandidateEvidenceMatcher
         }
 
         return $found;
+    }
+
+    private function hasBlockingDocumentState(string $content): bool
+    {
+        // 対象文の広い否定語判定は、文書全体には適用しない。
+        $reference = '(?:この|本)(?:文書|仕様書|合意|決定)\h*(?:は|を|が)';
+        $state = '(?:承認待ち|撤回(?:した|された|済み)?|未決(?:に戻(?:した|された|った)|復帰)?)';
+
+        return preg_match('~(?:\A|[\r\n。！;；])\h*(?:[-*]\h+)?'
+            .'(?:状態\h*[:：]\h*(?:'.$reference.')?|'.$reference.')\h*'
+            .$state.'(?:です)?\h*(?=\z|[\r\n。！;；])~u', $content) === 1;
     }
 
     public function classifyDocStance(string $text): string
