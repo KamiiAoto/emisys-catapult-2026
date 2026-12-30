@@ -107,7 +107,7 @@ class ProjectMemberApiTest extends TestCase
     #[Test]
     public function 名前を変えた人は_db_の名前が古くても今の名前で足せる(): void
     {
-        // A さんは taro から taro-new に名前を変えたが、まだエミシスにログインし直していない（DB は taro のまま）
+        // A さんは taro から taro-new に名前を変えたが、まだ karitore にログインし直していない（DB は taro のまま）
         $taro = User::factory()->create(['github_login' => 'taro']);
         $this->githubOwners(['taro-new' => $taro->github_id, 'taro' => null]);
 
@@ -119,7 +119,7 @@ class ProjectMemberApiTest extends TestCase
     #[Test]
     public function 古い名前を別の人が取っていてまだログインしていなければ_422_でだれも足さない(): void
     {
-        // A さんは taro から名前を変えた（DB は taro のまま）。taro は、エミシスにいない C さん（id 777）が取った
+        // A さんは taro から名前を変えた（DB は taro のまま）。taro は、karitore にいない C さん（id 777）が取った
         User::factory()->create(['github_login' => 'taro', 'github_id' => 111]);
         $this->githubOwners(['taro' => 777]);
 

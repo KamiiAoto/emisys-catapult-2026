@@ -29,6 +29,17 @@ export const QUESTION_STATUS = {
     withdrawn: { label: '取り下げ', tone: 'gray' },
 };
 
+// お客様の回答ページの質問（useAnswers の stateOf）。サーバの状態ではなく、画面で書いている途中かどうかも入る
+export const ANSWER_STATUS = {
+    todo: { label: '未回答', tone: 'gray' },
+    draft: { label: '未送信', tone: 'amber' },
+    done: { label: '回答済み', tone: 'green' },
+    answered: { label: '回答済み', tone: 'gray' },
+    expired: { label: '期限切れ', tone: 'red' },
+    closed: { label: '取り下げ', tone: 'gray' },
+    link: { label: '送信できません', tone: 'red' },
+};
+
 // API の質問の状態を、QUESTION_STATUS の値にする。例：questionStatus('closed', true) → 'answered'
 export function questionStatus(status, hasAnswer) {
     if (status !== 'closed') {
@@ -49,6 +60,7 @@ export const STATUS_KINDS = {
     kari: KARI_STATUS,
     warning: KARI_WARNING,
     question: QUESTION_STATUS,
+    answer: ANSWER_STATUS,
     import: IMPORT_STATUS,
 };
 

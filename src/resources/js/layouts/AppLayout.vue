@@ -10,7 +10,7 @@ import BaseButton from '../components/ui/BaseButton.vue';
 import DevPageLinks from '../components/DevPageLinks.vue';
 import NoticeList from '../components/ui/NoticeList.vue';
 
-const appName = import.meta.env.VITE_APP_NAME || 'emisys';
+const appName = import.meta.env.VITE_APP_NAME || 'karitore';
 const router = useRouter();
 
 const loggingOut = ref(false);

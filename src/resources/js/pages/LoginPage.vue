@@ -4,7 +4,7 @@
 //   GitHub で許可すると、サーバがプロジェクト一覧（/projects）へ移す（4-2）。
 // - 失敗したとき・許可しなかったときは、サーバが /login?error=github へ戻す。
 // - モックのときは /auth/github がまだ無いので、押すとログインした状態にして、プロジェクト一覧へ移る。
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { isMock } from '../api/client';
 import { mockLogin } from '../api/mock';
@@ -16,15 +16,6 @@ const router = useRouter();
 
 const leaving = ref(false);
 const failed = computed(() => route.query.error === 'github' && !leaving.value);
-const state = computed(() => {
-    if (leaving.value) {
-        return 'busy';
-    }
-    return failed.value ? 'failed' : 'idle';
-});
-
-const button = useTemplateRef('button');
-const alert = useTemplateRef('alert');
 
 let timer = null;
 let leftAt = 0;
@@ -32,7 +23,7 @@ function stay() {
     clearTimeout(timer);
     leaving.value = false;
 }
-/** GitHub へ移るのを待つ間の見た目にする。移るのはリンクに任せる（動きが終わるのを待たせない） */
+/** GitHub へ移るのを待つ間の見た目にする。移るのはリンクに任せる */
 function leave(event) {
     // 新しいタブで開くときは、この画面は移らない
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
@@ -69,14 +60,10 @@ function loginWithMock() {
 </script>
 
 <template>
-    <CodeScene
-        :state="state"
-        :goal="button"
-        :alert="alert"
-    >
+    <CodeScene :playing="!leaving && !failed">
         <!-- VITE_APP_NAME は環境ごとに違う（手元は Laravel、公開先は emisys-catapult-2026）ので、ここでは使わない -->
         <p class="name">
-            emisys
+            karitore
         </p>
         <h1 class="mt-1.5 text-base font-medium text-gray-600">
             ログイン
@@ -84,24 +71,21 @@ function loginWithMock() {
 
         <p
             v-if="failed"
-            ref="alert"
             class="mt-5 rounded bg-red-50 px-3.5 py-2.5 text-sm text-red-800 ring-1 ring-inset ring-red-300"
             role="alert"
         >
             GitHub でログインできませんでした。もう一度お試しください。
         </p>
 
-        <div
-            ref="button"
-            class="mt-7"
-        >
+        <div class="mt-7">
             <BaseButton
                 :href="isMock ? null : '/auth/github'"
                 class="go"
-                :class="{ leaving }"
+                :loading="leaving"
                 @click="isMock ? loginWithMock() : leave($event)"
             >
                 <svg
+                    v-if="!leaving"
                     viewBox="0 0 16 16"
                     class="size-5 shrink-0 fill-current"
                     aria-hidden="true"
@@ -142,7 +126,9 @@ function loginWithMock() {
     font-size: 1rem;
 }
 
-.go.leaving {
+/* 移動中の文を読めるように、共通のボタンの半透明ではなく、濃い灰色にする */
+.go[aria-busy] {
     background: var(--color-gray-600);
+    opacity: 1;
 }
 </style>

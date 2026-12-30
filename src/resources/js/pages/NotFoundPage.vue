@@ -5,7 +5,7 @@ import BaseButton from '../components/ui/BaseButton.vue';
 </script>
 
 <template>
-    <CodeScene state="lost">
+    <CodeScene lost>
         <!-- 狭いときは「ページが」の後でだけ折り返す -->
         <h1 class="text-2xl font-semibold break-keep">
             ページが<wbr>見つかりません

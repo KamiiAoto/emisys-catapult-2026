@@ -1,5 +1,5 @@
 // 画面の URL と、そこで出す画面（pages/）の対応。
-// - meta.layout：'app'＝上に帯がある、開発者の画面（既定）／'plain'＝帯なし（ログイン）／'board'＝幅いっぱい（お客様の回答ページ）
+// - meta.layout：'app'＝上に帯がある、開発者の画面（既定）／'plain'＝帯なし（ログイン）／'customer'＝帯にアプリの名前だけ（お客様の回答ページ）
 // - meta.public：true の画面は、ログインしなくても開ける。それ以外は、ログインしていなければログイン画面へ戻す（下の beforeEach）
 //   ログインしている人がログイン画面を開いたときは、プロジェクト一覧へ移す（これも下の beforeEach）
 // - meta.title：ブラウザのタブに出す名前
@@ -60,7 +60,7 @@ const routes = [
         path: '/answer:old([/%].*)?',
         name: 'answer.show',
         component: () => import('./pages/AnswerPage.vue'),
-        meta: { layout: 'board', public: true, title: 'ご回答のお願い' },
+        meta: { layout: 'customer', public: true, title: 'ご回答のお願い' },
     },
     // 共通の部品の見本。開発中（npm run dev）だけ開ける
     ...(import.meta.env.DEV
@@ -116,7 +116,7 @@ router.beforeEach(async (to) => {
     }
 });
 
-const appName = import.meta.env.VITE_APP_NAME || 'emisys';
+const appName = import.meta.env.VITE_APP_NAME || 'karitore';
 
 router.afterEach((to) => {
     document.title = to.meta.title ? `${to.meta.title} | ${appName}` : appName;
