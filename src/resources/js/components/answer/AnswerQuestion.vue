@@ -22,6 +22,8 @@ const answerable = computed(() => ['todo', 'draft'].includes(state.value));
 // 行には質問文の 1 行目を出し、残りは開いた中に出す
 const lines = computed(() => props.question.body.trim().split('\n'));
 const rest = computed(() => lines.value.slice(1).join('\n').trim());
+// 開いた中に出す物があるか。もう答えられない 1 行の質問に、何も書いていなければ無い
+const hasPanel = computed(() => answerable.value || Boolean(rest.value || props.question.sent || answerText(props.question)));
 const field = computed(() => (props.question.options.length ? 'その他・補足' : 'ご回答'));
 
 const formEl = ref(null);
@@ -67,9 +69,9 @@ async function clear(event) {
                 :id="`answer-row-${question.id}`"
                 type="button"
                 class="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-gray-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 sm:grid-cols-[5.5rem_minmax(0,1fr)_auto]"
-                :class="{ 'bg-gray-50': opened }"
-                :aria-expanded="opened"
-                :aria-controls="`answer-panel-${question.id}`"
+                :class="{ 'bg-gray-50': opened && hasPanel }"
+                :aria-expanded="hasPanel ? opened : undefined"
+                :aria-controls="hasPanel ? `answer-panel-${question.id}` : undefined"
                 @click="emit('toggle', $event)"
             >
                 <span><StatusBadge
@@ -93,7 +95,7 @@ async function clear(event) {
         </h3>
 
         <div
-            v-if="opened"
+            v-if="opened && hasPanel"
             :id="`answer-panel-${question.id}`"
             class="space-y-4 border-t border-gray-100 px-4 pb-5 pt-4 sm:pl-30 sm:pr-5"
         >
@@ -196,7 +198,7 @@ async function clear(event) {
             <!-- もう答えられない質問。書いた答えは、控えられるように残す -->
             <div v-else-if="answerText(question)">
                 <p class="text-sm font-semibold">
-                    入力した内容
+                    {{ question.err === 'unknown' && !question.edited ? '入力した内容' : '送信されていない内容' }}
                 </p>
                 <p class="mt-1 whitespace-pre-line">
                     {{ answerText(question) }}
