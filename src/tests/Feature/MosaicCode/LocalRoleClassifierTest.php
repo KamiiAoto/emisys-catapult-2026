@@ -86,9 +86,6 @@ final class LocalRoleClassifierTest extends TestCase
             $results[$operand] = $classifier->predict($query, [], [$example]);
         }
         $results['limit'] = $classifier->predict($limit, [], [$example]);
-        foreach ($results as $label => $result) {
-            fwrite(STDERR, sprintf("%s %s %s %.3f\n", $label, $result['predicted_role'], $result['confidence_status'], $result['confidence']));
-        }
         self::assertSame('upper_limit', $results['limit']['predicted_role']);
         foreach ($results as $result) {
             self::assertNotSame('high', $result['confidence_status']);
