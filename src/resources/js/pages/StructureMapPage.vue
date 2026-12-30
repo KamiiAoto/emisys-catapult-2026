@@ -46,18 +46,19 @@ const SPEC_LABELS = { undecided: '未決', confirmed: '確定', conflicting: '�
 const REFLECTION_LABELS = { not_reflected: '未反映', reflected: '反映済み', not_needed: '不要', pending_review: '確認待ち' };
 
 const precedentFormOpen = ref(false);
-// 送信の排他は保存先ごと、通知と自動閉鎖は送信時のフォームだけに限定する。
-const pendingSaves = shallowReactive(new Map());
-const precedentSaving = computed(() => pendingSaves.has(precedentTarget.value));
-const precedentSaveMessage = ref('');
-const precedentSaveError = ref('');
+// 案件と候補DB IDごとに、閉鎖・再訪後もページ内で保存結果を保持する。
+const saveResults = shallowReactive(new Map());
+const saveResult = computed(() => saveResults.get(precedentTarget.value));
+const precedentSaving = computed(() => saveResult.value?.status === 'pending');
+const precedentSaveMessage = computed(() => saveResult.value?.message);
+const precedentSaveError = computed(() => saveResult.value?.error);
+const feedbackError = ref('');
 const feedbackSavingId = ref(null);
 const roleCorrectionDrafts = ref({});
 const roleCorrectionSavingId = ref(null);
 // ページ内だけで下書きを保持。表示用IDが同じでも保存先が変われば別の下書き。
 const precedentDrafts = new Map();
 const precedentForm = ref(null);
-let activeSave = null;
 
 function newPrecedentForm() {
     const predRole = selectedCandidate.value?.role_prediction?.predicted_role;
@@ -82,9 +83,7 @@ function togglePrecedentForm() {
     }
     precedentForm.value = precedentDrafts.get(target) ?? newPrecedentForm();
     precedentDrafts.set(target, precedentForm.value);
-    activeSave = null;
-    precedentSaveMessage.value = '';
-    precedentSaveError.value = '';
+    feedbackError.value = '';
     precedentFormOpen.value = !precedentFormOpen.value;
 }
 
@@ -103,12 +102,22 @@ async function savePrecedentFromCandidate() {
     }
     const draft = precedentForm.value;
     const snapshot = { ...draft };
-    const operation = { target };
-    pendingSaves.set(target, operation);
-    activeSave = operation;
-    const isCurrent = () => !unmounted && activeSave === operation && precedentTarget.value === operation.target;
-    precedentSaveMessage.value = '';
-    precedentSaveError.value = '';
+    const evidence = splitLines(snapshot.effective_evidence_types);
+    const conditions = splitLines(snapshot.conditions_to_verify);
+    const missing = [];
+    if (!evidence.length) {
+        missing.push('有効だった根拠種別（例：仕様書）');
+    }
+    if (!conditions.length) {
+        missing.push('確認すべき条件（例：対象版が一致すること）');
+    }
+    if (missing.length) {
+        saveResults.set(target, { error: missing.join('、') + 'を1行に1件ずつ入力してください。' });
+        return;
+    }
+    const project = projectId.value;
+    saveResults.set(target, { status: 'pending' });
+    feedbackError.value = '';
     try {
         await api.post(`/api/projects/${projectId.value}/structure-map/candidates/${cand.db_id}/precedents`, {
             title: snapshot.title.trim() || `${cand.match_kind || 'direct'} 確認パターン`,
@@ -116,38 +125,31 @@ async function savePrecedentFromCandidate() {
             candidate_disposition: snapshot.candidate_disposition,
             spec_decision_status: snapshot.spec_decision_status,
             code_reflection_status: snapshot.code_reflection_status,
-            effective_evidence_types: splitLines(snapshot.effective_evidence_types),
-            conditions_to_verify: splitLines(snapshot.conditions_to_verify),
+            effective_evidence_types: evidence,
+            conditions_to_verify: conditions,
             question_pattern: snapshot.question_pattern.trim() || null,
             is_shared_pattern: Boolean(snapshot.is_shared_pattern),
         });
-        // 全フィールドはプリミティブ。送信後の編集があれば下書きをそのまま残す。
-        if (unmounted || precedentDrafts.get(target) !== draft
-            || Object.keys(snapshot).some((key) => draft[key] !== snapshot[key])) {
-            return;
-        }
-        precedentDrafts.delete(target);
-        if (!isCurrent()) {
-            if (precedentTarget.value === target && precedentFormOpen.value && precedentForm.value === draft) {
-                precedentForm.value = newPrecedentForm();
-                precedentDrafts.set(target, precedentForm.value);
-            }
-            return;
-        }
-        precedentSaveMessage.value = '確認方法の参考事例を保存しました（既定はプロジェクト専用・3状態独立記録）。';
-        precedentFormOpen.value = false;
-        await fetchAll({ keepSelection: true });
     } catch (e) {
-        if (isCurrent()) {
-            precedentSaveError.value = e?.message || '参考事例の保存に失敗しました。';
+        if (!unmounted) {
+            saveResults.set(target, { error: e?.message || '参考事例の保存に失敗しました。' });
         }
-    } finally {
-        if (pendingSaves.get(target) === operation) {
-            pendingSaves.delete(target);
+        return;
+    }
+    if (unmounted) {
+        return;
+    }
+    saveResults.set(target, { message: '確認方法の参考事例を保存しました（既定はプロジェクト専用・3状態独立記録）。' });
+    // 入力確定イベントなどで送信内容と異なる下書きになった場合は残す。
+    if (precedentDrafts.get(target) === draft && Object.keys(snapshot).every((key) => draft[key] === snapshot[key])) {
+        precedentDrafts.delete(target);
+        if (precedentTarget.value === target) {
+            precedentFormOpen.value = false;
+            precedentForm.value = null;
         }
-        if (activeSave === operation) {
-            activeSave = null;
-        }
+    }
+    if (projectId.value === project) {
+        await fetchAll({ keepSelection: true });
     }
 }
 
@@ -164,7 +166,7 @@ async function submitPrecedentFeedback(precedentId, verdict) {
         });
         await fetchAll({ keepSelection: true });
     } catch (e) {
-        precedentSaveError.value = e?.message || '評価の保存に失敗しました。';
+        feedbackError.value = e?.message || '評価の保存に失敗しました。';
     } finally {
         feedbackSavingId.value = null;
     }
@@ -182,7 +184,7 @@ async function correctPrecedentRole(precedentId) {
         });
         await fetchAll({ keepSelection: true });
     } catch (e) {
-        precedentSaveError.value = e?.message || '役割訂正の保存に失敗しました。';
+        feedbackError.value = e?.message || '役割訂正の保存に失敗しました。';
     } finally {
         roleCorrectionSavingId.value = null;
     }
@@ -313,6 +315,7 @@ function selectionStillExists(sel, data) {
 }
 
 watch(projectId, () => {
+    mapData.value = null;
     selectedImport.value = 'latest';
     expandedClasses.value = new Set();
     selection.value = null;
@@ -1066,11 +1069,12 @@ const precedentTarget = computed(() => {
     return id ? JSON.stringify([projectId.value, id]) : null;
 });
 
+const precedentChecks = computed(() => (selectedCandidate.value?.precedent_match?.next_checks ?? [])
+    .filter((check) => check.kind === 'evidence' || check.kind === 'condition'));
+
 watch(precedentTarget, () => {
-    activeSave = null;
     precedentFormOpen.value = false;
-    precedentSaveMessage.value = '';
-    precedentSaveError.value = '';
+    feedbackError.value = '';
     precedentForm.value = null;
 }, { flush: 'sync' });
 
@@ -2463,13 +2467,28 @@ function impactOutcomeLabel(outcome) {
                                 </button>
                             </div>
                             <p
+                                v-if="precedentSaving"
+                                role="status"
+                                class="text-xs text-indigo-800"
+                            >
+                                参考事例を保存中…
+                            </p>
+                            <p
+                                v-if="feedbackError"
+                                class="text-xs text-rose-900"
+                            >
+                                {{ feedbackError }}
+                            </p>
+                            <p
                                 v-if="precedentSaveMessage"
+                                role="status"
                                 class="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] text-emerald-900"
                             >
                                 {{ precedentSaveMessage }}
                             </p>
                             <p
                                 v-if="precedentSaveError"
+                                role="alert"
                                 class="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] text-rose-900"
                             >
                                 {{ precedentSaveError }}
@@ -2481,12 +2500,14 @@ function impactOutcomeLabel(outcome) {
                             >
                                 <input
                                     v-model="precedentForm.title"
+                                    :disabled="precedentSaving"
                                     type="text"
                                     class="w-full rounded border border-slate-300 bg-white px-2 py-1"
                                     placeholder="事例タイトル"
                                 >
                                 <select
                                     v-model="precedentForm.value_role"
+                                    :disabled="precedentSaving"
                                     class="w-full rounded border border-slate-300 bg-white px-2 py-1"
                                 >
                                     <option
@@ -2500,6 +2521,7 @@ function impactOutcomeLabel(outcome) {
                                 <div class="grid grid-cols-3 gap-1">
                                     <select
                                         v-model="precedentForm.candidate_disposition"
+                                        :disabled="precedentSaving"
                                         class="rounded border border-slate-300 bg-white px-1 py-1"
                                     >
                                         <option
@@ -2512,6 +2534,7 @@ function impactOutcomeLabel(outcome) {
                                     </select>
                                     <select
                                         v-model="precedentForm.spec_decision_status"
+                                        :disabled="precedentSaving"
                                         class="rounded border border-slate-300 bg-white px-1 py-1"
                                     >
                                         <option
@@ -2524,6 +2547,7 @@ function impactOutcomeLabel(outcome) {
                                     </select>
                                     <select
                                         v-model="precedentForm.code_reflection_status"
+                                        :disabled="precedentSaving"
                                         class="rounded border border-slate-300 bg-white px-1 py-1"
                                     >
                                         <option
@@ -2535,14 +2559,32 @@ function impactOutcomeLabel(outcome) {
                                         </option>
                                     </select>
                                 </div>
+                                <label
+                                    for="effective_evidence_types"
+                                    class="block font-semibold"
+                                >
+                                    有効だった根拠種別（必須・1行1件）
+                                </label>
                                 <textarea
+                                    id="effective_evidence_types"
                                     v-model="precedentForm.effective_evidence_types"
+                                    aria-required="true"
+                                    :disabled="precedentSaving"
                                     rows="2"
                                     class="w-full rounded border border-slate-300 bg-white px-2 py-1"
                                     placeholder="有効だった根拠種別（1行1件）"
                                 />
+                                <label
+                                    for="conditions_to_verify"
+                                    class="block font-semibold"
+                                >
+                                    確認すべき条件（必須・1行1件）
+                                </label>
                                 <textarea
+                                    id="conditions_to_verify"
                                     v-model="precedentForm.conditions_to_verify"
+                                    aria-required="true"
+                                    :disabled="precedentSaving"
                                     rows="2"
                                     class="w-full rounded border border-slate-300 bg-white px-2 py-1"
                                     placeholder="確認すべき条件（1行1件）"
@@ -2550,6 +2592,7 @@ function impactOutcomeLabel(outcome) {
                                 <label class="flex items-center gap-1.5 text-slate-700">
                                     <input
                                         v-model="precedentForm.is_shared_pattern"
+                                        :disabled="precedentSaving"
                                         type="checkbox"
                                     >
                                     他プロジェクトへ共有する（既定はプロジェクト専用）
@@ -2565,6 +2608,21 @@ function impactOutcomeLabel(outcome) {
 
                             <template v-if="selectedCandidate.precedent_match?.status === 'matched'">
                                 <div
+                                    class="text-xs text-slate-700"
+                                >
+                                    参考情報です。今回の対象版・範囲で人間による確認が必要です。
+                                    <ul class="list-disc space-y-1 pl-4">
+                                        <li
+                                            v-for="(check, index) in precedentChecks"
+                                            :key="index"
+                                            class="break-words"
+                                        >
+                                            <strong>{{ check.kind === 'evidence' ? '有効だった根拠種別' : '確認すべき条件' }}</strong>
+                                            {{ check.text }}
+                                        </li>
+                                    </ul>
+                                </div>
+                                <div
                                     v-for="pr in selectedCandidate.precedent_match.matched_precedents"
                                     :key="pr.id"
                                     class="space-y-1.5 rounded border border-slate-200 bg-slate-50 p-2 text-[11px]"
@@ -2579,7 +2637,7 @@ function impactOutcomeLabel(outcome) {
                                         </span>
                                     </div>
                                     <div
-                                        v-if="pr.candidate_disposition"
+                                        v-if="pr.can_edit === true && pr.candidate_disposition"
                                         class="flex flex-wrap gap-1 text-[10px] text-slate-700"
                                     >
                                         <span class="rounded bg-white px-1.5 py-0.5">採否: {{ DISPOSITION_LABELS[pr.candidate_disposition] || pr.candidate_disposition }}</span>
