@@ -1,23 +1,15 @@
 <script setup>
-// ログイン画面と「ページが見つかりません」の、画面いっぱいの絵（#257）。左にコード、右に slot の中身（スマホでは上下）。
-// 仮置きのコメントに質問の付箋が貼られ、答えが付いて、コードが直るまでを 1 回だけ見せる。状態も付箋で表す。
-// - idle   … 上の流れ
-// - busy   … 付箋が紙飛行機になり、ログインのボタンの右上で旋回する（GitHub へ移るのを待つ間）
-// - failed … 紙飛行機がボタンの右上で旋回してから落ちる
-// - lost   … 付箋がはがれて、下に落ちる
+// ログイン画面と「ページが見つかりません」の、画面いっぱいの絵（#257・#289）。左にコード、右に slot の中身（スマホでは上下）。
+// 仮置きのコメントに質問のカードが出て、答えが選ばれて、コードが直るまでを 1 回だけ見せる。
 // 絵は飾りなので、読み上げには出さない。「動きを減らす」設定では、動かさずに最後の形だけを出す。
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
-import { flyPaperPlane, whereIsPlane } from './paperPlane';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import UiIcon from '../ui/UiIcon.vue';
 
 const props = defineProps({
-    state: {
-        type: String,
-        default: 'idle',
-        validator: (v) => ['idle', 'busy', 'failed', 'lost'].includes(v),
-    },
-    // 紙飛行機が向かうボタンと、失敗の知らせ（その上で旋回する）
-    goal: { type: Object, default: null },
-    alert: { type: Object, default: null },
+    // false の間（GitHub へ移動中・ログインに失敗したとき）は、動かさずに最後の形だけを出す
+    playing: { type: Boolean, default: true },
+    // ページが見つからないとき。「// 404」の行だけを出す
+    lost: { type: Boolean, default: false },
 });
 
 const MARKER = '// KARI(Q-001): ひとまず 30 分';
@@ -41,10 +33,13 @@ const FIRST_LINE = 9;
 /** 目印の行から離れるほど薄くする（初めて見る人が、コードの多さに驚かないように） */
 const dim = (distance) => ({ opacity: Math.max(0.12, 0.42 - 0.07 * distance) });
 
-const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const OPTIONS = ['10 分刻み', '15 分刻み', '30 分刻み（今の仮の形）'];
+const CHOSEN = 1;
 
-// 0＝仮置きだけ、1＝質問が貼られた、2＝答えが付いた、3＝コードが直った（目印の行が消える）
-const step = ref(props.state === 'failed' || (props.state === 'idle' && !still) ? 0 : 3);
+const plays = props.playing && !props.lost && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// 0＝仮置きだけ、1＝質問が出た、2＝答えが選ばれた、3＝コードが直った（目印の行が消える）
+const step = ref(plays ? 0 : 3);
 const typed = ref(MARKER);
 const typing = ref(false);
 const lineAfterMarker = computed(() => FIRST_LINE + BEFORE.length + (step.value === 3 ? 0 : 1));
@@ -74,85 +69,28 @@ function playStory() {
     }));
 }
 
-const root = useTemplateRef('root');
-const code = useTemplateRef('code');
-const note = useTemplateRef('note');
-const layer = useTemplateRef('layer');
-const side = useTemplateRef('side');
-
-let land = null; // 飛んでいる紙飛行機を消す
-let tookOffAt = 0;
-let takeoff = null; // 失敗の後にもう一度押したとき、紙飛行機がいた所
-const matches = (query) => window.matchMedia(query).matches;
-/** isResize：画面の大きさが変わったとき。道だけを作り直して、続きから動かす */
-function fly(isResize = false) {
-    land?.();
-    land = null;
-    if (!['busy', 'failed'].includes(props.state) || !props.goal) {
-        return;
-    }
-    if (!isResize) {
-        tookOffAt = performance.now();
-    }
-    land = flyPaperPlane({
-        layer: layer.value,
-        code: code.value,
-        note: note.value,
-        goal: props.goal,
-        alert: props.alert,
-        failed: props.state === 'failed',
-        takeoff,
-        stacked: matches('(max-width: 559px), (max-width: 760px) and (min-height: 561px)'), // 下の @media とそろえる
-        compact: matches('(max-width: 860px)'),
-        still,
-        elapsed: isResize ? performance.now() - tookOffAt : 0,
-    });
-}
-
-watch(() => props.state, async (state, before) => {
-    stopStory();
-    const isRetry = state === 'busy' && before === 'failed';
-    takeoff = isRetry ? whereIsPlane(layer.value, tookOffAt) : null;
-    step.value = state === 'failed' || isRetry ? 0 : 3;
-    await nextTick(); // ボタンと知らせの位置が決まってから測る
-    if (root.value) {
-        fly();
-    }
-});
-
-// 字体が後から読み込まれて、ボタンの位置が変わることもある
-const resizes = new ResizeObserver(() => fly(true));
-onMounted(async () => {
-    if (props.state === 'idle' && !still) {
+onMounted(() => {
+    if (plays) {
         playStory();
     }
-    await nextTick(); // goal は、親の画面が付いた後に届く
-    if (!root.value) {
-        return;
-    }
-    fly();
-    resizes.observe(root.value);
-    resizes.observe(side.value);
 });
-onBeforeUnmount(() => {
+watch(() => props.playing, () => {
     stopStory();
-    resizes.disconnect();
-    land?.();
+    step.value = 3;
 });
+onBeforeUnmount(stopStory);
 </script>
 
 <template>
     <div
-        ref="root"
         class="scene"
-        :class="[state, `step-${step}`]"
+        :class="[`step-${step}`, { still: !playing }]"
     >
         <div
-            ref="code"
             class="code"
             aria-hidden="true"
         >
-            <template v-if="state === 'lost'">
+            <template v-if="lost">
                 <div
                     v-for="n in 13"
                     :key="n"
@@ -163,9 +101,6 @@ onBeforeUnmount(() => {
                         class="quiet"
                         v-text="n === 5 ? '// 404' : ''"
                     />
-                </div>
-                <div class="note fallen">
-                    予約できる時間は、何分刻みにしますか？
                 </div>
             </template>
             <template v-else>
@@ -199,14 +134,30 @@ onBeforeUnmount(() => {
                         class="value"
                         v-text="step === 3 ? 15 : 30"
                     />;</span>
-                    <div
-                        ref="note"
-                        class="note asked"
-                    >
-                        予約できる時間は、何分刻みにしますか？
-                        <div class="answer">
-                            15 分刻み
+                    <div class="question">
+                        <div class="head">
+                            <div class="top">
+                                <span>お客様への質問</span>
+                                <span
+                                    class="badge"
+                                    v-text="step >= 2 ? '回答済み' : '未回答'"
+                                />
+                            </div>
+                            <p>予約できる時間は、何分刻みにしますか？</p>
                         </div>
+                        <ul>
+                            <li
+                                v-for="(option, i) in OPTIONS"
+                                :key="option"
+                                :class="{ chosen: i === CHOSEN && step >= 2 }"
+                            >
+                                {{ option }}
+                                <UiIcon
+                                    v-if="i === CHOSEN && step >= 2"
+                                    name="check"
+                                />
+                            </li>
+                        </ul>
                     </div>
                 </div>
                 <div
@@ -228,53 +179,18 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="side">
-            <div ref="side">
+            <div>
                 <slot />
-            </div>
-        </div>
-
-        <!-- 点は paperPlane.js が svg に足す。右の文字とボタンよりは奥 -->
-        <div
-            ref="layer"
-            class="flight"
-            aria-hidden="true"
-        >
-            <svg />
-            <div
-                data-plane
-                class="plane"
-            >
-                <svg viewBox="0 0 120 92">
-                    <path
-                        fill="oklch(93% .09 96)"
-                        d="M118 6 4 42l40 14z"
-                    />
-                    <path
-                        fill="oklch(74% .09 92)"
-                        d="M118 6 44 56l10 32z"
-                    />
-                    <path
-                        fill="oklch(64% .08 90)"
-                        d="M118 6 54 88l12-24z"
-                    />
-                    <path
-                        fill="oklch(89% .1 96)"
-                        d="M118 6 66 64l32 14z"
-                    />
-                </svg>
             </div>
         </div>
     </div>
 </template>
 
 <style scoped>
-/* 色は app.css のものを使う。付箋の黄色とピンクだけは app.css に無いので、ここで決める */
+/* 色は app.css のものを使う */
 .scene {
-    --note: oklch(91% 0.1 96);
-    --answer: oklch(87% 0.055 0);
     --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
-    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
     min-height: 100vh;
@@ -288,8 +204,6 @@ onBeforeUnmount(() => {
 }
 
 .side {
-    position: relative;
-    z-index: 2;
     display: grid;
     grid-template-columns: minmax(0, 340px);
     place-content: center;
@@ -364,146 +278,80 @@ onBeforeUnmount(() => {
     color: var(--color-primary-hover);
 }
 
-/* 付箋 */
-.note {
+/* 質問のカード。見た目は、お客様の回答ページにそろえる */
+.question {
     position: absolute;
     top: calc(100% + 0.9em);
     left: min(24em, 52%);
-    width: min(15.5em, 44%);
-    padding: 2em 1em 1.1em;
-    background: var(--note);
-    box-shadow: 0 1px 0 #0002, 0 14px 14px -10px rgb(30 30 28 / 0.5);
+    width: min(17.5em, 44%);
+    overflow: hidden;
+    border-radius: 6px;
+    background: white;
+    box-shadow: 0 12px 28px -8px rgb(0 0 0 / 0.55);
     color: var(--color-gray-900);
-    font: 600 clamp(15px, 1.4vw, 20px) / 1.55 var(--font-sans);
-    rotate: -2deg;
+    font: 500 clamp(14px, 1.35vw, 19px) / 1.55 var(--font-sans);
+    opacity: 0;
+    transform: translateY(12px);
+    transition: opacity 0.3s, transform 0.55s var(--ease);
     white-space: normal;
 }
 
-.note::before {
-    content: '';
-    position: absolute;
-    inset: 0 0 auto;
-    height: 20px;
-    background: #00000012;
-}
-
-.answer {
-    margin: 1.1em -0.9em 0 1em;
-    padding: 0.5em 0.9em;
-    background: var(--answer);
-    box-shadow: 0 1px 0 #0002, 0 7px 8px -5px rgb(30 30 28 / 0.56);
-    font-size: 1.15em;
-    rotate: 1.6deg;
-}
-
-.asked,
-.answer {
-    opacity: 0;
-    transform: translateY(-22px) scale(1.08);
-    transition: opacity 0.25s, transform 0.55s var(--ease);
-}
-
-.step-1 .asked,
-.step-2 .asked,
-.step-3 .asked,
-.step-2 .answer,
-.step-3 .answer {
+.step-1 .question,
+.step-2 .question,
+.step-3 .question {
     opacity: 1;
     transform: none;
 }
 
-/* 移動中：付箋が紙飛行機に折られる */
-.busy.step-3 .asked {
-    animation: fold 0.55s cubic-bezier(0.5, 0, 0.8, 0.4) both;
+.head {
+    padding: 0.8em 1em;
+    border-bottom: 1px solid var(--color-gray-200);
+    font-weight: 600;
 }
 
-@keyframes fold {
-    40% {
-        opacity: 1;
-        transform: scale(0.8, 0.62) rotate(3deg);
-    }
-    100% {
-        opacity: 0;
-        transform: scale(0.4, 0.12) rotate(-14deg);
-    }
+.top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.4em;
+    color: var(--color-gray-600);
+    font-size: 0.85em;
+    font-weight: 500;
+    white-space: nowrap;
 }
 
-/* ページが見つからない：付箋がはがれて落ちる */
-.fallen {
-    --drop: calc(-50cqh);
-
-    top: auto;
-    bottom: -1.6em;
-    left: 38%;
-    rotate: -13deg;
-    transform-origin: 50% 0;
-    animation: fall 1.5s 0.9s both;
+.badge {
+    padding: 0.1em 0.6em;
+    border-radius: 4px;
+    background: var(--color-gray-100);
+    color: var(--color-gray-800);
+    transition: background 0.3s, color 0.3s;
 }
 
-@keyframes fall {
-    0% {
-        rotate: -2deg;
-        transform: translateY(var(--drop));
-        animation-timing-function: ease-in-out;
-    }
-    22% {
-        rotate: 9deg;
-        transform: translateY(var(--drop));
-        animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
-    }
-    55% {
-        rotate: -16deg;
-        transform: translate(26px, calc(var(--drop) / 2));
-        animation-timing-function: cubic-bezier(0.3, 0.2, 0.8, 0.8);
-    }
-    88% {
-        rotate: -9deg;
-        transform: translate(-8px, 0);
-        animation-timing-function: ease-out;
-    }
+.step-2 .badge,
+.step-3 .badge {
+    background: var(--color-green-100);
+    color: var(--color-green-800);
 }
 
-/* 紙飛行機 */
-.flight {
-    position: absolute;
-    z-index: 1;
-    inset: 0;
-    overflow: hidden;
-    pointer-events: none;
+.question ul { padding: 0.5em; }
+
+.question li {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    padding: 0.25em 0.6em;
+    border-radius: 4px;
+    transition: background 0.3s, box-shadow 0.3s;
 }
 
-.flight > svg {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
+.question .chosen {
+    background: var(--color-green-50);
+    box-shadow: inset 0 0 0 1px var(--color-green-300);
+    font-weight: 600;
 }
 
-.flight :deep(circle) {
-    fill: oklch(76% 0.11 88);
-    opacity: 0;
-}
-
-.failed .flight :deep(circle) {
-    fill: oklch(64% 0.16 25);
-}
-
-.plane {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100px;
-    margin: -38px 0 0 -50px;
-    visibility: hidden;
-}
-
-.plane svg {
-    width: 100%;
-    overflow: visible;
-    transform: rotate(34deg); /* 絵の先は右上を向いている。右向きを 0 度にする */
-}
-
-/* スマホ：コードが上、ログインが下。条件は script の stacked とそろえる */
+/* スマホ：コードが上、ログインが下 */
 @media (max-width: 559px), (max-width: 760px) and (min-height: 561px) {
     .scene {
         grid-template-columns: minmax(0, 1fr);
@@ -530,31 +378,40 @@ onBeforeUnmount(() => {
     .line { grid-template-columns: 2.6em 1fr; }
     .line i { padding-right: 0.9em; }
 
-    .note {
-        right: 26px;
+    .question {
+        right: 16px;
         left: auto;
-        width: 210px;
+        width: 230px;
         font-size: 14px;
     }
 }
 
-/* 低い画面：行の途中で切れないように、下の薄い行を出さない */
+/* 低い画面：行の途中やカードの下が切れないように、下の薄い行と最後の選択肢を出さない */
 @container (max-height: 440px) {
-    .extra { display: none; }
+    .extra,
+    .question li:last-child {
+        display: none;
+    }
+
+    .question { font-size: 12px; }
     .line:first-child { margin-top: -1em; }
 }
 
+/* それでもカードが収まらない高さ（小さいスマホで、失敗の知らせが出たときなど）では、コードだけを見せる */
+@container (max-height: 295px) {
+    .question { display: none; }
+}
+
+/* 途中で止めたときは、残りの動きを見せずに、すぐ最後の形にする */
+.still :is(.marker, .value, .question, .question *) { transition: none; }
+
 @media (prefers-reduced-motion: reduce) {
-    .scene,
-    .fallen,
-    .busy.step-3 .asked {
-        animation: none;
-    }
+    .scene { animation: none; }
 
     .marker,
     .value,
-    .asked,
-    .answer {
+    .question,
+    .question * {
         transition: none;
     }
 }
