@@ -15,6 +15,7 @@ erDiagram
     projects ||--o{ karis : "持つ"
     imports ||--o{ karis : "初めて見つけた"
     imports ||--o{ kari_locations : "その回に見つけた目印"
+    imports |o--o{ kari_status_histories : "その回に変わった状態"
     karis ||--o{ kari_locations : "場所の記録"
     karis ||--o{ kari_status_histories : "状態の履歴"
     karis ||--o{ questions : "持つ"
@@ -98,6 +99,7 @@ erDiagram
         string to_status "後"
         string cause "import／question_sent／question_withdrawn／answered／manual"
         bigint changed_by FK "users（自動のときは空）"
+        bigint import_id FK "状態を変えた取込み（取込みで変わったときだけ）"
         text note "メモ（空でもよい）"
         datetime created_at "変えた日時"
     }
@@ -245,7 +247,7 @@ erDiagram
 | `project_user` | 主キー `(project_id, user_id)` | プロジェクトを作ったときに、作った人の行も作る |
 | `projects` | `unique(answer_token_hash)` | 回答 URL はプロジェクトに 1 つ。作ったときに入れる。2 列とも空にできるのは、列を足す前からある行（マイグレーションで作る）と、本番の切り替え中に前の版が作った行（詳細を開いたときに作る）のため |
 | `karis` | `unique(project_id, code)`、索引 `(project_id, status)` | 番号はプロジェクトの中で一意。`first_import_id` は空にできない（仮置きは必ず取込みから生まれる） |
-| `kari_status_histories` | 索引 `(kari_id, created_at)` | 状態を変える処理は 1 か所（例：`Kari::changeStatus()`）にまとめ、そこで必ず 1 行足す |
+| `kari_status_histories` | 索引 `(kari_id, created_at)` | 状態を変える処理は 1 か所（例：`Kari::changeStatus()`）にまとめ、そこで必ず 1 行足す。`import_id` は、`cause = import` のときに入れる。列を足す前からある行と、切り替え中に前の版が書いた行は、`import` でも空 |
 | `kari_locations` | 索引 `(import_id, kari_id)`。一意なし | 同じ取込みに同じ仮置きが 2 行ありうる（同じ番号が 2 か所＝`duplicate_code`） |
 | `questions` | `unique(answer_token_hash)` | 終わっていない質問（`draft`・`sent`）は仮置き 1 つにつき 1 つまで。DB の一意制約では書けないので、作る・送る API で仮置きの行をロックしてから確かめる（`lockForUpdate`）。`ai_request_id` は AI で作る・作り直すと新しい `ai_requests` に書き換え、失敗したときは変えない |
 | `answers` | `unique(question_id)` | 質問は 1 往復なので、二重登録は DB で止める。選択肢がその質問のものかは、B5 の入力チェックで確かめる |
@@ -283,7 +285,7 @@ erDiagram
 
 1. 取り込むたびに `imports` に 1 行足す。失敗しても行は残す（`status = failed`、`error_message` に理由）。
 2. GitHub から、取り込む人（`imported_by`）のトークンでリポジトリを読む（§7）。読んだコミットを `commit_sha` に入れる。コードを読み終えた後に取込みが失敗しても残す（どのコミットで失敗したかが分かるように。`docs/api.md` 5-7）。
-3. K1 の `markers` にある場所は、判定に関係なく `kari_locations` に `marker_present = true` で 1 行ずつ足す（同じ番号が 2 か所なら 2 行）。DB にない番号は `karis` を作る（`first_import_id` は今回、`status = unasked`、履歴に `cause = import`）。`karis.description` は最新で上書きする。
+3. K1 の `markers` にある場所は、判定に関係なく `kari_locations` に `marker_present = true` で 1 行ずつ足す（同じ番号が 2 か所なら 2 行）。DB にない番号は `karis` を作る（`first_import_id` は今回、`status = unasked`、履歴に `cause = import`・`import_id` は今回）。`karis.description` は最新で上書きする。
    - 列に入らない長さは、保存する前に切り詰める：`snippet`・`description` は 65,535 バイト（MySQL の TEXT。UTF-8 の文字の途中では切らない）、`file_path` は 1,024 字。`snippet_hash` は K1 が全文から作った物をそのまま入れるので、前回との突き合わせは全文で比べたのと同じになる（#113 のレビュー）。
    - 警告（`no_snippet`・`code` のある `invalid_format`）にしか出てこない新しい番号も、`karis` を作る（要確認を画面に出すため。`docs/marker.md` 6 章）。場所の行（`kari_locations`）は作らないので、API の `locations` は `[]` になる。
 4. 仮置きごとに、前回（その仮置きの `kari_locations` が最後に記録された取込み）と突き合わせる。**上から順に見て、最初に当てはまった判定にする。要確認は正常な突き合わせより先に見る**（`docs/marker.md` §6 の表と同じ順）。
@@ -301,7 +303,7 @@ erDiagram
 9. **回答の後に直ったか（X2 #44）**：取込みのたびに、`answered` の仮置きで、4 の判定が「目印ごと消えた」になったものだけを見る。
    - 基準：最後に `answered` になった時（`kari_status_histories` の `to_status = answered` の一番新しい行の `created_at`）より前の、最後に成功した取込み（`commit_sha` があるもの）。「修正済み」を取り消したときも `answered` になるので、取り消した時の取込みが新しい基準になる（同じ差分で、また「修正済み」に戻さない）。
    - 基準のコミットから今回のコミットまでの差分を、GitHub の compare API で聞く（取込みのジョブが、読み取り〈K1〉の後、DB のロックを持つ前に）。聞くのは、今回の取込みで目印が見つからなかった仮置きの基準だけ。同じコミットの基準はまとめて 1 回にし、1 回の取込みで 3 回まで（新しい基準から順に。取込みのジョブの時間切れに収まるように）。返事の `merge_base_commit` が基準のコミットのとき（基準から今回までの差分のとき）だけ使う。
-   - 基準の取込みの `marker_present = true` の場所（`file_path`・`line`）のどれかの行が、差分で消された・書き換えられていれば、`fixed` にし、履歴に `cause = import`・`changed_by` は空・`note` に理由を足す。
+   - 基準の取込みの `marker_present = true` の場所（`file_path`・`line`）のどれかの行が、差分で消された・書き換えられていれば、`fixed` にし、履歴に `cause = import`・`import_id` は今回・`changed_by` は空・`note` に理由を足す。
    - 自動では変えないとき：基準に目印が無い（回答の前に消えていた）／場所のファイルを消した・中身の差分が返らない（大きい・バイナリ）／差分のファイルが 300 以上（GitHub が切り詰める）／基準のコミットが今の履歴に無い（force push の後など。`merge_base_commit` が基準のコミットでない）／聞く回数の上限（3 回）を超えた基準／GitHub に聞けなかった。取込みそのものは失敗にしない。
    - 限界：仮置きの行をほかのファイルへ動かした・回答の後のリファクタリングで行を書き換えたときも、前の場所では書き換えに見えるので「修正済み」になる。違っていたら、開発者が 6-4 で取り消す。
    - 限界：行を直す取込みと、目印を消す取込みを分けると、目印を消した取込みでは 4 の判定が「目印だけ消えた」になるので、「修正済み」にならない。6-4 で取り消した後に本当に直しても、取り消した時の取込み（新しい基準）に目印が無ければ、「修正済み」にならない。どちらも、開発者が 6-4 で「修正済み」にする。
@@ -415,3 +417,4 @@ stateDiagram-v2
 | 2026-12-24 | PR #218 レビュー対応として、`docs/db.md` を実マイグレーション（一意制約 4 列 `grc_run_span_unique`、存在しない索引の削除、複合外部キー `(graph_run_id, node_id)`、`candidate_scan_status` 20 文字）に同期 |
 | 2026-12-24 | #231（#219 のサブ Issue）で、回答 URL を質問ごとからプロジェクトに 1 つへ変えた。`projects` に `answer_token`・`answer_token_hash` を足した（§1・§3・§6）。`questions.answer_token_hash` は残すが使わない。`answer_token_expires_at` は質問の期限として使い続ける |
 | 2026-12-25 | §4 の 6 に、K1 #212 で足した警告 `unsupported_file` の扱い（仮置きは作らず、読める場所に目印が無いときだけ要確認にする）を、§4 の 4・6 と §5 に書いた。列は変えない |
+| 2026-12-30 | `kari_status_histories` に、状態を変えた取込みの `import_id`（空でもよい）を足した（§1・§3・§4 の 3 と 9。#282）。取込みごとの「修正済みになった仮置き」の数を、日時からの推測ではなく、この列で数える。`import_id` が空の行は埋めないので、列を足す前の取込みの数は 0 になる |

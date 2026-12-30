@@ -24,6 +24,7 @@ class KariStatusHistoryFactory extends Factory
             'to_status' => KariStatus::Unasked,
             'cause' => KariStatusCause::Import,
             'changed_by' => null,
+            'import_id' => null,
             'note' => null,
         ];
     }

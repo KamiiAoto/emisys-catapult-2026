@@ -99,8 +99,9 @@ class Kari extends Model
      * 状態を変え、履歴を 1 行足す（必須条件1 履歴保持。docs/api.md 2 章）。状態を変えるときは必ずここを通す。
      * どの移り方が許されるか（409 にするか）は、呼ぶ側（6-4・7-4・7-6・8-2）が確かめる。
      * 呼ぶ側のトランザクションの中で呼ぶ（状態と履歴が片方だけ残らないように）。
+     * 取込みで変えるときは、その取込みを $import に渡す（取込みごとの「修正済み」の数に使う）。
      */
-    public function changeStatus(KariStatus $to, KariStatusCause $cause, ?User $by = null, ?string $note = null): KariStatusHistory
+    public function changeStatus(KariStatus $to, KariStatusCause $cause, ?User $by = null, ?string $note = null, ?Import $import = null): KariStatusHistory
     {
         $from = $this->status;
         $this->status = $to;
@@ -111,6 +112,7 @@ class Kari extends Model
             'to_status' => $to,
             'cause' => $cause,
             'changed_by' => $by?->getKey(),
+            'import_id' => $import?->getKey(),
             'note' => $note,
         ]);
     }
