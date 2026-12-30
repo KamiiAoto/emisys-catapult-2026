@@ -112,7 +112,7 @@ async function fetchAll({ keepSelection = false } = {}) {
             }
         }
         if (openLocationId !== null) {
-            // 開いた版が最新なら、ふつうに開いたときと同じく、次の取込みに自動で追従する
+            // 開いた版が最新なら、ふつうに開いたときと同じく、表示版を「最新（自動追従）」にする
             if (mapData.value?.is_latest_import) {
                 selectedImport.value = 'latest';
             }
