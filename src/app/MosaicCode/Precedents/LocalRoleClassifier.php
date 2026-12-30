@@ -417,6 +417,11 @@ final class LocalRoleClassifier
         if ($hasCriticalUnresolved) {
             $confidence = round($confidence * 0.85, 3);
         }
+        // 単一役割では他の役割と比較できず、票の集中は高信頼の根拠にならない。
+        $singleRole = count($distinctRoles) === 1;
+        if ($singleRole) {
+            $confidence = min($confidence, 0.69);
+        }
         $confidenceStatus = $confidence >= 0.70 ? 'high' : 'medium';
 
         $matchedFeatures = array_map(
@@ -441,7 +446,7 @@ final class LocalRoleClassifier
             'changed_from_baseline' => $top1Role !== $baselineRole,
             'changed_from_v1' => $top1Role !== $v1Result['predicted_role'],
             'training_count' => $totalDocs,
-            'reason' => sprintf(
+            'reason' => ($singleRole ? '教師事例が単一役割のため信頼度を抑えています。' : '').sprintf(
                 'AST構造特徴の組合せ（事例 %d 件・寄与特徴 %d 個・最高類似度 %.2f）から「%s」と推定しました。補助情報のみのため自動認定しません。',
                 $totalDocs,
                 count($topContribs),
@@ -479,6 +484,7 @@ final class LocalRoleClassifier
 
         $neighbors = [];
         $trainingCount = 0;
+        $trainingRoles = [];
 
         foreach ($precedents as $p) {
             $role = (string) ($p->getAttribute('value_role') ?? 'unknown');
@@ -486,6 +492,7 @@ final class LocalRoleClassifier
                 continue;
             }
             $trainingCount++;
+            $trainingRoles[$role] = true;
             $pVec = $this->featureExtractor->fromPrecedent($p);
             $sim = $this->cosineSimilarity($queryVec, $pVec);
             if ($sim < self::MIN_NEIGHBOR_SIMILARITY) {
@@ -550,7 +557,7 @@ final class LocalRoleClassifier
             'method' => self::LEGACY_METHOD,
             'predicted_role' => $top1,
             'role_label' => self::label($top1),
-            'confidence_status' => round(min(0.99, $bestSim * (0.5 + 0.5 * $top1Share)), 3) >= 0.72 ? 'high' : 'medium',
+            'confidence_status' => count($trainingRoles) > 1 && round(min(0.99, $bestSim * (0.5 + 0.5 * $top1Share)), 3) >= 0.72 ? 'high' : 'medium',
             'baseline_role' => $baselineRole,
         ];
     }
