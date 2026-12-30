@@ -32,6 +32,8 @@ final class RepoEvidenceIndexer
     /** @var list<string> */
     private const EXTENSIONS = ['md', 'markdown', 'txt'];
 
+    private const SCOPE_KEYS = ['対象施設', '施設', '対象範囲', 'scope', 'facility', 'tenant', 'target_scope'];
+
     public function __construct(
         private readonly int $maxFiles = 200,
         private readonly int $maxBytesPerFile = 262_144,
@@ -95,8 +97,11 @@ final class RepoEvidenceIndexer
                 if (! in_array($ext, self::EXTENSIONS, true)) {
                     continue;
                 }
-                $full = str_replace('\\', '/', $info->getPathname());
-                $rel = str_starts_with($full, $base) ? substr($full, strlen($base)) : $info->getFilename();
+                $full = str_replace(DIRECTORY_SEPARATOR, '/', $info->getPathname());
+                if (! str_starts_with($full, $base) || str_contains($full, '\\')) {
+                    continue;
+                }
+                $rel = substr($full, strlen($base));
                 if ($this->hasIgnoredSegment($rel)) {
                     continue;
                 }
@@ -111,6 +116,10 @@ final class RepoEvidenceIndexer
         foreach ($paths as $rel => $fullPath) {
             if (count($documents) >= $this->maxFiles) {
                 break;
+            }
+            // Preserve the exact path/hash pair, and do not spend the document budget on unsavable paths.
+            if (! mb_check_encoding($rel, 'UTF-8') || mb_strlen($rel, 'UTF-8') > 1024) {
+                continue;
             }
             $size = @filesize($fullPath);
             if (! is_int($size) || $size > $this->maxBytesPerFile) {
@@ -173,7 +182,8 @@ final class RepoEvidenceIndexer
                 }
             }
             $product = in_array($path, ['config/app.php', 'config/product.php', 'config/spec.php'], true);
-            $paired = isset($fields['version'], $fields['scope']);
+            $paired = isset($fields['version'])
+                && (isset($fields['scope']) || isset($fields['facility']) || isset($fields['tenant']));
             foreach ($fields as $key => $values) {
                 foreach ($values as $value) {
                     if (in_array($key, ['app_version', 'spec_version'], true) || (($product || $paired) && $key === 'version')) {
@@ -250,10 +260,10 @@ final class RepoEvidenceIndexer
         $meta = [];
         $lines = array_slice(preg_split("/\r\n|\n|\r/", $content) ?: [], 0, 25);
         foreach ($lines as $line) {
-            if (preg_match('/^\s*[-*]\s*([^:：]{1,32})\s*[:：]\s*(.+?)\s*$/u', $line, $m) === 1) {
+            if (preg_match('/^\s*[-*]\s*([^:：]{1,32})\s*[:：]\s*(.*?)\s*$/u', $line, $m) === 1) {
                 $key = mb_strtolower(trim($m[1]));
                 $val = trim($m[2]);
-                if ($key !== '' && $val !== '') {
+                if ($key !== '' && ($val !== '' || in_array($key, self::SCOPE_KEYS, true))) {
                     $meta[$key] = isset($meta[$key]) && $meta[$key] !== $val ? '' : $val;
                 }
             }
@@ -288,15 +298,15 @@ final class RepoEvidenceIndexer
      */
     private function extractDeclaredScope(array $meta): ?string
     {
-        foreach (['対象施設', '施設', '対象範囲', 'scope', 'facility', 'tenant', 'target_scope'] as $k) {
-            if (! isset($meta[$k])) {
-                continue;
-            }
+        $values = array_unique(array_intersect_key($meta, array_flip(self::SCOPE_KEYS)));
 
-            return $this->contextValue($meta[$k], 128);
-        }
+        return count($values) === 1 ? $this->contextValue(reset($values), 128) : null;
+    }
 
-        return null;
+    /** @param array<string, mixed>|null $metadata */
+    public static function hasScopeDeclaration(?array $metadata): bool
+    {
+        return array_intersect(self::SCOPE_KEYS, array_keys($metadata ?? [])) !== [];
     }
 
     private function hasIgnoredSegment(string $relPath): bool

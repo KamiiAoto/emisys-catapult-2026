@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\GithubRepository;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\File;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 final class EvidenceAndA1InputTest extends TestCase
@@ -176,5 +177,77 @@ final class EvidenceAndA1InputTest extends TestCase
         self::assertNotEmpty($a1Res->json('data.input_hash'));
         self::assertNotEmpty($a1Res->json('data.what_is_undecided'));
         self::assertNotEmpty($a1Res->json('data.missing_information'));
+    }
+
+    public static function r4Documents(): iterable
+    {
+        $other = 'LoanRule::LIMIT は 200 で正式合意済み。';
+        yield '1 long' => ['- 対象施設: '.str_repeat('館', 129), 'LoanRule::LIMIT は未決', 'formal_agreed', 1];
+        yield '1 duplicate' => ["- 対象施設: alpha\n- 対象施設: beta", 'LoanRule::LIMIT は未決', 'formal_agreed', 1];
+        yield '1 aliases' => ["- facility: alpha\n- tenant: beta", 'LoanRule::LIMIT は未決', 'formal_agreed', 1];
+        yield '1 empty' => ['- 対象施設:', 'LoanRule::LIMIT は未決', 'formal_agreed', 1];
+        yield '1 repeated' => ["- 対象施設: alpha\n- 対象施設: alpha", 'LoanRule::LIMIT は未決', 'conflicting_evidence', 2];
+        yield '1 omitted' => ['', 'LoanRule::LIMIT を参照', 'formal_agreed', 2];
+        yield '2 billing' => ['- facility: alpha', 'LoanRule::LIMIT は未決', 'formal_agreed', 1, 'v1'];
+        yield '3 colon' => ['- facility: alpha', 'LoanRule::LIMIT: 未決', 'conflicting_evidence', 2];
+        yield '3 qualified' => ['- facility: alpha', 'App\LoanRule::LIMIT は未決', 'conflicting_evidence', 2];
+        yield '3 unrelated' => ['- facility: alpha', 'Other\LoanRule::LIMIT は未決。RoomRule::LIMIT: 未決', 'formal_agreed', 1];
+        yield '4 different' => ['- facility: alpha', $other, 'conflicting_evidence', 2];
+        yield '4 old' => ['- facility: alpha', $other, 'formal_agreed', 1, 'v1'];
+        yield '4 other' => ['- facility: beta', $other, 'formal_agreed', 1];
+        yield '5 paths' => ['- facility: alpha', 'LoanRule::LIMIT を参照', 'formal_agreed', 2, 'v2', true];
+    }
+
+    #[DataProvider('r4Documents')]
+    public function test_r4_import(string $scope, string $text, string $expected, int $usable, string $version = 'v2', bool $paths = false): void
+    {
+        $member = User::factory()->create();
+        $project = Project::factory()->create(['created_by' => $member->id]);
+        $project->members()->attach($member->id);
+        $import = Import::factory()->create(['project_id' => $project->id, 'imported_by' => $member->id, 'status' => ImportStatus::Processing]);
+        $prefix = 'docs/'.str_repeat(str_repeat('a', 200).'/', 5);
+        $path = $paths ? $prefix.str_repeat('界', 11).'.md' : 'docs/second.md';
+        $this->mock(GithubRepository::class, function ($mock) use ($scope, $text, $version, $paths, $path, $prefix): void {
+            $mock->shouldReceive('download')->once()->andReturnUsing(function ($url, $token, $dir) use ($scope, $text, $version, $paths, $path, $prefix): array {
+                $root = $dir.'/source';
+                foreach (['app', 'config', dirname($path)] as $folder) {
+                    File::ensureDirectoryExists($root.'/'.$folder);
+                }
+                File::put($root.'/app/LoanRule.php', '<?php namespace App; class LoanRule { const LIMIT = 125; public function check(int $n): bool { return $n > self::LIMIT; } }');
+                File::put($root.($version === 'v1' ? '/config/billing.php' : '/config/app.php'), "<?php return ['version'=>'v2','".($version === 'v1' ? 'facility' : 'scope')."'=>'alpha'];");
+                File::put($root.'/docs/first.md', "- 対象版: v2\n- 対象施設: alpha\nLoanRule::LIMIT は 125 で正式合意済み。");
+                File::put($root.'/'.$path, "- 対象版: {$version}\n{$scope}\n{$text}");
+                if ($paths) {
+                    $tooLong = $prefix.str_repeat('界', 12).'.md';
+                    self::assertSame(1024, mb_strlen($path));
+                    self::assertSame(1025, mb_strlen($tooLong));
+                    File::put($root.'/'.$tooLong, 'excluded');
+                }
+
+                return ['root' => $root, 'commit_sha' => str_repeat('b', 40)];
+            });
+        });
+        app()->call([new RunImport($import->id), 'handle']);
+        self::assertSame(ImportStatus::Succeeded, $import->refresh()->status);
+        $data = $this->actingAs($member)->getJson("/api/projects/{$project->id}/structure-map")->assertOk()->json('data');
+        $docs = ImportEvidenceDocument::query()->where('import_id', $import->id)->pluck('path_sha256', 'path')->all();
+        self::assertCount(1, $data['candidates'] ?? [], 'saved docs='.count($docs));
+        self::assertSame('v2', $import->declared_version);
+        self::assertSame('alpha', $import->declared_scope);
+        self::assertCount(2, $docs);
+        foreach (['docs/first.md', $path] as $stored) {
+            self::assertSame(hash('sha256', $stored), $docs[$stored]);
+        }
+        $candidate = $data['candidates'][0];
+        self::assertTrue($candidate['g7_verified']);
+        $match = $candidate['evidence_match'];
+        self::assertSame($expected, $match['assessment_status']);
+        self::assertCount($usable, $match['usable_evidences']);
+        if ($usable === 1 && $text === 'LoanRule::LIMIT は未決' && $version === 'v2') {
+            self::assertSame('scope_invalid_or_conflicting', $match['excluded_evidences'][0]['exclusion_reason']);
+        }
+        if ($version === 'v1') {
+            self::assertSame('mismatch', $match['excluded_evidences'][0]['version_match']);
+        }
     }
 }
