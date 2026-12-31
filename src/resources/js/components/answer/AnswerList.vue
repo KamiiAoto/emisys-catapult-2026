@@ -2,7 +2,7 @@
 // 回答ページの中身（#287）。質問を期限ごとにまとめ、行を押すとその場で開いて答える。答えた分は、下のバーからまとめて送る。
 // 出すのは質問文・選択肢・期限だけ。仮置きの理由やほかの候補は出さない（AI が質問文と選択肢に入れてある＝2026-12-08 の決定）
 import { computed, nextTick, reactive, ref, watch } from 'vue';
-import { isDead, stateOf, useAnswers } from '../../composables/useAnswers';
+import { isDead, isUnknown, stateOf, useAnswers } from '../../composables/useAnswers';
 import BaseButton from '../ui/BaseButton.vue';
 import UiIcon from '../ui/UiIcon.vue';
 import AnswerQuestion from './AnswerQuestion.vue';
@@ -90,7 +90,7 @@ const failures = computed(() => tried.value.filter((q) => q.err));
 const failed = computed(() => failures.value.length > 0);
 const message = computed(() => {
     const ok = tried.value.filter((q) => q.sent).length;
-    const unknown = failures.value.filter((q) => q.err === 'unknown').length;
+    const unknown = failures.value.filter(isUnknown).length;
     const refused = failures.value.length - unknown;
     if (ok && !failed.value && !answerable.value.length) {
         return '回答を送信しました。ご協力ありがとうございました。';
