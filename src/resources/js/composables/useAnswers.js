@@ -3,8 +3,8 @@
 // 質問 1 つの中身：
 //   id・body・options・expiresAt … 8-1 の質問
 //   optionId・text … お客様の答え（書きかけ）
-//   err … 送れない理由（WHY のどれか。無ければ空）。unsure … 前に送った答えの返事が無く、届いたか分からないか
-//   edited … 届いたか分からない答えを、その後で書き換えたか
+//   err … 送れない理由（WHY のどれか。無ければ空）
+//   unsure … 送ったが返事が無く、届いたか分からない物（{ answer, name }）。違う答えかお名前で送り直すと増える
 //   sent … 送れた答え（8-2 の返事）。まだなら null
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api } from '../api/client';
@@ -27,9 +27,18 @@ const WHY = {
 const GONE = ['expired', 'answered', 'closed'];
 const DEAD = [...GONE, 'unknown', 'link'];
 
-export const whyText = (question) => WHY[question.err] ?? '';
-export const isDead = (question) => DEAD.includes(question.err);
+// 届いたか分からない答えを、その後で書き換えていたとき。書き換えた答えは届いていない
+const EDITED_WHY = 'この質問には、すでに回答が届いています。変更後の内容は送信されていません。開発担当者にご確認ください。';
+
+// 答えの中身。前に送った物と同じかを比べる
+const answerOf = (question) => JSON.stringify([question.optionId, serverTrim(question.text)]);
 export const hasAnswer = (question) => question.optionId !== null || serverTrim(question.text) !== '';
+// 送った答えが届いたかどうか分からず、それと違う答えに書き換えてもいないか。
+// 違う答えに書き換えていれば、その答えは届いていないと分かる。答えを消しただけなら、書き換えた答えは無い
+export const isUnknown = (question) => question.err === 'unknown'
+    && (!hasAnswer(question) || question.unsure.some((sent) => sent.answer === answerOf(question)));
+export const whyText = (question) => (question.err === 'unknown' && !isUnknown(question) ? EDITED_WHY : WHY[question.err] ?? '');
+export const isDead = (question) => DEAD.includes(question.err);
 
 // 書いた答えを、文にする（もう答えられない質問で見せる）
 export function answerText(question) {
@@ -77,23 +86,28 @@ export function useAnswers(token) {
             optionId: q.options.some((o) => o.id === draft.optionId) ? draft.optionId : null,
             text: typeof draft.body === 'string' ? draft.body : '',
             err: '',
-            unsure: false,
-            edited: false,
+            unsure: [],
             sent: null,
         };
     }
 
     // もう一度送れる理由（net・busy・invalid）と、リンクが無い理由（link）を付ける。
     // 429（busy）は受け付けられなかっただけなので、前に送った答えが届いたか分からないことは変わらない
-    function markRetry(question, err) {
-        question.unsure = err === 'net' || (err === 'busy' && question.unsure);
-        question.edited = err !== 'net' && question.edited;
+    function markRetry(question, err, name) {
+        if (err === 'net') {
+            const answer = answerOf(question);
+            if (!question.unsure.some((sent) => sent.answer === answer && sent.name === name)) {
+                question.unsure.push({ answer, name });
+            }
+        } else if (err !== 'busy') {
+            question.unsure = [];
+        }
         question.err = err;
     }
 
     // サーバが返した理由（8-1・8-2）を付ける
     function markGone(question, reason) {
-        question.err = reason === 'answered' && question.unsure ? 'unknown' : reason;
+        question.err = reason === 'answered' && question.unsure.length ? 'unknown' : reason;
     }
 
     function markSent(question, sent) {
@@ -127,7 +141,7 @@ export function useAnswers(token) {
 
     // 答えを書き換える（change は { optionId } か { text }）。前に送れなかった理由は消す
     function write(question, change) {
-        Object.assign(question, change, { err: '', edited: question.unsure });
+        Object.assign(question, change, { err: '' });
         if (!hasAnswer(question)) {
             drafts.remove(question.id);
             return;
@@ -155,38 +169,39 @@ export function useAnswers(token) {
         }
     }
 
-    function markFailed(question, e) {
+    function markFailed(question, e, name) {
         if (e.status === 410) {
             markGone(question, GONE.includes(e.body?.reason) ? e.body.reason : 'closed');
             return;
         }
-        markRetry(question, { 404: 'link', 422: 'invalid', 429: 'busy' }[e.status] ?? 'net');
+        markRetry(question, { 404: 'link', 422: 'invalid', 429: 'busy' }[e.status] ?? 'net', name);
     }
 
     // 答えた質問を 1 つずつ送り、送ろうとした質問を返す。1 つが受け付けられなくても、残りは送る。
     // 通信が切れたとき（状態コードが 0）と、回数の上限を超えたとき（429）は、続けても送れないので、そこで止める
-    async function send(name) {
+    async function send(typedName) {
         sending.value = true;
+        const name = serverTrim(typedName);
         const list = ready.value;
         // 止めた理由（net・busy）
         let stopped = '';
         // 届いたか分からない答えがあるか（返事が無い・途中のサーバの失敗）
         let unsure = false;
-        // そのうち、今回初めて送った物
+        // そのうち、どの送信が届いていても、答えもお名前も今の物と同じ質問（違う物でも送っていれば入れない）
         const lost = [];
         for (const question of list) {
-            const first = !question.unsure;
             if (stopped) {
                 // 送っていないので、届いたか分からない物（unsure）にはしない
                 question.err = stopped;
                 continue;
             }
             try {
-                await sendOne(question, serverTrim(name));
+                await sendOne(question, name);
             } catch (e) {
-                markFailed(question, e);
-                unsure ||= question.unsure;
-                if (first && question.unsure) {
+                markFailed(question, e, name);
+                const { length } = question.unsure;
+                unsure ||= length > 0;
+                if (question.err === 'net' && length === 1) {
                     lost.push(question);
                 }
                 if (!e.status || e.status === 429) {

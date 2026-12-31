@@ -1,7 +1,7 @@
 <script setup>
 // 回答ページの質問 1 つ：一覧の行と、押すと下に開く回答の欄。もう答えられない質問は、理由と書いた答えだけを出す
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
-import { answerText, stateOf, whyText } from '../../composables/useAnswers';
+import { answerText, isUnknown, stateOf, whyText } from '../../composables/useAnswers';
 import { formatDeadline } from '../../utils/datetime';
 import StatusBadge from '../ui/StatusBadge.vue';
 import UiIcon from '../ui/UiIcon.vue';
@@ -29,18 +29,23 @@ const field = computed(() => (props.question.options.length ? 'その他・補�
 const formEl = ref(null);
 const textEl = ref(null);
 
-// 欄を、書いた分だけ縦に伸ばす。画面の幅が変わったとき（スマホを横にしたときなど）も合わせ直す
+// 欄を、書いた分だけ縦に伸ばす。画面の幅が変わったとき（スマホを横にしたときなど）も合わせ直す。
+// 高さを測る間は欄が 1 行に縮む。ページの終わり近くでは、その間に画面の位置がずれるので、元に戻す
 function grow() {
     const el = textEl.value;
     if (el) {
+        const { scrollX, scrollY } = window;
         el.style.height = 'auto';
         el.style.height = `${el.scrollHeight}px`;
+        window.scrollTo(scrollX, scrollY);
     }
 }
 const observer = new ResizeObserver(grow);
 watch(textEl, (el) => {
     observer.disconnect();
     if (el) {
+        // 監視の最初の知らせは後から届く。親が欄の高さを測る前に（AnswerList の showPanel）、先に伸ばしておく
+        grow();
         observer.observe(el);
     }
 }, { flush: 'post' });
@@ -198,7 +203,7 @@ async function clear(event) {
             <!-- もう答えられない質問。書いた答えは、控えられるように残す -->
             <div v-else-if="answerText(question)">
                 <p class="text-sm font-semibold">
-                    {{ question.err === 'unknown' && !question.edited ? '入力した内容' : '送信されていない内容' }}
+                    {{ isUnknown(question) ? '入力した内容' : '送信されていない内容' }}
                 </p>
                 <p class="mt-1 whitespace-pre-line">
                     {{ answerText(question) }}
