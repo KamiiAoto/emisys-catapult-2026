@@ -4,6 +4,7 @@ namespace Tests\Feature\Auth;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\Concerns\AssertsApiExample;
 use Tests\TestCase;
 
@@ -60,5 +61,18 @@ class SessionTest extends TestCase
             ->assertNoContent();
 
         $this->assertGuest('web');
+    }
+
+    public function test_期限の切れたセッションが残っていても_頼みの中では片付けない(): void
+    {
+        // 片付けると、同じ時に来た別の頼みとぶつかって、まれに 500 になる（#250。config/session.php の lottery）。
+        // lottery は [当たりの数, 何回のうち]。「何回のうち」を 1 にして、当たりがあれば必ず片付ける形で試す（たまたま通るのを防ぐ）
+        config(['session.driver' => 'database', 'session.lottery.1' => 1]);
+        DB::table('sessions')->insert(['id' => 'expired', 'payload' => '', 'last_activity' => 0]);
+
+        $this->get('/sanctum/csrf-cookie')->assertNoContent();
+
+        // 期限の切れた行と、今の頼みが足した行。片付けていれば 1 行になる
+        $this->assertDatabaseCount('sessions', 2);
     }
 }
