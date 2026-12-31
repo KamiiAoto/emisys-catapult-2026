@@ -1053,7 +1053,7 @@ function impactOutcomeLabel(outcome) {
                 </div>
             </div>
 
-            <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
                     <div class="text-[11px] font-bold text-slate-500">
                         対象版
@@ -1221,7 +1221,7 @@ function impactOutcomeLabel(outcome) {
 
                 <div
                     ref="canvasRef"
-                    class="relative flex min-h-[460px] flex-1 items-start justify-center overflow-auto bg-slate-50 p-3"
+                    class="relative flex min-h-[460px] flex-1 items-start justify-center-safe overflow-auto bg-slate-50 p-3"
                     style="background-image: radial-gradient(#cbd5e1 0.8px, transparent 0.8px); background-size: 18px 18px;"
                 >
                     <p
