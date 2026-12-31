@@ -10,6 +10,8 @@ use App\Ai\QuestionGenerator;
 use App\Ai\QuestionGeneratorFactory;
 use App\Ai\QuestionPrompt;
 use App\Ai\Structured\CompactV31QuestionPromptBuilder;
+use App\Ai\Structured\DecisionSpecBuilder;
+use App\Ai\Structured\QuestionPurposeRouter;
 use App\Ai\ValidatedQuestionGenerator;
 use App\Enums\AiRequestStatus;
 use App\Enums\ImportStatus;
@@ -25,6 +27,7 @@ use App\Services\GithubRepository;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\Concerns\UsesAnswerLink;
 use Tests\TestCase;
@@ -503,5 +506,171 @@ final class PrDDecisionFlowPortTest extends TestCase
         ]);
         $aiReqs = AiRequest::query()->where('kari_id', $openKariId)->get();
         self::assertNotEmpty($aiReqs);
+    }
+
+    public static function bridgeCases(): iterable
+    {
+        yield 'old only' => [false, 'v1', 'alpha', '200', 'insufficient_evidence'];
+        yield 'foreign only' => [false, 'v2', 'beta', '200', 'insufficient_evidence'];
+        yield 'old plus current' => [true, 'v1', 'alpha', '200', 'formal_agreed'];
+        yield 'foreign plus current' => [true, 'v2', 'beta', '200', 'formal_agreed'];
+        yield 'same value' => [true, 'v2', 'alpha', '125', 'formal_agreed'];
+        yield 'different value' => [true, 'v2', 'alpha', '200', 'conflicting_evidence'];
+    }
+
+    public static function conflictDescriptions(): iterable
+    {
+        yield 'agreed adoption' => ['貸出件数の上限は正式合意済み'];
+        yield 'technical adoption' => ['貸出件数の上限は純粋な技術パラメータ'];
+        yield 'unclear target' => ['対象不明の貸出件数の上限', false, true];
+        yield 'technical marker' => ['貸出件数の上限は純粋な技術パラメータ', true];
+    }
+
+    #[DataProvider('conflictDescriptions')]
+    public function test_conflict_priority(string $description, bool $marked = false, bool $unclear = false): void
+    {
+        $this->checkBridge(true, 'v2', 'alpha', '200', 'conflicting_evidence', $description, $marked, $unclear);
+    }
+
+    #[DataProvider('bridgeCases')]
+    public function test_r4_bridge(bool $current, string $version, string $scope, string $value, string $expected): void
+    {
+        $this->checkBridge($current, $version, $scope, $value, $expected, '貸出件数の上限');
+    }
+
+    public static function referenceScopes(): iterable
+    {
+        yield 'scope omitted' => [null];
+        yield 'common scope' => ['common'];
+        yield 'shared scope' => ['shared'];
+    }
+
+    #[DataProvider('referenceScopes')]
+    public function test_reference_scope_cannot_establish_agreement(?string $scope): void
+    {
+        $this->checkBridge(false, 'v2', $scope, '125', 'insufficient_evidence', '貸出件数の上限');
+    }
+
+    public function test_adoption_alone_cannot_establish_agreement(): void
+    {
+        $this->checkBridge(false, 'v2', 'alpha', null, 'insufficient_evidence', '貸出件数の上限は正式合意済み');
+    }
+
+    public function test_marker_alone_cannot_establish_agreement(): void
+    {
+        $this->checkBridge(false, 'v2', 'alpha', null, 'insufficient_evidence', '貸出件数の上限は正式合意済み', marked: true);
+    }
+
+    private function checkBridge(bool $current, string $version, ?string $scope, ?string $value, string $expected, string $description, bool $marked = false, bool $unclear = false): void
+    {
+        Http::preventStrayRequests();
+        config(['ai.prompt_mode' => 'structured', 'ai.provider' => 'groq', 'ai.api_key' => 'fake', 'ai.model' => 'fake']);
+        $member = User::factory()->create();
+        $project = Project::factory()->create(['created_by' => $member->id]);
+        $project->members()->attach($member->id);
+        $root = storage_path('framework/testing/r4-'.uniqid());
+        try {
+            foreach (['app', 'config', 'docs'] as $dir) {
+                File::ensureDirectoryExists("$root/$dir");
+            }
+            $marker = $marked ? "// KARI(Q-001): $description\n" : '';
+            File::put("$root/app/LoanRule.php", "<?php namespace App; class LoanRule {\n".$marker."public const LIMIT = 125;\n".'public function check(int $n): bool { return $n > self::LIMIT; } }');
+            File::put("$root/config/billing.php", "<?php return ['version'=>'v2','facility'=>'alpha'];");
+            if ($current) {
+                File::put("$root/docs/first.md", "- 対象版: v2\n- 対象施設: alpha\nLoanRule::LIMIT は 125 で正式合意済み。");
+            }
+            if ($value !== null) {
+                $facility = $scope === null ? '' : "- 対象施設: $scope\n";
+                File::put("$root/docs/second.md", "- 対象版: $version\n{$facility}LoanRule::LIMIT は $value で正式合意済み。");
+            }
+            $this->runFixtureImport($project, $member, $root, str_repeat('b', 40));
+        } finally {
+            File::deleteDirectory($root);
+        }
+        $url = "/api/projects/{$project->id}/structure-map";
+        $candidate = $this->actingAs($member)->getJson($url)->assertOk()->json('data.candidates.0');
+        self::assertSame($expected, $candidate['evidence_match']['assessment_status']);
+        if (! $marked) {
+            $this->postJson("$url/candidates/{$candidate['db_id']}/adopt", ['description' => $description])->assertCreated();
+        }
+        $kari = Kari::sole();
+        $ctx = KariInput::read($kari, true)->toAi->structuredInput;
+        self::assertSame($expected, $ctx['assessment_status']);
+        self::assertSame($candidate['evidence_match']['status_label'], $ctx['status_label']);
+        self::assertSame(! $marked, $ctx['adopted']);
+        self::assertSame($description, $ctx['evidences'][0]['quote']);
+        $route = (new QuestionPurposeRouter)->route($ctx);
+        $safety = ['requires_human_confirmation' => true, 'auto_confirmed' => false, 'auto_excluded' => false, 'sendable' => false];
+        foreach ($safety as $key => $required) {
+            self::assertSame($required, $route[$key], $key);
+        }
+        $hashInput = $ctx;
+        unset($hashInput['context_hash']);
+        self::assertSame(hash('sha256', serialize($hashInput)), $ctx['context_hash']);
+        if ($expected === 'insufficient_evidence') {
+            self::assertSame('developer_review_required', $route['purpose']);
+            self::assertContains('formal_spec_vs_tentative_unconfirmed', $ctx['missing_information']);
+            self::assertContains('decision_maker_confirmation_required', $ctx['missing_information']);
+            self::assertNotContains('human_confirmation_before_closing', $ctx['missing_information']);
+        }
+        if ($value === null) {
+            self::assertSame(['agreed'], array_column($ctx['evidences'], 'doc_stance'));
+        } elseif (in_array($scope, [null, 'common', 'shared'], true)) {
+            self::assertSame(['unclear', 'agreed'], array_column($ctx['evidences'], 'doc_stance'));
+            self::assertSame('docs/second.md', $ctx['evidences'][1]['path']);
+            self::assertSame([], $ctx['excluded_or_mismatched_evidences']);
+        } elseif ($version !== 'v2' || $scope !== 'alpha') {
+            self::assertNotContains('docs/second.md', array_column($ctx['evidences'], 'path'));
+            self::assertContains('docs/second.md', array_column($ctx['excluded_or_mismatched_evidences'], 'path'));
+        }
+        $conflict = $expected === 'conflicting_evidence';
+        if ($conflict) {
+            self::assertContains('decision_maker_confirmation_required', $ctx['missing_information']);
+            self::assertNotContains('human_confirmation_before_closing', $ctx['missing_information']);
+            self::assertNotContains('formal_spec_vs_tentative_unconfirmed', $ctx['missing_information']);
+        }
+        $generate = $conflict && ! $unclear;
+        self::assertSame($generate, $route['generate_customer_question']);
+        $spec = (new DecisionSpecBuilder)->build($ctx);
+        self::assertSame($expected, $spec['assessment_status']);
+        self::assertSame($generate ? 'use_ai' : 'developer_only', $spec['route_mode']);
+        self::assertSame($ctx['context_hash'], $spec['context_hash']);
+        if ($unclear) {
+            self::assertSame('developer_review_required', $route['purpose']);
+        }
+        Http::fake(function ($request) {
+            $payload = $request['messages'][1]['content'];
+            self::assertStringContainsString('正式な値・単位・適用範囲', $payload);
+
+            return Http::response(['choices' => [['message' => ['content' => json_encode([
+                'outcome' => 'question_needed', 'draft_question' => '貸出件数の上限の正式な値・単位・適用条件を教えてください。', 'suggested_options' => [], 'warnings' => [], 'no_question_reason' => null,
+            ], JSON_THROW_ON_ERROR)]]]]);
+        });
+        $res = $this->postJson("/api/karis/{$kari->id}/questions/generate");
+        if (! $generate) {
+            $res->assertOk()->assertJsonPath('ai_status', 'no_question');
+            Http::assertNothingSent();
+
+            return;
+        }
+        $draft = $res->assertCreated()->assertJsonPath('data.generation_source', 'ai_v3_1')
+            ->assertJsonPath('data.status', 'draft')->assertJsonPath('data.ai_stale', false)
+            ->assertJsonPath('data.decision_spec.route_mode', 'use_ai')
+            ->assertJsonPath('data.decision_spec.assessment_status', $expected)
+            ->assertJsonPath('data.decision_spec.context_hash', $ctx['context_hash'])->json('data');
+        self::assertStringContainsString('正式な値・単位・適用条件', $draft['body']);
+        Http::assertSentCount(1);
+
+        // 入力指紋は現行のまま、保存済み草案の文脈だけ古い場合も送信禁止。
+        $request = AiRequest::sole();
+        $response = $request->response;
+        $response['decision_spec']['context_hash'] = hash('sha256', 'previous-context');
+        $request->update(['response' => $response]);
+        $url = "/api/questions/{$draft['id']}";
+        $version = $this->getJson($url)->assertOk()->assertJsonPath('data.ai_stale', true)
+            ->assertJsonPath('data.requires_regeneration', true)->json('data.draft_version');
+        $this->postJson($url.'/send', ['draft_version' => $version, 'accept_stale' => true])
+            ->assertConflict()->assertJsonPath('reason', 'ai_stale');
+        $this->getJson($url)->assertJsonPath('data.status', 'draft');
     }
 }

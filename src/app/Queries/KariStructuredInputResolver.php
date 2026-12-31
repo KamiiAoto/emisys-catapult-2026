@@ -247,16 +247,20 @@ final class KariStructuredInputResolver
 
         $combinedUsable = array_merge([$primaryEvidence], $evidenceResult['usable_evidences']);
         $stances = array_column($combinedUsable, 'doc_stance');
+        // 個別の合意表現は競合検出にのみ使用し、正式合意には版・範囲を照合した Matcher の判定を使う。
         $hasAgreed = in_array('agreed', $stances, true);
         $hasUndecided = in_array('undecided', $stances, true);
-        $hasConflict = in_array('conflicting', $stances, true);
-        if (in_array('technical_non_spec', $stances, true)) {
-            $assessmentStatus = 'technical_non_spec';
-        } elseif ($hasConflict || ($hasAgreed && $hasUndecided)) {
+        // 同一対象の異値合意は文書ごとの stance だけでは復元できない。
+        $hasConflict = $evidenceResult['assessment_status'] === 'conflicting_evidence'
+            || in_array('conflicting', $stances, true)
+            || ($hasAgreed && $hasUndecided);
+        if ($hasConflict) {
             $assessmentStatus = 'conflicting_evidence';
+        } elseif (in_array('technical_non_spec', $stances, true)) {
+            $assessmentStatus = 'technical_non_spec';
         } elseif ($hasUndecided) {
             $assessmentStatus = 'undecided';
-        } elseif ($hasAgreed) {
+        } elseif ($evidenceResult['assessment_status'] === 'formal_agreed') {
             $assessmentStatus = 'formal_agreed';
         } else {
             $assessmentStatus = 'insufficient_evidence';
