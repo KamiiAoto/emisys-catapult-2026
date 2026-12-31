@@ -27,6 +27,7 @@
 | [`projects/answer-link.json`](../src/resources/api-examples/projects/answer-link.json) | 5-8 お客様用の回答リンクを作り直す |
 | [`projects/structure-map.json`](../src/resources/api-examples/projects/structure-map.json) | 5-9 プロジェクト全体のコード構造マップ（生成済み `succeeded`） |
 | [`projects/structure-map-not-imported.json`](../src/resources/api-examples/projects/structure-map-not-imported.json) | 5-9 プロジェクト全体のコード構造マップ（未取込み `not_imported`） |
+| [`projects/structure-map-a1-input.json`](../src/resources/api-examples/projects/structure-map-a1-input.json) | 5-10 候補に対する構造化 A1 入力（読取り専用） |
 | [`members/store.json`](../src/resources/api-examples/members/store.json) | 5-4 メンバーを足す |
 | [`imports/store.json`](../src/resources/api-examples/imports/store.json) | 5-5 取り込む（受け付けた直後） |
 | [`imports/index.json`](../src/resources/api-examples/imports/index.json) | 5-6 取込みの履歴 |
@@ -234,6 +235,7 @@ K3 で決めたこと（#31）：
 | お客様の回答フォーム | F6 #19 | `GET /api/answer`・`POST /api/answer/questions/{question}` | B5 #24・B6 #25・#231・#244 |
 | コード構造グラフ | F4 #17（部品は G5 #39） | `GET /api/karis/{kari}/graph` | G5 #39 |
 | コード構造マップ（全体） | `StructureMapPage.vue` | `GET /api/projects/{project}/structure-map` | PR #218（G3/G5） |
+| 候補の構造化 A1 入力 | — | `GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input` | PR-A（G3統合候補・根拠照合） |
 
 ---
 
@@ -413,6 +415,16 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
   - **ノード型**：`FILE` / `CLASS` / `FUNCTION` / `METHOD`。`FUNCTION` の `displayName` は `<関数名>()`。複数クラス・トップレベル関数のみのファイルも全ノードを返す。
   - **G8 逆方向影響可能性（`backward_impact`）**：各 `nodes[]` と `karis[]` に、既存 `App\MosaicCode\Graph\Traversal\GraphExplorer` を保存済みグラフへ適用した逆方向 `CALLS` 到達性結果を付与する。`call_direction: "caller_to_callee"`（呼出方向：呼出元 → 呼出先）と `impact_direction: "callee_to_caller"`（影響方向：被呼出側変更 → 呼出元）を明示的に分離する。
   - **`Q-004` → `Q-005`（C4 例）**：`CancellationPolicy::fee()` が `$this->canCancel()` を呼ぶため、`CALLS` 辺は `fee() → canCancel()`。`Q-004`（`canCancel()`）の `backward_impact.impacted_karis` には `Q-005`（`fee()`, `depth: 1`）が含まれる。
+  - **PR-A 拡張（G3 統合候補・根拠文書照合）**：`candidates[]` に由来・経由変数・比較式・根拠状態（`db_id` / `match_kind` / `origin_info` / `via` / `comparison` / `evidence_status` / `uncertainty_reason` / `evidence_match`）を追加した。`declared_context` と `counts.candidate_by_kind`・`counts.candidate_by_assessment` も返す。設定ファイルの由来確認（`config_origin_check`）は G7 の PHP コード位置検証とは独立して扱う。既定の解析範囲は `#218` と同じく **`app/*.php`** のまま維持し、階層付き `app/**/*.php` は `GRAPH_ALLOW_NESTED_APP_PHP=true`（`config('graph.allow_nested_app_php')`）のオプトインで有効化する。
+
+### 5-10. 候補の構造化 A1 入力　`GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input`
+
+指定した G7 検証済み候補（`graph_review_candidates.id`）について、同一取込み版の根拠文書（`import_evidence_documents`）と保存済みグラフの呼出関係から構造化 A1 入力 JSON を返す。**読取り専用であり、外部 AI API は呼び出さず、候補を自動確定しない（`external_ai_called: false`・`auto_confirmed: false`）。**
+
+- 権限：プロジェクトのメンバーのみ（`ProjectPolicy::view`。未ログインは 401、非メンバーは 403、存在しないプロジェクトは 404）。
+- 対象候補がこのプロジェクトに属さない場合、または G7 検証未通過の場合は 422（`errors.candidate`）。
+- 返る（200）：[`projects/structure-map-a1-input.json`](../src/resources/api-examples/projects/structure-map-a1-input.json)
+- PR-A 時点では参考事例検索（PR-B）は未接続のため、`reference_precedents.status` は常に `"no_match"` を返す。
 
 ---
 
@@ -806,6 +818,7 @@ AI を使わずに下書きを作る。
 | 2026-12-25 | #244（O3 #36 のサブ Issue）で、回答リンクの文字をサーバのアクセスログに残さないようにした。`answer_url` を `/answer/{token}` から `/answer#文字` に、8-1 を `GET /api/answer`、8-2 を `POST /api/answer/questions/{question}` に変え、文字は `X-Answer-Token` ヘッダーで送る。前の形の URL は 404 |
 | 2026-12-25 | O3 #36 で、お客様の回答の API（8-1・8-2）に、同じ IP から 1 分に 300 回までの上限を付けた。超えたら 429 |
 | 2026-12-25 | K1 #212 で、5-7 の `warnings` に `unsupported_file`（読まない種類のファイルに目印がある）と、2章の仮置きの警告に `unsupported_file`（要確認）を足した |
+| 2026-12-23 | PR-A（G3 統合候補・根拠文書照合）として、5-9 の応答項目（`declared_context`・`counts.candidate_by_kind`・`counts.candidate_by_assessment`・候補の由来/比較/根拠照合フィールド。既定 `scope` は `#218` と同じく `"app/*.php"`、`app/**/*.php` は `GRAPH_ALLOW_NESTED_APP_PHP` でオプトイン）を拡張し、5-10（`GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input`）と例 JSON（`projects/structure-map-a1-input.json`）を追加 |
 | 2026-12-29 | #232（#219 のサブ Issue）で、7-4 の返事から `answer_url` を外した（回答リンクは 5-3 で見る）。リンクがまだ無いプロジェクトのリンクは、5-3 を呼んだときだけ作る。5-8 は、画面が見ていたリンク（`answer_url`）を送る形にし、今のリンクと違えば 409 にした |
 | 2026-12-29 | 5-5〜5-7 の取込みの結果に、`fixed_kari_count`（その回に「修正済み」になった仮置きの数）を足した |
 | 2026-12-29 | #287（#219 のサブ Issue）で、回答ページを、付箋のボードから、期限ごとの一覧で答える形に変えた（8 章の画面の説明）。API は変えていない |

@@ -1,0 +1,192 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\MosaicCode;
+
+use App\MosaicCode\Evidence\CandidateEvidenceMatcher;
+use App\MosaicCode\Evidence\RepoEvidenceIndexer;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+final class EvidenceBoundaryTest extends TestCase
+{
+    public function test_unrelated_settings(): void
+    {
+        $context = (new RepoEvidenceIndexer)->detectConfigContext(['config/services.php' => "<?php return ['github'=>['scope'=>'read:user','version'=>'v1']];"]);
+        self::assertSame(['declared_version' => null, 'declared_scope' => null], $context);
+    }
+
+    private function doc(string $text, string $version = 'v2.0', string $scope = 'alpha'): array
+    {
+        return ['path' => $version.'.md', 'doc_kind' => 'spec', 'title' => '仕様', 'content' => $text, 'content_sha256' => hash('sha256', $text), 'declared_version' => $version, 'declared_scope' => $scope, 'metadata_json' => null];
+    }
+
+    private function candidate(): array
+    {
+        return ['file' => 'app/LoanRule.php', 'constant_name' => 'LIMIT', 'origin_info' => ['symbol' => 'self::LIMIT', 'value' => '125', 'status' => 'resolved_in_file']];
+    }
+
+    public static function cases(): iterable
+    {
+        yield 'qualified' => ['LoanRule::LIMIT は 125 で正式合意済み', true];
+        yield 'other class without value' => ['RoomRule::LIMIT は正式合意済み', false];
+        yield 'negation without value' => ['LoanRule::LIMITはまだ正式合意済みではない', false];
+        yield 'ambiguous without value' => ['LIMIT は正式合意済み', false];
+        yield 'different sentence without value' => ['LoanRule::LIMIT を参照。RoomRule::LIMIT は正式合意済み', false];
+        yield 'question without value' => ['LoanRule::LIMIT は正式合意済み？', false];
+        yield 'other class' => ['RoomRule::LIMIT は 125 で正式合意済み', false];
+        yield 'negation' => ['LoanRule::LIMITはまだ 125 で正式合意済みではない', false];
+        yield 'ambiguous' => ['LIMIT は 125 で正式合意済み', false];
+        yield 'different sentence' => ['LoanRule::LIMIT を参照。RoomRule::LIMIT は 125 で正式合意済み', false];
+        yield 'question' => ['LoanRule::LIMIT は 125 で正式合意済み？', false];
+        yield 'decimal' => ['LoanRule::LIMIT は 0.125 で正式合意済み', false];
+    }
+
+    #[DataProvider('cases')]
+    public function test_agreement(string $text, bool $agreed): void
+    {
+        $result = (new CandidateEvidenceMatcher)->match($this->candidate(), [$this->doc($text)], 'v2.0', 'alpha');
+        self::assertSame($agreed, $result['assessment_status'] === 'formal_agreed');
+    }
+
+    public static function values(): iterable
+    {
+        yield 'absent' => ['125', 'LoanRule::LIMIT は正式合意済み', false];
+        yield 'other number' => ['125', 'LoanRule::LIMIT は 126 で正式合意済み', false];
+        yield 'same number' => ['125', 'LoanRule::LIMIT は 125 で正式合意済み', true];
+        yield 'other string' => ['alpha', 'LoanRule::LIMIT は beta で正式合意済み', false];
+        yield 'same string' => ['alpha', 'LoanRule::LIMIT は alpha で正式合意済み', true];
+        yield 'quoted' => ['alpha', 'LoanRule::LIMIT = "alpha" で正式合意済み', true];
+        yield 'prefix' => ['alpha', 'LoanRule::LIMIT は alphabet で正式合意済み', false];
+        yield 'alternatives' => ['alpha', 'LoanRule::LIMIT は alpha または beta で正式合意済み', false];
+        yield 'unrelated number' => ['125', '第125回 LoanRule::LIMIT は正式合意済み', false];
+        yield 'different subject' => ['125', 'LoanRule::LIMIT を参照、別の値は125で正式合意済み', false];
+    }
+
+    #[DataProvider('values')]
+    public function test_explicit_value(string $value, string $text, bool $expected): void
+    {
+        $candidate = $this->candidate();
+        $candidate['origin_info']['value'] = $value;
+        $result = (new CandidateEvidenceMatcher)->match($candidate, [$this->doc($text)], 'v2.0', 'alpha');
+        self::assertSame($text, $result['usable_evidences'][0]['quote']);
+        self::assertSame($expected, $result['assessment_status'] === 'formal_agreed');
+    }
+
+    private const AGREEMENT = 'LoanRule::LIMIT は 125 で正式合意済み。';
+
+    public static function documentStates(): iterable
+    {
+        yield 'review pending' => [self::AGREEMENT."\n- 状態: この文書は承認待ち", 'undecided'];
+        yield 'review reopened' => [self::AGREEMENT."\nこの合意は未決に戻した。", 'undecided'];
+        yield 'header' => ["- 状態：承認待ち\n".self::AGREEMENT, 'undecided'];
+        yield 'withdrawn' => [self::AGREEMENT.'この合意を撤回した。', 'undecided'];
+        yield 'outside quote' => [self::AGREEMENT.str_repeat("\n補足", 15)."\n本文書は撤回済み。", 'undecided'];
+        yield 'unrelated' => [self::AGREEMENT."\n別件は承認待ち。別の合意を撤回した。返却はできない。", 'formal_agreed'];
+        yield 'negated' => [self::AGREEMENT.'この文書は承認待ちではない。', 'formal_agreed'];
+    }
+
+    #[DataProvider('documentStates')]
+    public function test_document_state(string $text, string $expected): void
+    {
+        $result = (new CandidateEvidenceMatcher)->match($this->candidate(), [$this->doc($text)], '2.0', 'alpha');
+        self::assertSame($expected, $result['assessment_status']);
+        self::assertSame(hash('sha256', $text), $result['usable_evidences'][0]['content_sha256']);
+        self::assertStringContainsString(self::AGREEMENT, $result['usable_evidences'][0]['quote']);
+    }
+
+    public function test_conflict_is_limited_to_current_evidence(): void
+    {
+        $matcher = new CandidateEvidenceMatcher;
+        $positive = $this->doc(self::AGREEMENT);
+        $pending = self::AGREEMENT."\nこの合意は未決に戻した。";
+        $negative = $this->doc($pending, '2.0');
+        foreach ([[$positive, $negative], [$negative, $positive]] as $docs) {
+            $result = $matcher->match($this->candidate(), $docs, '2.0', 'alpha');
+            self::assertSame('conflicting_evidence', $result['assessment_status']);
+            self::assertCount(2, $result['usable_evidences']);
+        }
+        $others = [$this->doc($pending, 'v1'), $this->doc($pending, 'v2.0', 'beta')];
+        $result = $matcher->match($this->candidate(), [$positive, ...$others], '2.0', 'alpha');
+        self::assertSame('formal_agreed', $result['assessment_status']);
+        self::assertSame('mismatch', $result['excluded_evidences'][0]['version_match']);
+        self::assertSame('mismatch', $result['excluded_evidences'][1]['scope_match']);
+    }
+
+    public function test_literal_is_not_a_symbol(): void
+    {
+        $result = (new CandidateEvidenceMatcher)->match(['match_kind' => 'literal_direct', 'origin_info' => ['symbol' => '0.125', 'value' => '0.125']], [$this->doc('125 は正式合意済み')], 'v2.0', 'alpha');
+        self::assertSame([], $result['usable_evidences']);
+    }
+
+    public function test_version_prefix(): void
+    {
+        $result = (new CandidateEvidenceMatcher)->match($this->candidate(), [$this->doc('LoanRule::LIMIT は 125 で正式合意済み')], '2.0', 'alpha');
+        self::assertSame('formal_agreed', $result['assessment_status']);
+    }
+
+    public function test_partial_value_cannot_confirm_agreement(): void
+    {
+        $candidate = $this->candidate();
+        $candidate['origin_info']['status'] = 'unresolved';
+        $candidate['origin_info']['value'] = null;
+        $result = (new CandidateEvidenceMatcher)->match($candidate, [$this->doc('LoanRule::LIMIT は 125 で正式合意済み')], '2.0', 'alpha');
+        self::assertSame('insufficient_evidence', $result['assessment_status']);
+    }
+
+    public function test_version_prefix_does_not_merge_different_releases(): void
+    {
+        foreach (['v2.00', 'v2.0-beta', 'v2.0.1'] as $version) {
+            $result = (new CandidateEvidenceMatcher)->match($this->candidate(), [$this->doc('LoanRule::LIMIT は 125 で正式合意済み', $version)], '2.0', 'alpha');
+            self::assertSame('mismatch', $result['excluded_evidences'][0]['version_match']);
+        }
+    }
+
+    public function test_invalid_context_is_unknown(): void
+    {
+        $context = (new RepoEvidenceIndexer)->detectConfigContext(['config/app.php' => '<?php return ["version"=>"\xFF","scope"=>"alpha\x00"];']);
+        self::assertSame(['declared_version' => null, 'declared_scope' => null], $context);
+    }
+
+    public function test_unknown_target(): void
+    {
+        $text = 'LoanRule::LIMIT は 125 で正式合意済み';
+        $result = (new CandidateEvidenceMatcher)->match($this->candidate(), [$this->doc($text, 'v1'), $this->doc($text, 'v2', 'beta')]);
+        self::assertCount(2, $result['usable_evidences']);
+        self::assertSame('insufficient_evidence', $result['assessment_status']);
+    }
+
+    public function test_r4_only_explicit_top_level_pairs_define_billing_context(): void
+    {
+        $indexer = new RepoEvidenceIndexer;
+        $none = ['declared_version' => null, 'declared_scope' => null];
+        foreach (['scope', 'tenant', 'facility'] as $key) {
+            $source = "<?php return ['version'=>'v2', '$key'=>'alpha'];";
+            self::assertSame(['declared_version' => 'v2', 'declared_scope' => 'alpha'], $indexer->detectConfigContext(['config/billing.php' => $source]));
+            foreach (['oauth', 'services', 'auth'] as $ignored) {
+                self::assertSame($none, $indexer->detectConfigContext(["config/$ignored.php" => $source]));
+            }
+            self::assertSame($none, $indexer->detectConfigContext(['config/billing.php' => "<?php return ['version'=>'v2', /* '$key'=>'alpha' */ 'oauth'=>['$key'=>'beta']];"]));
+        }
+    }
+
+    public function test_r4_only_distinct_explicit_current_values_conflict(): void
+    {
+        $matcher = new CandidateEvidenceMatcher;
+        $candidate = $this->candidate() + ['enclosing_scope' => 'method:App\LoanRule::check'];
+        $first = $this->doc(self::AGREEMENT);
+        $second = $this->doc('App\LoanRule::LIMIT は 200 で正式合意済み。');
+        $second['path'] = 'other.md';
+        foreach ([[$first, $second], [$second, $first]] as $pair) {
+            self::assertSame('conflicting_evidence', $matcher->match($candidate, $pair, '2.0', 'alpha')['assessment_status']);
+        }
+        self::assertSame('insufficient_evidence', $matcher->match($candidate, [$second], '2.0', 'alpha')['assessment_status']);
+        foreach (['LoanRule::LIMIT は「125」で正式合意済み', 'LoanRule::LIMIT は 125 または 200 で正式合意済み', '200 で正式合意済み', 'Other\App\LoanRule::LIMIT は 200 で正式合意済み', 'LoanRule::LIMIT::OTHER は未決'] as $control) {
+            self::assertSame('formal_agreed', $matcher->match($candidate, [$first, $this->doc($control)], '2.0', 'alpha')['assessment_status']);
+        }
+        foreach (['LoanRule::LIMIT: 未決', 'App\LoanRule::LIMIT は未決', '\App\LoanRule::LIMIT は未決'] as $pending) {
+            self::assertSame('undecided', $matcher->match($candidate, [$this->doc($pending)], '2.0', 'alpha')['assessment_status']);
+        }
+    }
+}

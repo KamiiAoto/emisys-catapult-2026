@@ -104,6 +104,7 @@ PHP;
                 'status' => 'succeeded',
                 'extractor_version' => 'g1-import-1',
                 'coverage_status' => 'complete_for_declared_scope',
+                'coverage_detail' => $run->coverage_detail,
                 'candidate_scan_status' => 'not_analyzed',
             ]);
             $bulkNode = $bulkRun->nodes()->create([
@@ -131,6 +132,18 @@ PHP;
                         'start_offset' => $offset,
                         'end_offset' => $offset + 5,
                         'constant_name' => 'LIMIT',
+                        'match_kind' => 'direct',
+                        'origin_kind' => 'class_const',
+                        'origin_symbol' => 'LIMIT',
+                        'origin_value' => '10',
+                        'origin_status' => 'unresolved',
+                        'origin_location' => null,
+                        'origin_content_sha256' => null,
+                        'via_variable' => null,
+                        'via_location' => null,
+                        'comparison_expression' => '$v > self::LIMIT',
+                        'evidence_status' => 'insufficient',
+                        'uncertainty_reason' => null,
                         'operator' => '>',
                         'side' => 'right',
                         'enclosing_scope' => null,
@@ -160,6 +173,7 @@ PHP;
                 'status' => 'succeeded',
                 'extractor_version' => 'g1-import-1',
                 'coverage_status' => 'complete_for_declared_scope',
+                'coverage_detail' => $run->coverage_detail,
                 'candidate_scan_status' => 'not_analyzed',
             ]);
             $failNode = $failRun->nodes()->create([

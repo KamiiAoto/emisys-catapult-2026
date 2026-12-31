@@ -7,6 +7,7 @@ use App\Http\Resources\ProjectStructureMapResource;
 use App\Models\Project;
 use App\Queries\ProjectStructureMapQuery;
 use App\Support\Graph\GraphInputException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -33,6 +34,20 @@ class ProjectStructureMapController extends Controller
 
         try {
             return new ProjectStructureMapResource($query->get($project, $importId));
+        } catch (GraphInputException $e) {
+            throw ValidationException::withMessages([$e->field => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * 候補に対する構造化 A1 入力 JSON を返す（読取り専用・外部 AI API は呼び出さない）。
+     */
+    public function a1Input(Project $project, int $candidate, ProjectStructureMapQuery $query): JsonResponse
+    {
+        Gate::authorize('view', $project);
+
+        try {
+            return response()->json(['data' => $query->getA1Input($project, $candidate)]);
         } catch (GraphInputException $e) {
             throw ValidationException::withMessages([$e->field => $e->getMessage()]);
         }

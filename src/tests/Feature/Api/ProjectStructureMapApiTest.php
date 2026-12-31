@@ -84,17 +84,30 @@ final class ProjectStructureMapApiTest extends TestCase
             ->assertJsonPath('data.counts.known_kari_total', 10)
             ->assertJsonPath('data.counts.known_kari_in_scope', 7)
             ->assertJsonPath('data.counts.known_kari_out_of_scope', 3)
-            ->assertJsonPath('data.counts.candidate_total', 4)
-            ->assertJsonPath('data.counts.candidate_new_count', 1)
-            ->assertJsonPath('data.counts.candidate_overlap_count', 2)
+            ->assertJsonPath('data.counts.candidate_total', 7)
+            ->assertJsonPath('data.counts.candidate_new_count', 3)
+            ->assertJsonPath('data.counts.candidate_overlap_count', 3)
             ->assertJsonPath('data.counts.candidate_duplicate_count', 1)
-            ->assertJsonPath('data.counts.g7_rejected_count', 0);
+            ->assertJsonPath('data.counts.g7_rejected_count', 2)
+            ->assertJsonPath('data.counts.candidate_by_kind.direct', 4)
+            ->assertJsonPath('data.counts.candidate_by_kind.literal_direct', 1)
+            ->assertJsonPath('data.counts.candidate_by_kind.calc_direct', 1)
+            ->assertJsonPath('data.counts.candidate_by_kind.calc_literal', 1);
 
         /** @var array<int, array<string, mixed>> $candidates1 */
         $candidates1 = $res1->json('data.candidates');
-        self::assertCount(4, $candidates1);
+        self::assertCount(7, $candidates1);
         $offsets1 = array_column($candidates1, 'start_offset');
-        self::assertCount(4, array_unique($offsets1));
+        self::assertCount(7, array_unique($offsets1));
+
+        // PR-A 読取り専用 A1 入力エンドポイント（外部 AI 非呼出・自動確定なし）
+        $a1Res = $this->actingAs($member)
+            ->getJson("/api/projects/{$project->id}/structure-map/candidates/{$candidates1[0]['db_id']}/a1-input")
+            ->assertOk();
+        $this->assertMatchesApiExample('projects/structure-map-a1-input', $a1Res);
+        $a1Res->assertJsonPath('data.external_ai_called', false)
+            ->assertJsonPath('data.auto_confirmed', false)
+            ->assertJsonPath('data.reference_precedents.status', 'no_match');
 
         // 同一行・同一定数の 2 出現 (CLOSE_HOUR: > と ===) が両方保持されること。
         // 注: CLOSE_HOUR は Q-002 のコメント（「9 時〜18 時」）がカバーする関連定数であり、新規仮置きの実例ではない。
@@ -160,8 +173,8 @@ final class ProjectStructureMapApiTest extends TestCase
         $this->actingAs($member)
             ->getJson("/api/projects/{$project->id}/structure-map")
             ->assertOk()
-            ->assertJsonPath('data.counts.candidate_total', 4)
-            ->assertJsonPath('data.counts.g7_rejected_count', 1);
+            ->assertJsonPath('data.counts.candidate_total', 7)
+            ->assertJsonPath('data.counts.g7_rejected_count', 3);
 
         // 2. 変更版（C4 refactored）再取込み → 最新版が自動切替され、過去版は明示指定時のみ返ること
         $tempVariant = sys_get_temp_dir().'/emisys-smap-refactored-'.uniqid();
@@ -193,8 +206,12 @@ final class ProjectStructureMapApiTest extends TestCase
             ->assertJsonPath('data.snapshot.revision', str_repeat('b', 12));
         /** @var array<int, array<string, mixed>> $latestCands */
         $latestCands = $latestRes->json('data.candidates');
-        self::assertNotEmpty($latestCands);
-        self::assertGreaterThan(42, $latestCands[0]['start_line']);
+        $openHourCands = array_values(array_filter(
+            $latestCands,
+            static fn (array $c): bool => $c['constant_name'] === 'OPEN_HOUR',
+        ));
+        self::assertNotEmpty($openHourCands);
+        self::assertGreaterThan(42, $openHourCands[0]['start_line']);
 
         // 過去版 #1 を明示指定
         $this->actingAs($member)

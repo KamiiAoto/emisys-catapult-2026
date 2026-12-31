@@ -11,15 +11,17 @@ use App\MosaicCode\Verification\TrustedVerificationContext;
 use InvalidArgumentException;
 
 /**
- * Minimal adapter mapping `SelfConstComparisonCandidate` entries to the provisional
- * G7 `G3CandidateReferenceValidator` JSON payload without altering G7 contracts.
+ * Isolated G7 adapter mapping `SelfConstComparisonCandidate` entries (`direct` and
+ * `local_var_hop`) to the unchanged provisional G7 `G3CandidateReferenceValidator`
+ * JSON payload without modifying G7 or its schema.
  *
- * - Keeps byte offsets and original candidate objects strictly on the adapter side.
- * - Sends only exact provisional G7 fields (`description`, `evidence` with full-line
- *   `quote`, `node_ids`, `kari_codes`) and derives `request_binding` from the
- *   app-owned `TrustedVerificationContext`.
- * - Describes only the observed code fact (direct constant comparison), never
- *   asserting that a candidate is a confirmed KARI / tentative value.
+ * - Keeps byte offsets (separately for assignment and comparison sides in `local_var_hop`)
+ *   and original candidate objects strictly on the adapter side.
+ * - For `local_var_hop`, verifies that both assignment and comparison positions belong to
+ *   the same source file, target SnapshotId, and enclosing `method:` node, and sends all
+ *   lines from assignment line through comparison line verbatim as a single G7 quote.
+ * - G7 checks only position, quote, node containment, and version binding; it does not
+ *   guarantee variable correspondence, semantic validity, or tentative-value meaning.
  */
 final class SelfConstCandidateG7Adapter
 {
@@ -35,6 +37,19 @@ final class SelfConstCandidateG7Adapter
      *     candidate_map: list<array{
      *         index: int,
      *         source_candidate: SelfConstComparisonCandidate,
+     *         match_kind: string,
+     *         assignment_byte_position: ?array{
+     *             start_line: int,
+     *             end_line: int,
+     *             start_offset: int,
+     *             end_offset: int,
+     *         },
+     *         comparison_byte_position: array{
+     *             start_line: int,
+     *             end_line: int,
+     *             start_offset: int,
+     *             end_offset: int,
+     *         },
      *         g7_file: string,
      *         g7_start_line: int,
      *         g7_end_line: int,
@@ -90,25 +105,88 @@ final class SelfConstCandidateG7Adapter
                 throw new InvalidArgumentException("Candidate line range {$candidate->startLine}..{$candidate->endLine} is out of bounds for '{$candidate->file}'.");
             }
 
-            $this->assertByteOffsetsMatchSource($candidate, $rawSource);
-            $nodeIds = $this->resolveContainingNodeIds($candidate, $context);
+            $assignmentBytePosition = null;
+            if ($candidate->matchKind === 'local_var_hop') {
+                $assignStartLine = $candidate->assignmentStartLine;
+                $assignEndLine = $candidate->assignmentEndLine;
+                $assignStartOffset = $candidate->assignmentStartOffset;
+                $assignEndOffset = $candidate->assignmentEndOffset;
+                $viaVariable = $candidate->viaVariable;
 
-            $quote = implode("\n", array_slice($contextLines, $candidate->startLine - 1, $candidate->endLine - $candidate->startLine + 1));
-            $description = sprintf(
-                '定数 %s を比較演算子 %s の%s辺で直接使用している（バイト位置 %d..%d）。',
-                'self::'.$candidate->constantName,
-                $candidate->operator,
-                $candidate->side === 'left' ? '左' : '右',
-                $candidate->startOffset,
-                $candidate->endOffset,
-            );
+                if (
+                    $assignStartLine === null
+                    || $assignEndLine === null
+                    || $assignStartOffset === null
+                    || $assignEndOffset === null
+                    || $viaVariable === null
+                ) {
+                    throw new InvalidArgumentException("Variable-hop candidate in '{$candidate->file}' is missing assignment metadata.");
+                }
+
+                if ($assignStartLine < 1 || $assignEndLine < $assignStartLine || $assignEndLine > $lineCount) {
+                    throw new InvalidArgumentException("Assignment line range {$assignStartLine}..{$assignEndLine} is out of bounds for '{$candidate->file}'.");
+                }
+
+                if ($assignEndLine > $candidate->startLine) {
+                    throw new InvalidArgumentException("Assignment lines {$assignStartLine}..{$assignEndLine} must precede or share comparison start line {$candidate->startLine} in '{$candidate->file}'.");
+                }
+
+                $this->assertLocalVarHopByteOffsetsMatchSource(
+                    $candidate,
+                    $rawSource,
+                    $viaVariable,
+                    $assignStartOffset,
+                    $assignEndOffset,
+                    $assignStartLine,
+                    $assignEndLine,
+                );
+
+                $g7StartLine = $assignStartLine;
+                $g7EndLine = $candidate->endLine;
+                $assignmentBytePosition = [
+                    'start_line' => $assignStartLine,
+                    'end_line' => $assignEndLine,
+                    'start_offset' => $assignStartOffset,
+                    'end_offset' => $assignEndOffset,
+                ];
+                $description = sprintf(
+                    '定数 %s を変数 %s に代入後、比較演算子 %s の%s辺で使用している候補範囲（代入行 %d..%d バイト %d..%d、比較行 %d..%d バイト %d..%d）。位置・引用・版の照合対象であり、変数の対応や仕様確定は未保証。',
+                    'self::'.$candidate->constantName,
+                    $viaVariable,
+                    $candidate->operator,
+                    $candidate->side === 'left' ? '左' : '右',
+                    $assignStartLine,
+                    $assignEndLine,
+                    $assignStartOffset,
+                    $assignEndOffset,
+                    $candidate->startLine,
+                    $candidate->endLine,
+                    $candidate->startOffset,
+                    $candidate->endOffset,
+                );
+            } else {
+                $this->assertByteOffsetsMatchSource($candidate, $rawSource);
+                $g7StartLine = $candidate->startLine;
+                $g7EndLine = $candidate->endLine;
+                $description = sprintf(
+                    '定数 %s を比較演算子 %s の%s辺で直接使用している（バイト位置 %d..%d）。',
+                    'self::'.$candidate->constantName,
+                    $candidate->operator,
+                    $candidate->side === 'left' ? '左' : '右',
+                    $candidate->startOffset,
+                    $candidate->endOffset,
+                );
+            }
+
+            $nodeIds = $this->resolveContainingNodeIds($candidate, $context, $g7StartLine, $g7EndLine);
+            $quote = implode("\n", array_slice($contextLines, $g7StartLine - 1, $g7EndLine - $g7StartLine + 1));
 
             $g7Candidates[] = [
                 'description' => $description,
                 'evidence' => [
                     'file' => $candidate->file,
-                    'start_line' => $candidate->startLine,
-                    'end_line' => $candidate->endLine,
+                    'start_line' => $g7StartLine,
+                    'end_line' => $g7EndLine,
                     'quote' => $quote,
                 ],
                 'node_ids' => $nodeIds,
@@ -118,9 +196,17 @@ final class SelfConstCandidateG7Adapter
             $candidateMap[] = [
                 'index' => $index,
                 'source_candidate' => $candidate,
+                'match_kind' => $candidate->matchKind,
+                'assignment_byte_position' => $assignmentBytePosition,
+                'comparison_byte_position' => [
+                    'start_line' => $candidate->startLine,
+                    'end_line' => $candidate->endLine,
+                    'start_offset' => $candidate->startOffset,
+                    'end_offset' => $candidate->endOffset,
+                ],
                 'g7_file' => $candidate->file,
-                'g7_start_line' => $candidate->startLine,
-                'g7_end_line' => $candidate->endLine,
+                'g7_start_line' => $g7StartLine,
+                'g7_end_line' => $g7EndLine,
                 'g7_quote' => $quote,
                 'g7_node_ids' => $nodeIds,
                 'g7_description' => $description,
@@ -152,6 +238,19 @@ final class SelfConstCandidateG7Adapter
      *     candidate_map: list<array{
      *         index: int,
      *         source_candidate: SelfConstComparisonCandidate,
+     *         match_kind: string,
+     *         assignment_byte_position: ?array{
+     *             start_line: int,
+     *             end_line: int,
+     *             start_offset: int,
+     *             end_offset: int,
+     *         },
+     *         comparison_byte_position: array{
+     *             start_line: int,
+     *             end_line: int,
+     *             start_offset: int,
+     *             end_offset: int,
+     *         },
      *         g7_file: string,
      *         g7_start_line: int,
      *         g7_end_line: int,
@@ -218,16 +317,66 @@ final class SelfConstCandidateG7Adapter
         }
     }
 
+    private function assertLocalVarHopByteOffsetsMatchSource(
+        SelfConstComparisonCandidate $candidate,
+        string $rawSource,
+        string $viaVariable,
+        int $assignStartOffset,
+        int $assignEndOffset,
+        int $assignStartLine,
+        int $assignEndLine,
+    ): void {
+        $sourceLength = strlen($rawSource);
+        if ($assignEndOffset > $sourceLength) {
+            throw new InvalidArgumentException("Assignment byte range {$assignStartOffset}..{$assignEndOffset} exceeds source length for '{$candidate->file}'.");
+        }
+
+        if ($candidate->endOffset > $sourceLength) {
+            throw new InvalidArgumentException("Comparison byte range {$candidate->startOffset}..{$candidate->endOffset} exceeds source length for '{$candidate->file}'.");
+        }
+
+        if ($assignEndOffset > $candidate->startOffset) {
+            throw new InvalidArgumentException("Assignment byte range {$assignStartOffset}..{$assignEndOffset} must precede comparison byte range {$candidate->startOffset}..{$candidate->endOffset} in '{$candidate->file}'.");
+        }
+
+        $assignSlice = substr($rawSource, $assignStartOffset, $assignEndOffset - $assignStartOffset);
+        $constPattern = '/\Aself::'.preg_quote($candidate->constantName, '/').'\z/i';
+        if (preg_match($constPattern, $assignSlice) !== 1) {
+            throw new InvalidArgumentException("Assignment byte slice does not match 'self::{$candidate->constantName}' in '{$candidate->file}'.");
+        }
+
+        [$assignLineStart, $assignLineEnd] = self::lineByteSpan($rawSource, $assignStartLine, $assignEndLine);
+        if ($assignStartOffset < $assignLineStart || $assignEndOffset > $assignLineEnd) {
+            throw new InvalidArgumentException("Assignment byte range {$assignStartOffset}..{$assignEndOffset} does not fall within lines {$assignStartLine}..{$assignEndLine} of '{$candidate->file}'.");
+        }
+
+        $comparisonSlice = substr($rawSource, $candidate->startOffset, $candidate->endOffset - $candidate->startOffset);
+        if ($comparisonSlice !== $viaVariable) {
+            throw new InvalidArgumentException("Comparison byte slice does not match '{$viaVariable}' in '{$candidate->file}'.");
+        }
+
+        [$compLineStart, $compLineEnd] = self::lineByteSpan($rawSource, $candidate->startLine, $candidate->endLine);
+        if ($candidate->startOffset < $compLineStart || $candidate->endOffset > $compLineEnd) {
+            throw new InvalidArgumentException("Comparison byte range {$candidate->startOffset}..{$candidate->endOffset} does not fall within lines {$candidate->startLine}..{$candidate->endLine} of '{$candidate->file}'.");
+        }
+    }
+
     /**
      * @return list<string>
      */
     private function resolveContainingNodeIds(
         SelfConstComparisonCandidate $candidate,
         TrustedVerificationContext $context,
+        int $evidenceStartLine,
+        int $evidenceEndLine,
     ): array {
         $nodeId = $candidate->enclosingScope;
         if ($nodeId === null) {
             throw new InvalidArgumentException("Candidate in '{$candidate->file}' has no enclosing scope node id.");
+        }
+
+        if ($candidate->matchKind === 'local_var_hop' && ! str_starts_with($nodeId, 'method:')) {
+            throw new InvalidArgumentException("Variable-hop candidate in '{$candidate->file}' must belong to a method scope, got '{$nodeId}'.");
         }
 
         $node = $context->nodesById['n:'.$nodeId] ?? null;
@@ -239,11 +388,11 @@ final class SelfConstCandidateG7Adapter
         if (
             $source === null
             || $source->path !== $candidate->file
-            || $source->startLine > $candidate->startLine
-            || $source->endLine < $candidate->endLine
+            || $source->startLine > $evidenceStartLine
+            || $source->endLine < $evidenceEndLine
             || ($source->contentSha256 !== null && ! hash_equals($source->contentSha256, $candidate->contentSha256))
         ) {
-            throw new InvalidArgumentException("Enclosing scope node '{$nodeId}' does not contain {$candidate->file}:{$candidate->startLine}-{$candidate->endLine}.");
+            throw new InvalidArgumentException("Enclosing scope node '{$nodeId}' does not contain {$candidate->file}:{$evidenceStartLine}-{$evidenceEndLine}.");
         }
 
         return [$nodeId];
