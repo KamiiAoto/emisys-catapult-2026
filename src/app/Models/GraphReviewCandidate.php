@@ -44,6 +44,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'status',
     'evidence_status',
     'uncertainty_reason',
+    'structural_features_json',
+    'unresolved_relations_json',
+    'canonical_form',
     'is_candidate_only',
     'confirmed_kari',
     'g7_verified',
@@ -76,6 +79,8 @@ class GraphReviewCandidate extends Model
             'confirmed_kari' => 'boolean',
             'g7_verified' => 'boolean',
             'counts_as_new' => 'boolean',
+            'structural_features_json' => 'array',
+            'unresolved_relations_json' => 'array',
         ];
     }
 

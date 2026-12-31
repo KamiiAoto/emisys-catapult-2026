@@ -1,6 +1,8 @@
 {
   "preset": "laravel",
   "exclude": [
-    "samples"
+    "samples",
+    "dataset/role_pretrain",
+    "tests/Fixtures/RoleGeneralization"
   ]
 }

@@ -1,644 +1,1414 @@
 {
-  "data": {
-    "id": "project-1-import-1",
-    "label": "Import #1 (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)",
-    "source_parsed_on_read": false,
-    "is_latest_import": true,
-    "analysis_status": "succeeded",
-    "error_message": "",
-    "project": {
-      "id": 1,
-      "name": "会議室の予約アプリ"
-    },
-    "import": {
-      "id": 1,
-      "status": "succeeded",
-      "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-      "warnings": [],
-      "error_message": null,
-      "created_at": "2026-12-23T10:00:00+09:00"
-    },
-    "snapshot": {
-      "project_id": 1,
-      "import_id": 1,
-      "graph_run_id": 1,
-      "revision": "aaaaaaaaaaaa",
-      "full_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-      "extractor_version": "g1-import-1"
-    },
-    "coverage": {
-      "status": "partial",
-      "scope": "app/*.php",
-      "parsed_paths": [
-        "app/CancellationPolicy.php",
-        "app/PriceCalculator.php",
-        "app/Reservation.php",
-        "app/ReservationRules.php"
-      ],
-      "unsupported": [
-        {
-          "path": "database/schema.sql",
-          "reason": "non_php_out_of_mvp_scope"
-        }
-      ],
-      "excluded_paths": [],
-      "failed_paths": [],
-      "unresolved_references": [
-        {
-          "path": "app/ReservationRules.php",
-          "line": 39,
-          "expression": "$reservation->startsAt->format('G')",
-          "reason": "unresolved_target"
-        }
-      ],
-      "truncated": false,
-      "diagnostics": []
-    },
-    "declared_context": {
-      "declared_version": null,
-      "declared_scope": null,
-      "evidence_doc_count": 0
-    },
-    "kari_scan": {
-      "status": "completed",
-      "count": 10
-    },
-    "candidate_scan": {
-      "status": "completed",
-      "count": 7,
-      "new_distinct_count": 3,
-      "overlap_kari_count": 3,
-      "duplicate_same_site_count": 1,
-      "g7_rejected_count": 2
-    },
-    "counts": {
-      "known_kari_total": 10,
-      "known_kari_in_scope": 7,
-      "known_kari_out_of_scope": 3,
-      "candidate_total": 7,
-      "candidate_new_count": 3,
-      "candidate_overlap_count": 3,
-      "candidate_duplicate_count": 1,
-      "g7_rejected_count": 2,
-      "candidate_by_kind": {
-        "direct": 4,
-        "local_var_hop": 0,
-        "config_hop": 0,
-        "literal_direct": 1,
-        "calc_direct": 1,
-        "calc_var_hop": 0,
-        "calc_config_hop": 0,
-        "calc_literal": 1
-      },
-      "candidate_by_assessment": {
-        "undecided": 0,
-        "conflicting_evidence": 0,
-        "formal_agreed": 0,
-        "technical_non_spec": 0,
-        "insufficient_evidence": 7
-      }
-    },
-    "nodes": [
-      {
-        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "db_id": 1,
-        "type": "FILE",
-        "name": "app/CancellationPolicy.php",
-        "displayName": "CancellationPolicy.php",
-        "path": "app/CancellationPolicy.php",
-        "start_line": 1,
-        "end_line": 29,
-        "group": "app/CancellationPolicy.php",
-        "quote_lines": [],
-        "origin": "saved-graph-db",
-        "backward_impact": {
-          "engine": "g8_graph_explorer",
-          "mode": "backward_reachability",
-          "relation": "CALLS",
-          "call_direction": "caller_to_callee",
-          "impact_direction": "callee_to_caller",
-          "outcome": "undetermined_due_to_partial_source",
-          "truncated": false,
-          "impacted_nodes": [],
-          "impacted_karis": []
-        }
-      },
-      {
-        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "db_id": 3,
-        "type": "METHOD",
-        "name": "Sample\\ReservationApp\\CancellationPolicy::canCancel",
-        "displayName": "canCancel()",
-        "path": "app/CancellationPolicy.php",
-        "start_line": 12,
-        "end_line": 18,
-        "group": "app/CancellationPolicy.php",
-        "quote_lines": [],
-        "origin": "saved-graph-db",
-        "parentId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-        "backward_impact": {
-          "engine": "g8_graph_explorer",
-          "mode": "backward_reachability",
-          "relation": "CALLS",
-          "call_direction": "caller_to_callee",
-          "impact_direction": "callee_to_caller",
-          "outcome": "found",
-          "truncated": false,
-          "impacted_nodes": [
-            {
-              "node_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-              "display_name": "fee()",
-              "name": "Sample\\ReservationApp\\CancellationPolicy::fee",
-              "type": "METHOD",
-              "path": "app/CancellationPolicy.php",
-              "depth": 1,
-              "kari_codes": [
-                "Q-005"
-              ],
-              "kari_location_ids": [
-                5
-              ]
+    "data": {
+        "id": "project-1-import-1",
+        "label": "Import #1 (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)",
+        "source_parsed_on_read": false,
+        "is_latest_import": true,
+        "analysis_status": "succeeded",
+        "error_message": "",
+        "project": {
+            "id": 1,
+            "name": "会議室の予約アプリ"
+        },
+        "import": {
+            "id": 1,
+            "status": "succeeded",
+            "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "warnings": [],
+            "error_message": null,
+            "created_at": "2026-12-23T10:00:00+09:00"
+        },
+        "snapshot": {
+            "project_id": 1,
+            "import_id": 1,
+            "graph_run_id": 1,
+            "revision": "aaaaaaaaaaaa",
+            "full_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "extractor_version": "g1-import-1"
+        },
+        "coverage": {
+            "status": "partial",
+            "scope": "app/*.php",
+            "parsed_paths": [
+                "app/CancellationPolicy.php",
+                "app/PriceCalculator.php",
+                "app/Reservation.php",
+                "app/ReservationRules.php"
+            ],
+            "unsupported": [
+                {
+                    "path": "database/schema.sql",
+                    "reason": "non_php_out_of_mvp_scope"
+                }
+            ],
+            "excluded_paths": [],
+            "failed_paths": [],
+            "unresolved_references": [
+                {
+                    "path": "app/ReservationRules.php",
+                    "line": 39,
+                    "expression": "$reservation->startsAt->format('G')",
+                    "reason": "unresolved_target"
+                }
+            ],
+            "truncated": false,
+            "diagnostics": []
+        },
+        "declared_context": {
+            "declared_version": null,
+            "declared_scope": null,
+            "evidence_doc_count": 0
+        },
+        "kari_scan": {
+            "status": "completed",
+            "count": 10
+        },
+        "candidate_scan": {
+            "status": "completed",
+            "count": 7,
+            "new_distinct_count": 3,
+            "overlap_kari_count": 3,
+            "duplicate_same_site_count": 1,
+            "g7_rejected_count": 2
+        },
+        "counts": {
+            "known_kari_total": 10,
+            "known_kari_in_scope": 7,
+            "known_kari_out_of_scope": 3,
+            "candidate_total": 7,
+            "candidate_new_count": 3,
+            "candidate_overlap_count": 3,
+            "candidate_duplicate_count": 1,
+            "g7_rejected_count": 2,
+            "candidate_by_kind": {
+                "direct": 4,
+                "local_var_hop": 0,
+                "config_hop": 0,
+                "literal_direct": 1,
+                "calc_direct": 1,
+                "calc_var_hop": 0,
+                "calc_config_hop": 0,
+                "calc_literal": 1
+            },
+            "candidate_by_assessment": {
+                "undecided": 0,
+                "conflicting_evidence": 0,
+                "formal_agreed": 0,
+                "technical_non_spec": 0,
+                "insufficient_evidence": 7
+            },
+            "candidate_by_predicted_role": {
+                "upper_limit": 0,
+                "lower_limit": 0,
+                "time_boundary": 0,
+                "technical_guard": 0,
+                "step_unit": 0,
+                "unit_rate": 0,
+                "business_multiplier": 0,
+                "technical_conversion": 0,
+                "unknown": 7
             }
-          ],
-          "impacted_karis": [
+        },
+        "nodes": [
             {
-              "location_id": 5,
-              "kari_id": 5,
-              "code": "Q-005",
-              "description": "期限を過ぎたときのキャンセル料が分からないので、ひとまず料金の 50% にしている",
-              "node_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-              "display_name": "fee()",
-              "depth": 1,
-              "line": 27
-            }
-          ]
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-        "db_id": 1,
-        "source": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "source_db_id": 1,
-        "target": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-        "target_db_id": 2,
-        "type": "CONTAINS",
-        "status": "confirmed",
-        "origin": "parser",
-        "site": null
-      },
-      {
-        "id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-        "db_id": 2,
-        "source": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        "source_db_id": 4,
-        "target": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "target_db_id": 3,
-        "type": "CALLS",
-        "status": "confirmed",
-        "origin": "parser",
-        "site": {
-          "path": "app/CancellationPolicy.php",
-          "line": 22
-        }
-      }
-    ],
-    "karis": [
-      {
-        "location_id": 4,
-        "kari_id": 4,
-        "code": "Q-004",
-        "file": "app/CancellationPolicy.php",
-        "line": 15,
-        "marker_line": 14,
-        "snippet": "        $deadline = $reservation->startsAt->modify('-1 day')->setTime(23, 59, 59);",
-        "snippet_hash": "2222222222222222222222222222222222222222222222222222222222222222",
-        "description": "キャンセルの期限が分からないので、ひとまず利用日の前日の 23:59 までにしている",
-        "marker_present": true,
-        "context_lines": [
-          {
-            "line": 15,
-            "text": "        $deadline = $reservation->startsAt->modify('-1 day')->setTime(23, 59, 59);"
-          }
-        ],
-        "node_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "node_db_id": 3,
-        "link_status": "linked",
-        "match_level": "direct",
-        "precision": "method",
-        "basis": "exact_containing_node",
-        "reason": null,
-        "question_prompt": null,
-        "origin": "saved-kari-link-db",
-        "backward_impact": {
-          "engine": "g8_graph_explorer",
-          "mode": "backward_reachability",
-          "relation": "CALLS",
-          "call_direction": "caller_to_callee",
-          "impact_direction": "callee_to_caller",
-          "outcome": "found",
-          "truncated": false,
-          "impacted_nodes": [
+                "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "db_id": 1,
+                "type": "FILE",
+                "name": "app/CancellationPolicy.php",
+                "displayName": "CancellationPolicy.php",
+                "path": "app/CancellationPolicy.php",
+                "start_line": 1,
+                "end_line": 29,
+                "group": "app/CancellationPolicy.php",
+                "quote_lines": [],
+                "origin": "saved-graph-db",
+                "backward_impact": {
+                    "engine": "g8_graph_explorer",
+                    "mode": "backward_reachability",
+                    "relation": "CALLS",
+                    "call_direction": "caller_to_callee",
+                    "impact_direction": "callee_to_caller",
+                    "outcome": "undetermined_due_to_partial_source",
+                    "truncated": false,
+                    "impacted_nodes": [],
+                    "impacted_karis": []
+                }
+            },
             {
-              "node_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-              "display_name": "fee()",
-              "name": "Sample\\ReservationApp\\CancellationPolicy::fee",
-              "type": "METHOD",
-              "path": "app/CancellationPolicy.php",
-              "depth": 1,
-              "kari_codes": [
-                "Q-005"
-              ],
-              "kari_location_ids": [
-                5
-              ]
+                "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "db_id": 3,
+                "type": "METHOD",
+                "name": "Sample\\ReservationApp\\CancellationPolicy::canCancel",
+                "displayName": "canCancel()",
+                "path": "app/CancellationPolicy.php",
+                "start_line": 12,
+                "end_line": 18,
+                "group": "app/CancellationPolicy.php",
+                "quote_lines": [],
+                "origin": "saved-graph-db",
+                "parentId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "backward_impact": {
+                    "engine": "g8_graph_explorer",
+                    "mode": "backward_reachability",
+                    "relation": "CALLS",
+                    "call_direction": "caller_to_callee",
+                    "impact_direction": "callee_to_caller",
+                    "outcome": "found",
+                    "truncated": false,
+                    "impacted_nodes": [
+                        {
+                            "node_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                            "display_name": "fee()",
+                            "name": "Sample\\ReservationApp\\CancellationPolicy::fee",
+                            "type": "METHOD",
+                            "path": "app/CancellationPolicy.php",
+                            "depth": 1,
+                            "kari_codes": [
+                                "Q-005"
+                            ],
+                            "kari_location_ids": [
+                                5
+                            ]
+                        }
+                    ],
+                    "impacted_karis": [
+                        {
+                            "location_id": 5,
+                            "kari_id": 5,
+                            "code": "Q-005",
+                            "description": "期限を過ぎたときのキャンセル料が分からないので、ひとまず料金の 50% にしている",
+                            "node_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                            "display_name": "fee()",
+                            "depth": 1,
+                            "line": 27
+                        }
+                    ]
+                }
             }
-          ],
-          "impacted_karis": [
+        ],
+        "edges": [
             {
-              "location_id": 5,
-              "kari_id": 5,
-              "code": "Q-005",
-              "description": "期限を過ぎたときのキャンセル料が分からないので、ひとまず料金の 50% にしている",
-              "node_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-              "display_name": "fee()",
-              "depth": 1,
-              "line": 27
+                "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "db_id": 1,
+                "source": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "source_db_id": 1,
+                "target": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "target_db_id": 2,
+                "type": "CONTAINS",
+                "status": "confirmed",
+                "origin": "parser",
+                "site": null
+            },
+            {
+                "id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                "db_id": 2,
+                "source": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                "source_db_id": 4,
+                "target": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "target_db_id": 3,
+                "type": "CALLS",
+                "status": "confirmed",
+                "origin": "parser",
+                "site": {
+                    "path": "app/CancellationPolicy.php",
+                    "line": 22
+                }
             }
-          ]
-        }
-      },
-      {
-        "location_id": 8,
-        "kari_id": 8,
-        "code": "Q-008",
-        "file": "database/schema.sql",
-        "line": 13,
-        "marker_line": 12,
-        "snippet": "    phone VARCHAR(20) NULL,",
-        "snippet_hash": "3333333333333333333333333333333333333333333333333333333333333333",
-        "description": "連絡先の電話番号を必須にするか分からないので、ひとまず任意（NULL 可）にしている",
-        "marker_present": true,
-        "context_lines": [
-          {
-            "line": 13,
-            "text": "    phone VARCHAR(20) NULL,"
-          }
         ],
-        "node_id": null,
-        "node_db_id": null,
-        "link_status": "out_of_scope",
-        "match_level": null,
-        "precision": null,
-        "basis": "declared_scope_exclusion",
-        "reason": "unsupported_language",
-        "question_prompt": null,
-        "origin": "saved-kari-link-db",
-        "backward_impact": {
-          "engine": "g8_graph_explorer",
-          "mode": "backward_reachability",
-          "relation": "CALLS",
-          "call_direction": "caller_to_callee",
-          "impact_direction": "callee_to_caller",
-          "outcome": "not_applicable",
-          "truncated": false,
-          "impacted_nodes": [],
-          "impacted_karis": []
-        }
-      }
-    ],
-    "candidates": [
-      {
-        "id": "grc:1",
-        "db_id": 1,
-        "file": "app/PriceCalculator.php",
-        "start_line": 15,
-        "end_line": 15,
-        "start_offset": 391,
-        "end_offset": 393,
-        "constant_name": null,
-        "match_kind": "calc_literal",
-        "origin_info": {
-          "kind": "literal_int",
-          "symbol": "60",
-          "value": "60",
-          "status": "inline_literal",
-          "location": {
-            "file": "app/PriceCalculator.php",
-            "start_line": 15,
-            "end_line": 15,
-            "start_offset": 391,
-            "end_offset": 393
-          },
-          "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444"
-        },
-        "via": null,
-        "comparison": {
-          "operator": "/",
-          "side": "right",
-          "expression": "$reservation->minutes() / 60"
-        },
-        "token": "60",
-        "operator": "/",
-        "side": "right",
-        "enclosing_scope": "method:Sample\\ReservationApp\\PriceCalculator::price",
-        "enclosing_node_id": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
-        "full_line_quote": "        return (int) ceil($reservation->minutes() / 60 * $yenPerHour);",
-        "context_lines": [
-          {
-            "line": 15,
-            "text": "        return (int) ceil($reservation->minutes() / 60 * $yenPerHour);"
-          }
+        "karis": [
+            {
+                "location_id": 4,
+                "kari_id": 4,
+                "code": "Q-004",
+                "file": "app/CancellationPolicy.php",
+                "line": 15,
+                "marker_line": 14,
+                "snippet": "        $deadline = $reservation->startsAt->modify('-1 day')->setTime(23, 59, 59);",
+                "snippet_hash": "2222222222222222222222222222222222222222222222222222222222222222",
+                "description": "キャンセルの期限が分からないので、ひとまず利用日の前日の 23:59 までにしている",
+                "marker_present": true,
+                "context_lines": [
+                    {
+                        "line": 15,
+                        "text": "        $deadline = $reservation->startsAt->modify('-1 day')->setTime(23, 59, 59);"
+                    }
+                ],
+                "node_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "node_db_id": 3,
+                "link_status": "linked",
+                "match_level": "direct",
+                "precision": "method",
+                "basis": "exact_containing_node",
+                "reason": null,
+                "question_prompt": null,
+                "origin": "saved-kari-link-db",
+                "backward_impact": {
+                    "engine": "g8_graph_explorer",
+                    "mode": "backward_reachability",
+                    "relation": "CALLS",
+                    "call_direction": "caller_to_callee",
+                    "impact_direction": "callee_to_caller",
+                    "outcome": "found",
+                    "truncated": false,
+                    "impacted_nodes": [
+                        {
+                            "node_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                            "display_name": "fee()",
+                            "name": "Sample\\ReservationApp\\CancellationPolicy::fee",
+                            "type": "METHOD",
+                            "path": "app/CancellationPolicy.php",
+                            "depth": 1,
+                            "kari_codes": [
+                                "Q-005"
+                            ],
+                            "kari_location_ids": [
+                                5
+                            ]
+                        }
+                    ],
+                    "impacted_karis": [
+                        {
+                            "location_id": 5,
+                            "kari_id": 5,
+                            "code": "Q-005",
+                            "description": "期限を過ぎたときのキャンセル料が分からないので、ひとまず料金の 50% にしている",
+                            "node_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                            "display_name": "fee()",
+                            "depth": 1,
+                            "line": 27
+                        }
+                    ]
+                }
+            },
+            {
+                "location_id": 8,
+                "kari_id": 8,
+                "code": "Q-008",
+                "file": "database/schema.sql",
+                "line": 13,
+                "marker_line": 12,
+                "snippet": "    phone VARCHAR(20) NULL,",
+                "snippet_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+                "description": "連絡先の電話番号を必須にするか分からないので、ひとまず任意（NULL 可）にしている",
+                "marker_present": true,
+                "context_lines": [
+                    {
+                        "line": 13,
+                        "text": "    phone VARCHAR(20) NULL,"
+                    }
+                ],
+                "node_id": null,
+                "node_db_id": null,
+                "link_status": "out_of_scope",
+                "match_level": null,
+                "precision": null,
+                "basis": "declared_scope_exclusion",
+                "reason": "unsupported_language",
+                "question_prompt": null,
+                "origin": "saved-kari-link-db",
+                "backward_impact": {
+                    "engine": "g8_graph_explorer",
+                    "mode": "backward_reachability",
+                    "relation": "CALLS",
+                    "call_direction": "caller_to_callee",
+                    "impact_direction": "callee_to_caller",
+                    "outcome": "not_applicable",
+                    "truncated": false,
+                    "impacted_nodes": [],
+                    "impacted_karis": []
+                }
+            }
         ],
-        "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
-        "status": "review_candidate",
-        "evidence_status": "insufficient",
-        "uncertainty_reason": "inline_literal_role_unconfirmed",
-        "is_candidate_only": true,
-        "confirmed_kari": false,
-        "g7_verified": true,
-        "g7_outcome": "candidate",
-        "g7_classification": "candidate",
-        "g7_request_binding": "5555555555555555555555555555555555555555555555555555555555555555",
-        "overlaps_kari_code": null,
-        "overlap_reason": null,
-        "counts_as_new": true,
-        "site_group_key": "app/PriceCalculator.php:15:60",
-        "origin": "g3-unified-extractor-pr-a",
-        "evidence_note": "G7 参照検証済み（outcome=candidate / calc_literal）の未リンク比較候補（新規仮置き確定ではない）。目印直後の1行のみを既存KARIと照合するため、同じ目印の説明がカバーする関連定数も含まれうる。confirmed_kari=false。",
-        "evidence_match": {
-          "assessment_status": "insufficient_evidence",
-          "status_label": "根拠不足（保留）",
-          "target_version_used": null,
-          "target_scope_used": null,
-          "usable_evidences": [],
-          "excluded_evidences": [],
-          "config_origin_check": {
-            "applicable": false,
-            "status": "not_applicable",
-            "file": null,
-            "line": null,
-            "key": null,
-            "value": null,
-            "sha256": null,
-            "note": "設定経由の候補ではないため対象外。"
-          },
-          "missing_information": [
-            "no_same_version_basis_doc",
-            "formal_spec_vs_tentative_unconfirmed",
-            "decision_maker_confirmation_required"
-          ]
-        }
-      },
-      {
-        "id": "grc:2",
-        "db_id": 2,
-        "file": "app/ReservationRules.php",
-        "start_line": 42,
-        "end_line": 42,
-        "start_offset": 1100,
-        "end_offset": 1116,
-        "constant_name": "OPEN_HOUR",
-        "match_kind": "direct",
-        "origin_info": {
-          "kind": "class_const",
-          "symbol": "self::OPEN_HOUR",
-          "value": "9",
-          "status": "resolved_in_file",
-          "location": {
-            "file": "app/ReservationRules.php",
-            "start_line": 10,
-            "end_line": 10,
-            "start_offset": 200,
-            "end_offset": 225
-          },
-          "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444"
-        },
-        "via": null,
-        "comparison": {
-          "operator": "<",
-          "side": "right",
-          "expression": "$startHour < self::OPEN_HOUR"
-        },
-        "token": "self::OPEN_HOUR",
-        "operator": "<",
-        "side": "right",
-        "enclosing_scope": "method:Sample\\ReservationApp\\ReservationRules::errors",
-        "enclosing_node_id": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
-        "full_line_quote": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {",
-        "context_lines": [
-          {
-            "line": 42,
-            "text": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {"
-          }
+        "candidates": [
+            {
+                "id": "grc:3",
+                "db_id": 3,
+                "file": "app/PriceCalculator.php",
+                "start_line": 15,
+                "end_line": 15,
+                "start_offset": 391,
+                "end_offset": 393,
+                "constant_name": null,
+                "match_kind": "calc_literal",
+                "origin_info": {
+                    "kind": "literal_int",
+                    "symbol": "60",
+                    "value": "60",
+                    "status": "inline_literal",
+                    "location": {
+                        "file": "app/PriceCalculator.php",
+                        "start_line": 15,
+                        "end_line": 15,
+                        "start_offset": 391,
+                        "end_offset": 393
+                    },
+                    "content_sha256": "8401c099de9e2b5ed1f79a3dd0b95244c8023d36038a183e755da4b804079484"
+                },
+                "via": null,
+                "comparison": {
+                    "operator": "/",
+                    "side": "right",
+                    "expression": "$reservation->minutes() / 60"
+                },
+                "token": "60",
+                "operator": "/",
+                "side": "right",
+                "enclosing_scope": "method:Sample\\ReservationApp\\PriceCalculator::price",
+                "enclosing_node_id": "dbb60153ccaea522ef96a5d70dd91a1ca7e21c6a5805b49d09b8189dd5ae19e6",
+                "full_line_quote": "        return (int) ceil($reservation->minutes() / 60 * $yenPerHour);",
+                "context_lines": [
+                    {
+                        "line": 15,
+                        "text": "        return (int) ceil($reservation->minutes() / 60 * $yenPerHour);"
+                    }
+                ],
+                "content_sha256": "8401c099de9e2b5ed1f79a3dd0b95244c8023d36038a183e755da4b804079484",
+                "status": "review_candidate",
+                "evidence_status": "insufficient",
+                "uncertainty_reason": "inline_literal_role_unconfirmed",
+                "structural_features_json": {
+                    "calc_has_numeric_return_type": 0.4,
+                    "calc_in_return": 0.5,
+                    "calc_is_div_by_duration": 3,
+                    "calc_is_divisor": 2.2,
+                    "calc_is_rounding_result": 1.8,
+                    "calc_op:div": 1.5,
+                    "calc_peer_is_duration": 2.2,
+                    "match_kind:calc_literal": 0.25,
+                    "origin_kind:literal_int": 0.5,
+                    "value_shape:positive_int": 0.7
+                },
+                "unresolved_relations": [],
+                "canonical_form": "calc_op:div | calc_is_div_by_duration | calc_is_divisor | calc_peer_is_duration | calc_is_rounding_result",
+                "is_candidate_only": true,
+                "confirmed_kari": false,
+                "g7_verified": true,
+                "g7_outcome": "candidate",
+                "g7_classification": "candidate",
+                "g7_request_binding": "500a9989a55cbb9df6c95ff77226629a8aa7da83940e6f0ace5c5d01d58b3505",
+                "overlaps_kari_code": null,
+                "overlap_reason": null,
+                "counts_as_new": true,
+                "site_group_key": "app/PriceCalculator.php:15:60",
+                "origin": "g3-unified-extractor-pr-a",
+                "evidence_note": "G7 参照検証済み（outcome=candidate / calc_literal）の未リンク比較候補（新規仮置き確定ではない）。目印直後の1行のみを既存KARIと照合するため、同じ目印の説明がカバーする関連定数も含まれうる。confirmed_kari=false。",
+                "evidence_match": {
+                    "assessment_status": "insufficient_evidence",
+                    "status_label": "根拠不足（保留）",
+                    "target_version_used": null,
+                    "target_scope_used": null,
+                    "usable_evidences": [],
+                    "excluded_evidences": [],
+                    "config_origin_check": {
+                        "applicable": false,
+                        "status": "not_applicable",
+                        "file": null,
+                        "line": null,
+                        "key": null,
+                        "value": null,
+                        "sha256": null,
+                        "note": "設定経由の候補ではないため対象外。"
+                    },
+                    "missing_information": [
+                        "no_same_version_basis_doc",
+                        "formal_spec_vs_tentative_unconfirmed",
+                        "decision_maker_confirmation_required"
+                    ]
+                },
+                "role_prediction": {
+                    "method": "combined_feature_nb_knn_v2",
+                    "predicted_role": "unknown",
+                    "role_label": "役割不明",
+                    "confidence": 0,
+                    "confidence_status": "no_training_data",
+                    "top_similarity": 0,
+                    "combined_log_odds": 0,
+                    "margin": 0,
+                    "baseline_role": "unknown",
+                    "baseline_label": "役割不明",
+                    "v1_knn_role": "unknown",
+                    "v1_knn_label": "役割不明",
+                    "v1_confidence_status": "no_training_data",
+                    "changed_from_baseline": false,
+                    "changed_from_v1": false,
+                    "training_count": 0,
+                    "reason": "役割付きの教師事例がまだないため、unknown を維持します。",
+                    "canonical_form": "calc_op:div | calc_is_div_by_duration | calc_is_divisor | calc_peer_is_duration | calc_is_rounding_result",
+                    "unresolved_relations": [],
+                    "matched_features": [],
+                    "feature_contributions": [],
+                    "role_scores": [],
+                    "nearest_examples": [],
+                    "feature_count": 12,
+                    "auto_confirmed": false,
+                    "confirmed_kari": false,
+                    "requires_human_confirmation": true,
+                    "without_pretrained_role": "unknown",
+                    "without_pretrained_label": "役割不明",
+                    "with_pretrained_role": "unknown",
+                    "with_pretrained_label": "役割不明",
+                    "changed_by_pretraining": false,
+                    "synthetic_training_count": 0,
+                    "human_training_count": 0,
+                    "contains_synthetic_source": false
+                },
+                "precedent_match": {
+                    "status": "no_match",
+                    "query_structure": {
+                        "origin_kind": "literal_int",
+                        "match_kind": "calc_literal",
+                        "operator_family": "other",
+                        "value_kind": "integer",
+                        "usage_shape": "generic_comparison",
+                        "value_role": "unknown",
+                        "evidence_pattern": "insufficient_evidence",
+                        "version_relation": "version_unspecified",
+                        "target_version": null,
+                        "target_scope": null
+                    },
+                    "match_count": 0,
+                    "matched_precedents": [],
+                    "next_checks": [],
+                    "facts_transferable": false,
+                    "auto_confirmed": false,
+                    "auto_excluded": false,
+                    "requires_human_confirmation": true
+                }
+            },
+            {
+                "id": "grc:9",
+                "db_id": 9,
+                "file": "app/ReservationRules.php",
+                "start_line": 35,
+                "end_line": 35,
+                "start_offset": 1128,
+                "end_offset": 1146,
+                "constant_name": "SLOT_MINUTES",
+                "match_kind": "calc_direct",
+                "origin_info": {
+                    "kind": "class_const",
+                    "symbol": "self::SLOT_MINUTES",
+                    "value": "30",
+                    "status": "resolved_in_file",
+                    "location": {
+                        "file": "app/ReservationRules.php",
+                        "start_line": 13,
+                        "end_line": 13,
+                        "start_offset": 288,
+                        "end_offset": 305
+                    },
+                    "content_sha256": "c9293a847af7bcaf391432ec823cc9b714b3b0ae3e2805306d5e81041c35a1fd"
+                },
+                "via": null,
+                "comparison": {
+                    "operator": "%",
+                    "side": "right",
+                    "expression": "$reservation->minutes() % self::SLOT_MINUTES"
+                },
+                "token": "self::SLOT_MINUTES",
+                "operator": "%",
+                "side": "right",
+                "enclosing_scope": "method:Sample\\ReservationApp\\ReservationRules::errors",
+                "enclosing_node_id": "706bad5bc4f7a5b0535d5250ec3081eed4dd79dbd0dd05b49d7e2591edd820cd",
+                "full_line_quote": "        if ($reservation->minutes() % self::SLOT_MINUTES !== 0) {",
+                "context_lines": [
+                    {
+                        "line": 35,
+                        "text": "        if ($reservation->minutes() % self::SLOT_MINUTES !== 0) {"
+                    }
+                ],
+                "content_sha256": "c9293a847af7bcaf391432ec823cc9b714b3b0ae3e2805306d5e81041c35a1fd",
+                "status": "review_candidate",
+                "evidence_status": "insufficient",
+                "uncertainty_reason": "static_calc_pattern_no_basis_doc",
+                "structural_features_json": {
+                    "calc_op:mod": 1.5,
+                    "calc_peer_is_duration": 2.2,
+                    "cond_in_if": 0.4,
+                    "effect_appends_list": 2.1,
+                    "expr_has_modulo": 2.6,
+                    "expr_has_modulo_zero": 2.6,
+                    "match_kind:calc_direct": 0.25,
+                    "mod_in_divisibility_check": 2.4,
+                    "mod_in_validation_branch": 2.9,
+                    "mod_is_divisor": 2.2,
+                    "origin_kind:class_const": 0.5,
+                    "value_shape:positive_int": 0.7
+                },
+                "unresolved_relations": [],
+                "canonical_form": "calc_op:mod | mod_in_validation_branch | mod_in_divisibility_check | effect_appends_list | value_shape:positive_int",
+                "is_candidate_only": true,
+                "confirmed_kari": false,
+                "g7_verified": true,
+                "g7_outcome": "candidate",
+                "g7_classification": "candidate",
+                "g7_request_binding": "500a9989a55cbb9df6c95ff77226629a8aa7da83940e6f0ace5c5d01d58b3505",
+                "overlaps_kari_code": "Q-001",
+                "overlap_reason": "same_constant_kari_overlap",
+                "counts_as_new": false,
+                "site_group_key": "app/ReservationRules.php:35:self::SLOT_MINUTES",
+                "origin": "g3-unified-extractor-pr-a",
+                "evidence_note": "G7 参照検証済み（outcome=candidate）。既知KARI Q-001 と重複（same_constant_kari_overlap）のため新規仮置きとして数えません。",
+                "evidence_match": {
+                    "assessment_status": "insufficient_evidence",
+                    "status_label": "根拠不足（保留）",
+                    "target_version_used": null,
+                    "target_scope_used": null,
+                    "usable_evidences": [],
+                    "excluded_evidences": [],
+                    "config_origin_check": {
+                        "applicable": false,
+                        "status": "not_applicable",
+                        "file": null,
+                        "line": null,
+                        "key": null,
+                        "value": null,
+                        "sha256": null,
+                        "note": "設定経由の候補ではないため対象外。"
+                    },
+                    "missing_information": [
+                        "no_same_version_basis_doc",
+                        "formal_spec_vs_tentative_unconfirmed",
+                        "decision_maker_confirmation_required"
+                    ]
+                },
+                "role_prediction": {
+                    "method": "combined_feature_nb_knn_v2",
+                    "predicted_role": "unknown",
+                    "role_label": "役割不明",
+                    "confidence": 0,
+                    "confidence_status": "no_training_data",
+                    "top_similarity": 0,
+                    "combined_log_odds": 0,
+                    "margin": 0,
+                    "baseline_role": "step_unit",
+                    "baseline_label": "刻み・単位",
+                    "v1_knn_role": "unknown",
+                    "v1_knn_label": "役割不明",
+                    "v1_confidence_status": "no_training_data",
+                    "changed_from_baseline": true,
+                    "changed_from_v1": false,
+                    "training_count": 0,
+                    "reason": "役割付きの教師事例がまだないため、unknown を維持します。",
+                    "canonical_form": "calc_op:mod | mod_in_validation_branch | mod_in_divisibility_check | effect_appends_list | value_shape:positive_int",
+                    "unresolved_relations": [],
+                    "matched_features": [],
+                    "feature_contributions": [],
+                    "role_scores": [],
+                    "nearest_examples": [],
+                    "feature_count": 14,
+                    "auto_confirmed": false,
+                    "confirmed_kari": false,
+                    "requires_human_confirmation": true,
+                    "without_pretrained_role": "unknown",
+                    "without_pretrained_label": "役割不明",
+                    "with_pretrained_role": "unknown",
+                    "with_pretrained_label": "役割不明",
+                    "changed_by_pretraining": false,
+                    "synthetic_training_count": 0,
+                    "human_training_count": 0,
+                    "contains_synthetic_source": false
+                },
+                "precedent_match": {
+                    "status": "no_match",
+                    "query_structure": {
+                        "origin_kind": "class_const",
+                        "match_kind": "calc_direct",
+                        "operator_family": "modulo",
+                        "value_kind": "integer",
+                        "usage_shape": "modulo_step",
+                        "value_role": "step_unit",
+                        "evidence_pattern": "insufficient_evidence",
+                        "version_relation": "version_unspecified",
+                        "target_version": null,
+                        "target_scope": null
+                    },
+                    "match_count": 0,
+                    "matched_precedents": [],
+                    "next_checks": [],
+                    "facts_transferable": false,
+                    "auto_confirmed": false,
+                    "auto_excluded": false,
+                    "requires_human_confirmation": true
+                }
+            },
+            {
+                "id": "grc:4",
+                "db_id": 4,
+                "file": "app/ReservationRules.php",
+                "start_line": 42,
+                "end_line": 42,
+                "start_offset": 1465,
+                "end_offset": 1480,
+                "constant_name": "OPEN_HOUR",
+                "match_kind": "direct",
+                "origin_info": {
+                    "kind": "class_const",
+                    "symbol": "self::OPEN_HOUR",
+                    "value": "9",
+                    "status": "resolved_in_file",
+                    "location": {
+                        "file": "app/ReservationRules.php",
+                        "start_line": 16,
+                        "end_line": 16,
+                        "start_offset": 430,
+                        "end_offset": 443
+                    },
+                    "content_sha256": "c9293a847af7bcaf391432ec823cc9b714b3b0ae3e2805306d5e81041c35a1fd"
+                },
+                "via": null,
+                "comparison": {
+                    "operator": "<",
+                    "side": "right",
+                    "expression": "$startHour < self::OPEN_HOUR"
+                },
+                "token": "self::OPEN_HOUR",
+                "operator": "<",
+                "side": "right",
+                "enclosing_scope": "method:Sample\\ReservationApp\\ReservationRules::errors",
+                "enclosing_node_id": "706bad5bc4f7a5b0535d5250ec3081eed4dd79dbd0dd05b49d7e2591edd820cd",
+                "full_line_quote": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {",
+                "context_lines": [
+                    {
+                        "line": 42,
+                        "text": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {"
+                    }
+                ],
+                "content_sha256": "c9293a847af7bcaf391432ec823cc9b714b3b0ae3e2805306d5e81041c35a1fd",
+                "status": "review_candidate",
+                "evidence_status": "insufficient",
+                "uncertainty_reason": "static_pattern_only_no_basis_doc",
+                "structural_features_json": {
+                    "cmp_dir:below_threshold": 1.8,
+                    "cond_in_if": 0.4,
+                    "effect_appends_list": 2.1,
+                    "flow_compound_condition": 0.5,
+                    "match_kind:direct": 0.25,
+                    "origin_kind:class_const": 0.5,
+                    "peer_shape:var_or_prop": 0.3,
+                    "value_shape:positive_int": 0.7
+                },
+                "unresolved_relations": [],
+                "canonical_form": "cmp_dir:below_threshold | effect_appends_list | value_shape:positive_int",
+                "is_candidate_only": true,
+                "confirmed_kari": false,
+                "g7_verified": true,
+                "g7_outcome": "candidate",
+                "g7_classification": "candidate",
+                "g7_request_binding": "500a9989a55cbb9df6c95ff77226629a8aa7da83940e6f0ace5c5d01d58b3505",
+                "overlaps_kari_code": "Q-002",
+                "overlap_reason": "same_constant_kari_overlap",
+                "counts_as_new": false,
+                "site_group_key": "app/ReservationRules.php:42:self::OPEN_HOUR",
+                "origin": "g3-unified-extractor-pr-a",
+                "evidence_note": "G7 参照検証済み（outcome=candidate）。既知KARI Q-002 と重複（same_constant_kari_overlap）のため新規仮置きとして数えません。",
+                "evidence_match": {
+                    "assessment_status": "insufficient_evidence",
+                    "status_label": "根拠不足（保留）",
+                    "target_version_used": null,
+                    "target_scope_used": null,
+                    "usable_evidences": [],
+                    "excluded_evidences": [],
+                    "config_origin_check": {
+                        "applicable": false,
+                        "status": "not_applicable",
+                        "file": null,
+                        "line": null,
+                        "key": null,
+                        "value": null,
+                        "sha256": null,
+                        "note": "設定経由の候補ではないため対象外。"
+                    },
+                    "missing_information": [
+                        "no_same_version_basis_doc",
+                        "formal_spec_vs_tentative_unconfirmed",
+                        "decision_maker_confirmation_required"
+                    ]
+                },
+                "role_prediction": {
+                    "method": "combined_feature_nb_knn_v2",
+                    "predicted_role": "unknown",
+                    "role_label": "役割不明",
+                    "confidence": 0,
+                    "confidence_status": "no_training_data",
+                    "top_similarity": 0,
+                    "combined_log_odds": 0,
+                    "margin": 0,
+                    "baseline_role": "unknown",
+                    "baseline_label": "役割不明",
+                    "v1_knn_role": "unknown",
+                    "v1_knn_label": "役割不明",
+                    "v1_confidence_status": "no_training_data",
+                    "changed_from_baseline": false,
+                    "changed_from_v1": false,
+                    "training_count": 0,
+                    "reason": "役割付きの教師事例がまだないため、unknown を維持します。",
+                    "canonical_form": "cmp_dir:below_threshold | effect_appends_list | value_shape:positive_int",
+                    "unresolved_relations": [],
+                    "matched_features": [],
+                    "feature_contributions": [],
+                    "role_scores": [],
+                    "nearest_examples": [],
+                    "feature_count": 10,
+                    "auto_confirmed": false,
+                    "confirmed_kari": false,
+                    "requires_human_confirmation": true,
+                    "without_pretrained_role": "unknown",
+                    "without_pretrained_label": "役割不明",
+                    "with_pretrained_role": "unknown",
+                    "with_pretrained_label": "役割不明",
+                    "changed_by_pretraining": false,
+                    "synthetic_training_count": 0,
+                    "human_training_count": 0,
+                    "contains_synthetic_source": false
+                },
+                "precedent_match": {
+                    "status": "no_match",
+                    "query_structure": {
+                        "origin_kind": "class_const",
+                        "match_kind": "direct",
+                        "operator_family": "range_bound",
+                        "value_kind": "integer",
+                        "usage_shape": "numeric_threshold",
+                        "value_role": "unknown",
+                        "evidence_pattern": "insufficient_evidence",
+                        "version_relation": "version_unspecified",
+                        "target_version": null,
+                        "target_scope": null
+                    },
+                    "match_count": 0,
+                    "matched_precedents": [],
+                    "next_checks": [],
+                    "facts_transferable": false,
+                    "auto_confirmed": false,
+                    "auto_excluded": false,
+                    "requires_human_confirmation": true
+                }
+            },
+            {
+                "id": "grc:5",
+                "db_id": 5,
+                "file": "app/ReservationRules.php",
+                "start_line": 42,
+                "end_line": 42,
+                "start_offset": 1495,
+                "end_offset": 1511,
+                "constant_name": "CLOSE_HOUR",
+                "match_kind": "direct",
+                "origin_info": {
+                    "kind": "class_const",
+                    "symbol": "self::CLOSE_HOUR",
+                    "value": "18",
+                    "status": "resolved_in_file",
+                    "location": {
+                        "file": "app/ReservationRules.php",
+                        "start_line": 18,
+                        "end_line": 18,
+                        "start_offset": 463,
+                        "end_offset": 478
+                    },
+                    "content_sha256": "c9293a847af7bcaf391432ec823cc9b714b3b0ae3e2805306d5e81041c35a1fd"
+                },
+                "via": null,
+                "comparison": {
+                    "operator": ">",
+                    "side": "right",
+                    "expression": "$endHour > self::CLOSE_HOUR"
+                },
+                "token": "self::CLOSE_HOUR",
+                "operator": ">",
+                "side": "right",
+                "enclosing_scope": "method:Sample\\ReservationApp\\ReservationRules::errors",
+                "enclosing_node_id": "706bad5bc4f7a5b0535d5250ec3081eed4dd79dbd0dd05b49d7e2591edd820cd",
+                "full_line_quote": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {",
+                "context_lines": [
+                    {
+                        "line": 42,
+                        "text": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {"
+                    }
+                ],
+                "content_sha256": "c9293a847af7bcaf391432ec823cc9b714b3b0ae3e2805306d5e81041c35a1fd",
+                "status": "review_candidate",
+                "evidence_status": "insufficient",
+                "uncertainty_reason": "static_pattern_only_no_basis_doc",
+                "structural_features_json": {
+                    "cmp_dir:above_threshold": 1.8,
+                    "cond_in_if": 0.4,
+                    "effect_appends_list": 2.1,
+                    "flow_compound_condition": 0.5,
+                    "match_kind:direct": 0.25,
+                    "origin_kind:class_const": 0.5,
+                    "peer_shape:var_or_prop": 0.3,
+                    "value_shape:positive_int": 0.7
+                },
+                "unresolved_relations": [],
+                "canonical_form": "cmp_dir:above_threshold | effect_appends_list | value_shape:positive_int",
+                "is_candidate_only": true,
+                "confirmed_kari": false,
+                "g7_verified": true,
+                "g7_outcome": "candidate",
+                "g7_classification": "candidate",
+                "g7_request_binding": "500a9989a55cbb9df6c95ff77226629a8aa7da83940e6f0ace5c5d01d58b3505",
+                "overlaps_kari_code": null,
+                "overlap_reason": null,
+                "counts_as_new": true,
+                "site_group_key": "app/ReservationRules.php:42:self::CLOSE_HOUR",
+                "origin": "g3-unified-extractor-pr-a",
+                "evidence_note": "G7 参照検証済み（outcome=candidate / direct）の未リンク比較候補（新規仮置き確定ではない）。目印直後の1行のみを既存KARIと照合するため、同じ目印の説明がカバーする関連定数も含まれうる。confirmed_kari=false。",
+                "evidence_match": {
+                    "assessment_status": "insufficient_evidence",
+                    "status_label": "根拠不足（保留）",
+                    "target_version_used": null,
+                    "target_scope_used": null,
+                    "usable_evidences": [],
+                    "excluded_evidences": [],
+                    "config_origin_check": {
+                        "applicable": false,
+                        "status": "not_applicable",
+                        "file": null,
+                        "line": null,
+                        "key": null,
+                        "value": null,
+                        "sha256": null,
+                        "note": "設定経由の候補ではないため対象外。"
+                    },
+                    "missing_information": [
+                        "no_same_version_basis_doc",
+                        "formal_spec_vs_tentative_unconfirmed",
+                        "decision_maker_confirmation_required"
+                    ]
+                },
+                "role_prediction": {
+                    "method": "combined_feature_nb_knn_v2",
+                    "predicted_role": "unknown",
+                    "role_label": "役割不明",
+                    "confidence": 0,
+                    "confidence_status": "no_training_data",
+                    "top_similarity": 0,
+                    "combined_log_odds": 0,
+                    "margin": 0,
+                    "baseline_role": "unknown",
+                    "baseline_label": "役割不明",
+                    "v1_knn_role": "unknown",
+                    "v1_knn_label": "役割不明",
+                    "v1_confidence_status": "no_training_data",
+                    "changed_from_baseline": false,
+                    "changed_from_v1": false,
+                    "training_count": 0,
+                    "reason": "役割付きの教師事例がまだないため、unknown を維持します。",
+                    "canonical_form": "cmp_dir:above_threshold | effect_appends_list | value_shape:positive_int",
+                    "unresolved_relations": [],
+                    "matched_features": [],
+                    "feature_contributions": [],
+                    "role_scores": [],
+                    "nearest_examples": [],
+                    "feature_count": 10,
+                    "auto_confirmed": false,
+                    "confirmed_kari": false,
+                    "requires_human_confirmation": true,
+                    "without_pretrained_role": "unknown",
+                    "without_pretrained_label": "役割不明",
+                    "with_pretrained_role": "unknown",
+                    "with_pretrained_label": "役割不明",
+                    "changed_by_pretraining": false,
+                    "synthetic_training_count": 0,
+                    "human_training_count": 0,
+                    "contains_synthetic_source": false
+                },
+                "precedent_match": {
+                    "status": "no_match",
+                    "query_structure": {
+                        "origin_kind": "class_const",
+                        "match_kind": "direct",
+                        "operator_family": "range_bound",
+                        "value_kind": "integer",
+                        "usage_shape": "numeric_threshold",
+                        "value_role": "unknown",
+                        "evidence_pattern": "insufficient_evidence",
+                        "version_relation": "version_unspecified",
+                        "target_version": null,
+                        "target_scope": null
+                    },
+                    "match_count": 0,
+                    "matched_precedents": [],
+                    "next_checks": [],
+                    "facts_transferable": false,
+                    "auto_confirmed": false,
+                    "auto_excluded": false,
+                    "requires_human_confirmation": true
+                }
+            },
+            {
+                "id": "grc:6",
+                "db_id": 6,
+                "file": "app/ReservationRules.php",
+                "start_line": 42,
+                "end_line": 42,
+                "start_offset": 1529,
+                "end_offset": 1545,
+                "constant_name": "CLOSE_HOUR",
+                "match_kind": "direct",
+                "origin_info": {
+                    "kind": "class_const",
+                    "symbol": "self::CLOSE_HOUR",
+                    "value": "18",
+                    "status": "resolved_in_file",
+                    "location": {
+                        "file": "app/ReservationRules.php",
+                        "start_line": 18,
+                        "end_line": 18,
+                        "start_offset": 463,
+                        "end_offset": 478
+                    },
+                    "content_sha256": "c9293a847af7bcaf391432ec823cc9b714b3b0ae3e2805306d5e81041c35a1fd"
+                },
+                "via": null,
+                "comparison": {
+                    "operator": "===",
+                    "side": "right",
+                    "expression": "$endHour === self::CLOSE_HOUR"
+                },
+                "token": "self::CLOSE_HOUR",
+                "operator": "===",
+                "side": "right",
+                "enclosing_scope": "method:Sample\\ReservationApp\\ReservationRules::errors",
+                "enclosing_node_id": "706bad5bc4f7a5b0535d5250ec3081eed4dd79dbd0dd05b49d7e2591edd820cd",
+                "full_line_quote": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {",
+                "context_lines": [
+                    {
+                        "line": 42,
+                        "text": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {"
+                    }
+                ],
+                "content_sha256": "c9293a847af7bcaf391432ec823cc9b714b3b0ae3e2805306d5e81041c35a1fd",
+                "status": "review_candidate",
+                "evidence_status": "insufficient",
+                "uncertainty_reason": "static_pattern_only_no_basis_doc",
+                "structural_features_json": {
+                    "cmp_dir:equal_to_threshold": 1.8,
+                    "cond_in_if": 0.4,
+                    "effect_appends_list": 2.1,
+                    "flow_compound_condition": 0.5,
+                    "match_kind:direct": 0.25,
+                    "origin_kind:class_const": 0.5,
+                    "peer_shape:var_or_prop": 0.3,
+                    "value_shape:positive_int": 0.7
+                },
+                "unresolved_relations": [],
+                "canonical_form": "cmp_dir:equal_to_threshold | effect_appends_list | value_shape:positive_int",
+                "is_candidate_only": true,
+                "confirmed_kari": false,
+                "g7_verified": true,
+                "g7_outcome": "candidate",
+                "g7_classification": "candidate",
+                "g7_request_binding": "500a9989a55cbb9df6c95ff77226629a8aa7da83940e6f0ace5c5d01d58b3505",
+                "overlaps_kari_code": null,
+                "overlap_reason": "same_site_duplicate_candidate",
+                "counts_as_new": false,
+                "site_group_key": "app/ReservationRules.php:42:self::CLOSE_HOUR",
+                "origin": "g3-unified-extractor-pr-a",
+                "evidence_note": "G7 参照検証済み（outcome=candidate）。同一ファイル・同一行・同一由来の別比較式のため、新規件数へ二重計上せず出現位置を保持しています。",
+                "evidence_match": {
+                    "assessment_status": "insufficient_evidence",
+                    "status_label": "根拠不足（保留）",
+                    "target_version_used": null,
+                    "target_scope_used": null,
+                    "usable_evidences": [],
+                    "excluded_evidences": [],
+                    "config_origin_check": {
+                        "applicable": false,
+                        "status": "not_applicable",
+                        "file": null,
+                        "line": null,
+                        "key": null,
+                        "value": null,
+                        "sha256": null,
+                        "note": "設定経由の候補ではないため対象外。"
+                    },
+                    "missing_information": [
+                        "no_same_version_basis_doc",
+                        "formal_spec_vs_tentative_unconfirmed",
+                        "decision_maker_confirmation_required"
+                    ]
+                },
+                "role_prediction": {
+                    "method": "combined_feature_nb_knn_v2",
+                    "predicted_role": "unknown",
+                    "role_label": "役割不明",
+                    "confidence": 0,
+                    "confidence_status": "no_training_data",
+                    "top_similarity": 0,
+                    "combined_log_odds": 0,
+                    "margin": 0,
+                    "baseline_role": "unknown",
+                    "baseline_label": "役割不明",
+                    "v1_knn_role": "unknown",
+                    "v1_knn_label": "役割不明",
+                    "v1_confidence_status": "no_training_data",
+                    "changed_from_baseline": false,
+                    "changed_from_v1": false,
+                    "training_count": 0,
+                    "reason": "役割付きの教師事例がまだないため、unknown を維持します。",
+                    "canonical_form": "cmp_dir:equal_to_threshold | effect_appends_list | value_shape:positive_int",
+                    "unresolved_relations": [],
+                    "matched_features": [],
+                    "feature_contributions": [],
+                    "role_scores": [],
+                    "nearest_examples": [],
+                    "feature_count": 10,
+                    "auto_confirmed": false,
+                    "confirmed_kari": false,
+                    "requires_human_confirmation": true,
+                    "without_pretrained_role": "unknown",
+                    "without_pretrained_label": "役割不明",
+                    "with_pretrained_role": "unknown",
+                    "with_pretrained_label": "役割不明",
+                    "changed_by_pretraining": false,
+                    "synthetic_training_count": 0,
+                    "human_training_count": 0,
+                    "contains_synthetic_source": false
+                },
+                "precedent_match": {
+                    "status": "no_match",
+                    "query_structure": {
+                        "origin_kind": "class_const",
+                        "match_kind": "direct",
+                        "operator_family": "equality",
+                        "value_kind": "integer",
+                        "usage_shape": "equality_flag",
+                        "value_role": "unknown",
+                        "evidence_pattern": "insufficient_evidence",
+                        "version_relation": "version_unspecified",
+                        "target_version": null,
+                        "target_scope": null
+                    },
+                    "match_count": 0,
+                    "matched_precedents": [],
+                    "next_checks": [],
+                    "facts_transferable": false,
+                    "auto_confirmed": false,
+                    "auto_excluded": false,
+                    "requires_human_confirmation": true
+                }
+            },
+            {
+                "id": "grc:7",
+                "db_id": 7,
+                "file": "app/ReservationRules.php",
+                "start_line": 42,
+                "end_line": 42,
+                "start_offset": 1562,
+                "end_offset": 1563,
+                "constant_name": null,
+                "match_kind": "literal_direct",
+                "origin_info": {
+                    "kind": "numeric_literal",
+                    "symbol": "0",
+                    "value": "0",
+                    "status": "literal_inline",
+                    "location": {
+                        "file": "app/ReservationRules.php",
+                        "start_line": 42,
+                        "end_line": 42,
+                        "start_offset": 1562,
+                        "end_offset": 1563
+                    },
+                    "content_sha256": "c9293a847af7bcaf391432ec823cc9b714b3b0ae3e2805306d5e81041c35a1fd"
+                },
+                "via": null,
+                "comparison": {
+                    "operator": ">",
+                    "side": "right",
+                    "expression": "$endMinute > 0"
+                },
+                "token": "0",
+                "operator": ">",
+                "side": "right",
+                "enclosing_scope": "method:Sample\\ReservationApp\\ReservationRules::errors",
+                "enclosing_node_id": "706bad5bc4f7a5b0535d5250ec3081eed4dd79dbd0dd05b49d7e2591edd820cd",
+                "full_line_quote": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {",
+                "context_lines": [
+                    {
+                        "line": 42,
+                        "text": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {"
+                    }
+                ],
+                "content_sha256": "c9293a847af7bcaf391432ec823cc9b714b3b0ae3e2805306d5e81041c35a1fd",
+                "status": "review_candidate",
+                "evidence_status": "insufficient",
+                "uncertainty_reason": "literal_may_be_technical_or_spec",
+                "structural_features_json": {
+                    "cmp_dir:above_threshold": 1.8,
+                    "cond_in_if": 0.4,
+                    "effect_appends_list": 2.1,
+                    "flow_compound_condition": 0.5,
+                    "match_kind:literal_direct": 0.25,
+                    "origin_kind:numeric_literal": 0.5,
+                    "peer_shape:var_or_prop": 0.3,
+                    "value_shape:zero": 0.7
+                },
+                "unresolved_relations": [],
+                "canonical_form": "cmp_dir:above_threshold | effect_appends_list | value_shape:zero",
+                "is_candidate_only": true,
+                "confirmed_kari": false,
+                "g7_verified": true,
+                "g7_outcome": "candidate",
+                "g7_classification": "candidate",
+                "g7_request_binding": "500a9989a55cbb9df6c95ff77226629a8aa7da83940e6f0ace5c5d01d58b3505",
+                "overlaps_kari_code": null,
+                "overlap_reason": null,
+                "counts_as_new": true,
+                "site_group_key": "app/ReservationRules.php:42:0",
+                "origin": "g3-unified-extractor-pr-a",
+                "evidence_note": "G7 参照検証済み（outcome=candidate / literal_direct）の未リンク比較候補（新規仮置き確定ではない）。目印直後の1行のみを既存KARIと照合するため、同じ目印の説明がカバーする関連定数も含まれうる。confirmed_kari=false。",
+                "evidence_match": {
+                    "assessment_status": "insufficient_evidence",
+                    "status_label": "根拠不足（保留）",
+                    "target_version_used": null,
+                    "target_scope_used": null,
+                    "usable_evidences": [],
+                    "excluded_evidences": [],
+                    "config_origin_check": {
+                        "applicable": false,
+                        "status": "not_applicable",
+                        "file": null,
+                        "line": null,
+                        "key": null,
+                        "value": null,
+                        "sha256": null,
+                        "note": "設定経由の候補ではないため対象外。"
+                    },
+                    "missing_information": [
+                        "no_same_version_basis_doc",
+                        "literal_intent_not_proven_by_ast",
+                        "formal_spec_vs_tentative_unconfirmed",
+                        "decision_maker_confirmation_required"
+                    ]
+                },
+                "role_prediction": {
+                    "method": "combined_feature_nb_knn_v2",
+                    "predicted_role": "unknown",
+                    "role_label": "役割不明",
+                    "confidence": 0,
+                    "confidence_status": "no_training_data",
+                    "top_similarity": 0,
+                    "combined_log_odds": 0,
+                    "margin": 0,
+                    "baseline_role": "unknown",
+                    "baseline_label": "役割不明",
+                    "v1_knn_role": "unknown",
+                    "v1_knn_label": "役割不明",
+                    "v1_confidence_status": "no_training_data",
+                    "changed_from_baseline": false,
+                    "changed_from_v1": false,
+                    "training_count": 0,
+                    "reason": "役割付きの教師事例がまだないため、unknown を維持します。",
+                    "canonical_form": "cmp_dir:above_threshold | effect_appends_list | value_shape:zero",
+                    "unresolved_relations": [],
+                    "matched_features": [],
+                    "feature_contributions": [],
+                    "role_scores": [],
+                    "nearest_examples": [],
+                    "feature_count": 10,
+                    "auto_confirmed": false,
+                    "confirmed_kari": false,
+                    "requires_human_confirmation": true,
+                    "without_pretrained_role": "unknown",
+                    "without_pretrained_label": "役割不明",
+                    "with_pretrained_role": "unknown",
+                    "with_pretrained_label": "役割不明",
+                    "changed_by_pretraining": false,
+                    "synthetic_training_count": 0,
+                    "human_training_count": 0,
+                    "contains_synthetic_source": false
+                },
+                "precedent_match": {
+                    "status": "no_match",
+                    "query_structure": {
+                        "origin_kind": "numeric_literal",
+                        "match_kind": "literal_direct",
+                        "operator_family": "range_bound",
+                        "value_kind": "integer",
+                        "usage_shape": "numeric_threshold",
+                        "value_role": "unknown",
+                        "evidence_pattern": "insufficient_evidence",
+                        "version_relation": "version_unspecified",
+                        "target_version": null,
+                        "target_scope": null
+                    },
+                    "match_count": 0,
+                    "matched_precedents": [],
+                    "next_checks": [],
+                    "facts_transferable": false,
+                    "auto_confirmed": false,
+                    "auto_excluded": false,
+                    "requires_human_confirmation": true
+                }
+            },
+            {
+                "id": "grc:8",
+                "db_id": 8,
+                "file": "app/ReservationRules.php",
+                "start_line": 50,
+                "end_line": 50,
+                "start_offset": 1849,
+                "end_offset": 1878,
+                "constant_name": "MAX_ACTIVE_PER_CUSTOMER",
+                "match_kind": "direct",
+                "origin_info": {
+                    "kind": "class_const",
+                    "symbol": "self::MAX_ACTIVE_PER_CUSTOMER",
+                    "value": "3",
+                    "status": "resolved_in_file",
+                    "location": {
+                        "file": "app/ReservationRules.php",
+                        "start_line": 24,
+                        "end_line": 24,
+                        "start_offset": 783,
+                        "end_offset": 810
+                    },
+                    "content_sha256": "c9293a847af7bcaf391432ec823cc9b714b3b0ae3e2805306d5e81041c35a1fd"
+                },
+                "via": null,
+                "comparison": {
+                    "operator": ">=",
+                    "side": "right",
+                    "expression": "$activeCount >= self::MAX_ACTIVE_PER_CUSTOMER"
+                },
+                "token": "self::MAX_ACTIVE_PER_CUSTOMER",
+                "operator": ">=",
+                "side": "right",
+                "enclosing_scope": "method:Sample\\ReservationApp\\ReservationRules::errors",
+                "enclosing_node_id": "706bad5bc4f7a5b0535d5250ec3081eed4dd79dbd0dd05b49d7e2591edd820cd",
+                "full_line_quote": "        if ($activeCount >= self::MAX_ACTIVE_PER_CUSTOMER) {",
+                "context_lines": [
+                    {
+                        "line": 50,
+                        "text": "        if ($activeCount >= self::MAX_ACTIVE_PER_CUSTOMER) {"
+                    }
+                ],
+                "content_sha256": "c9293a847af7bcaf391432ec823cc9b714b3b0ae3e2805306d5e81041c35a1fd",
+                "status": "review_candidate",
+                "evidence_status": "insufficient",
+                "uncertainty_reason": "static_pattern_only_no_basis_doc",
+                "structural_features_json": {
+                    "cmp_dir:at_or_above_threshold": 1.8,
+                    "cond_in_if": 0.4,
+                    "effect_appends_list": 2.1,
+                    "match_kind:direct": 0.25,
+                    "origin_kind:class_const": 0.5,
+                    "peer_shape:var_or_prop": 0.3,
+                    "value_shape:positive_int": 0.7
+                },
+                "unresolved_relations": [],
+                "canonical_form": "cmp_dir:at_or_above_threshold | effect_appends_list | value_shape:positive_int",
+                "is_candidate_only": true,
+                "confirmed_kari": false,
+                "g7_verified": true,
+                "g7_outcome": "candidate",
+                "g7_classification": "candidate",
+                "g7_request_binding": "500a9989a55cbb9df6c95ff77226629a8aa7da83940e6f0ace5c5d01d58b3505",
+                "overlaps_kari_code": "Q-007",
+                "overlap_reason": "same_constant_kari_overlap",
+                "counts_as_new": false,
+                "site_group_key": "app/ReservationRules.php:50:self::MAX_ACTIVE_PER_CUSTOMER",
+                "origin": "g3-unified-extractor-pr-a",
+                "evidence_note": "G7 参照検証済み（outcome=candidate）。既知KARI Q-007 と重複（same_constant_kari_overlap）のため新規仮置きとして数えません。",
+                "evidence_match": {
+                    "assessment_status": "insufficient_evidence",
+                    "status_label": "根拠不足（保留）",
+                    "target_version_used": null,
+                    "target_scope_used": null,
+                    "usable_evidences": [],
+                    "excluded_evidences": [],
+                    "config_origin_check": {
+                        "applicable": false,
+                        "status": "not_applicable",
+                        "file": null,
+                        "line": null,
+                        "key": null,
+                        "value": null,
+                        "sha256": null,
+                        "note": "設定経由の候補ではないため対象外。"
+                    },
+                    "missing_information": [
+                        "no_same_version_basis_doc",
+                        "formal_spec_vs_tentative_unconfirmed",
+                        "decision_maker_confirmation_required"
+                    ]
+                },
+                "role_prediction": {
+                    "method": "combined_feature_nb_knn_v2",
+                    "predicted_role": "unknown",
+                    "role_label": "役割不明",
+                    "confidence": 0,
+                    "confidence_status": "no_training_data",
+                    "top_similarity": 0,
+                    "combined_log_odds": 0,
+                    "margin": 0,
+                    "baseline_role": "unknown",
+                    "baseline_label": "役割不明",
+                    "v1_knn_role": "unknown",
+                    "v1_knn_label": "役割不明",
+                    "v1_confidence_status": "no_training_data",
+                    "changed_from_baseline": false,
+                    "changed_from_v1": false,
+                    "training_count": 0,
+                    "reason": "役割付きの教師事例がまだないため、unknown を維持します。",
+                    "canonical_form": "cmp_dir:at_or_above_threshold | effect_appends_list | value_shape:positive_int",
+                    "unresolved_relations": [],
+                    "matched_features": [],
+                    "feature_contributions": [],
+                    "role_scores": [],
+                    "nearest_examples": [],
+                    "feature_count": 9,
+                    "auto_confirmed": false,
+                    "confirmed_kari": false,
+                    "requires_human_confirmation": true,
+                    "without_pretrained_role": "unknown",
+                    "without_pretrained_label": "役割不明",
+                    "with_pretrained_role": "unknown",
+                    "with_pretrained_label": "役割不明",
+                    "changed_by_pretraining": false,
+                    "synthetic_training_count": 0,
+                    "human_training_count": 0,
+                    "contains_synthetic_source": false
+                },
+                "precedent_match": {
+                    "status": "no_match",
+                    "query_structure": {
+                        "origin_kind": "class_const",
+                        "match_kind": "direct",
+                        "operator_family": "range_bound",
+                        "value_kind": "integer",
+                        "usage_shape": "numeric_threshold",
+                        "value_role": "unknown",
+                        "evidence_pattern": "insufficient_evidence",
+                        "version_relation": "version_unspecified",
+                        "target_version": null,
+                        "target_scope": null
+                    },
+                    "match_count": 0,
+                    "matched_precedents": [],
+                    "next_checks": [],
+                    "facts_transferable": false,
+                    "auto_confirmed": false,
+                    "auto_excluded": false,
+                    "requires_human_confirmation": true
+                }
+            }
         ],
-        "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
-        "status": "review_candidate",
-        "evidence_status": "insufficient",
-        "uncertainty_reason": "static_pattern_only_no_basis_doc",
-        "is_candidate_only": true,
-        "confirmed_kari": false,
-        "g7_verified": true,
-        "g7_outcome": "candidate",
-        "g7_classification": "candidate",
-        "g7_request_binding": "5555555555555555555555555555555555555555555555555555555555555555",
-        "overlaps_kari_code": "Q-002",
-        "overlap_reason": "same_constant_kari_overlap",
-        "counts_as_new": false,
-        "site_group_key": "app/ReservationRules.php:42:self::OPEN_HOUR",
-        "origin": "g3-unified-extractor-pr-a",
-        "evidence_note": "G7 参照検証済み（outcome=candidate）。既知KARI Q-002 と重複（same_constant_kari_overlap）のため新規仮置きとして数えません。",
-        "evidence_match": {
-          "assessment_status": "insufficient_evidence",
-          "status_label": "根拠不足（保留）",
-          "target_version_used": null,
-          "target_scope_used": null,
-          "usable_evidences": [],
-          "excluded_evidences": [],
-          "config_origin_check": {
-            "applicable": false,
-            "status": "not_applicable",
-            "file": null,
-            "line": null,
-            "key": null,
-            "value": null,
-            "sha256": null,
-            "note": "設定経由の候補ではないため対象外。"
-          },
-          "missing_information": [
-            "no_same_version_basis_doc",
-            "formal_spec_vs_tentative_unconfirmed",
-            "decision_maker_confirmation_required"
-          ]
+        "role_classifier_meta": {
+            "include_pretrained": false,
+            "synthetic_training_count": 0,
+            "human_training_count": 0,
+            "comparison": {
+                "with_pretrained_known_count": 0,
+                "without_pretrained_known_count": 0,
+                "changed_count": 0
+            }
         }
-      },
-      {
-        "id": "grc:3",
-        "db_id": 3,
-        "file": "app/ReservationRules.php",
-        "start_line": 42,
-        "end_line": 42,
-        "start_offset": 1132,
-        "end_offset": 1148,
-        "constant_name": "CLOSE_HOUR",
-        "match_kind": "direct",
-        "origin_info": {
-          "kind": "class_const",
-          "symbol": "self::CLOSE_HOUR",
-          "value": "18",
-          "status": "resolved_in_file",
-          "location": {
-            "file": "app/ReservationRules.php",
-            "start_line": 11,
-            "end_line": 11,
-            "start_offset": 230,
-            "end_offset": 257
-          },
-          "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444"
-        },
-        "via": null,
-        "comparison": {
-          "operator": ">",
-          "side": "right",
-          "expression": "$endHour > self::CLOSE_HOUR"
-        },
-        "token": "self::CLOSE_HOUR",
-        "operator": ">",
-        "side": "right",
-        "enclosing_scope": "method:Sample\\ReservationApp\\ReservationRules::errors",
-        "enclosing_node_id": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
-        "full_line_quote": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {",
-        "context_lines": [
-          {
-            "line": 42,
-            "text": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {"
-          }
-        ],
-        "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
-        "status": "review_candidate",
-        "evidence_status": "insufficient",
-        "uncertainty_reason": "static_pattern_only_no_basis_doc",
-        "is_candidate_only": true,
-        "confirmed_kari": false,
-        "g7_verified": true,
-        "g7_outcome": "candidate",
-        "g7_classification": "candidate",
-        "g7_request_binding": "5555555555555555555555555555555555555555555555555555555555555555",
-        "overlaps_kari_code": null,
-        "overlap_reason": null,
-        "counts_as_new": true,
-        "site_group_key": "app/ReservationRules.php:42:self::CLOSE_HOUR",
-        "origin": "g3-unified-extractor-pr-a",
-        "evidence_note": "G7 参照検証済み（outcome=candidate / direct）の未リンク比較候補（新規仮置き確定ではない）。目印直後の1行のみを既存KARIと照合するため、同じ目印の説明がカバーする関連定数も含まれうる。confirmed_kari=false。",
-        "evidence_match": {
-          "assessment_status": "insufficient_evidence",
-          "status_label": "根拠不足（保留）",
-          "target_version_used": null,
-          "target_scope_used": null,
-          "usable_evidences": [],
-          "excluded_evidences": [],
-          "config_origin_check": {
-            "applicable": false,
-            "status": "not_applicable",
-            "file": null,
-            "line": null,
-            "key": null,
-            "value": null,
-            "sha256": null,
-            "note": "設定経由の候補ではないため対象外。"
-          },
-          "missing_information": [
-            "no_same_version_basis_doc",
-            "formal_spec_vs_tentative_unconfirmed",
-            "decision_maker_confirmation_required"
-          ]
-        }
-      },
-      {
-        "id": "grc:4",
-        "db_id": 4,
-        "file": "app/ReservationRules.php",
-        "start_line": 42,
-        "end_line": 42,
-        "start_offset": 1165,
-        "end_offset": 1181,
-        "constant_name": "CLOSE_HOUR",
-        "match_kind": "direct",
-        "origin_info": {
-          "kind": "class_const",
-          "symbol": "self::CLOSE_HOUR",
-          "value": "18",
-          "status": "resolved_in_file",
-          "location": {
-            "file": "app/ReservationRules.php",
-            "start_line": 11,
-            "end_line": 11,
-            "start_offset": 230,
-            "end_offset": 257
-          },
-          "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444"
-        },
-        "via": null,
-        "comparison": {
-          "operator": "===",
-          "side": "right",
-          "expression": "$endHour === self::CLOSE_HOUR"
-        },
-        "token": "self::CLOSE_HOUR",
-        "operator": "===",
-        "side": "right",
-        "enclosing_scope": "method:Sample\\ReservationApp\\ReservationRules::errors",
-        "enclosing_node_id": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
-        "full_line_quote": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {",
-        "context_lines": [
-          {
-            "line": 42,
-            "text": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {"
-          }
-        ],
-        "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
-        "status": "review_candidate",
-        "evidence_status": "insufficient",
-        "uncertainty_reason": "static_pattern_only_no_basis_doc",
-        "is_candidate_only": true,
-        "confirmed_kari": false,
-        "g7_verified": true,
-        "g7_outcome": "candidate",
-        "g7_classification": "candidate",
-        "g7_request_binding": "5555555555555555555555555555555555555555555555555555555555555555",
-        "overlaps_kari_code": null,
-        "overlap_reason": "same_site_duplicate_candidate",
-        "counts_as_new": false,
-        "site_group_key": "app/ReservationRules.php:42:self::CLOSE_HOUR",
-        "origin": "g3-unified-extractor-pr-a",
-        "evidence_note": "G7 参照検証済み（outcome=candidate）。同一ファイル・同一行・同一由来の別比較式のため、新規件数へ二重計上せず出現位置を保持しています。",
-        "evidence_match": {
-          "assessment_status": "insufficient_evidence",
-          "status_label": "根拠不足（保留）",
-          "target_version_used": null,
-          "target_scope_used": null,
-          "usable_evidences": [],
-          "excluded_evidences": [],
-          "config_origin_check": {
-            "applicable": false,
-            "status": "not_applicable",
-            "file": null,
-            "line": null,
-            "key": null,
-            "value": null,
-            "sha256": null,
-            "note": "設定経由の候補ではないため対象外。"
-          },
-          "missing_information": [
-            "no_same_version_basis_doc",
-            "formal_spec_vs_tentative_unconfirmed",
-            "decision_maker_confirmation_required"
-          ]
-        }
-      }
-    ]
-  }
+    }
 }
