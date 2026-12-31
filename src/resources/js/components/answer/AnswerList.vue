@@ -19,10 +19,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // （答えている質問が別のまとまりへ動くと、欄が作り直されて、書いている途中の文字が消える）
 const now = ref(Date.now());
 const GROUPS = [
-    { key: 'dead', label: '回答できない質問' },
-    { key: 'soon', label: '3 日以内' },
-    { key: 'week', label: '1 週間以内' },
-    { key: 'later', label: 'それより後' },
+    { key: 'dead', label: '回答できなくなった質問' },
+    { key: 'soon', label: '期限が 3 日以内' },
+    { key: 'week', label: '期限が 1 週間以内' },
+    { key: 'later', label: '期限が 1 週間以上先' },
     { key: 'done', label: '回答済み' },
 ];
 const isOpen = (question) => ['todo', 'draft'].includes(stateOf(question));
@@ -62,6 +62,12 @@ const groups = computed(() => GROUPS
     .filter((group) => group.questions.length));
 const answerable = computed(() => questions.value.filter(isOpen));
 
+const EMPTY_TEXT = {
+    todo: '未回答の質問はありません。',
+    draft: '未送信の回答はありません。',
+    done: '回答済みの質問はまだありません。',
+};
+
 function setFilter(value) {
     filter.value = value;
     openedId.value = null;
@@ -77,34 +83,69 @@ function onFold(key, event) {
 }
 
 const name = ref('');
-// 前に送ろうとした質問。結果の文は、いつも今の状態から作る（後から「届いていた」と分かったら、文も変わる）
+// 前に送ろうとした質問。結果の文は、いつも今の状態から作る（後から回答済みと分かったら、文も変わる）
 const tried = ref([]);
-const failures = computed(() => tried.value.filter((q) => q.err && q.err !== 'arrived'));
+const failures = computed(() => tried.value.filter((q) => q.err));
 // 送れたときは上に、送れなかった物があるときは下のバーに出す
 const failed = computed(() => failures.value.length > 0);
 const message = computed(() => {
     const ok = tried.value.filter((q) => q.sent).length;
-    const arrived = tried.value.filter((q) => q.err === 'arrived').length;
-    if (ok && !failed.value && !arrived && !answerable.value.length) {
+    const unknown = failures.value.filter((q) => q.err === 'unknown').length;
+    const refused = failures.value.length - unknown;
+    if (ok && !failed.value && !answerable.value.length) {
         return '回答を送信しました。ご協力ありがとうございました。';
     }
     return [
         ok && `${ok} 件の回答を送信しました。`,
-        arrived && `${arrived} 件の回答は届いています。`,
-        failed.value && `${failures.value.length} 件は送信できませんでした。`,
+        refused && `${refused} 件は送信できませんでした。`,
+        unknown && `${unknown} 件は送信できたか確認できませんでした。`,
     ].filter(Boolean).join('');
 });
 const askingId = ref(null);
 const rootEl = ref(null);
 const messageEl = ref(null);
+const barEl = ref(null);
+const PEEK_PX = 120;
+const SECOND_PRESS_MS = 700;
+const SAME_PLACE_PX = 24;
+// 送り終えてからこの間は、何も書かずに押した「送信」を、続けて押した 2 回目とみる
+const AFTER_SEND_MS = 1200;
+let sentAt = -Infinity;
 
 const rowEl = (id) => document.getElementById(`answer-row-${id}`);
+
+// 開いた欄が下のバーに隠れていたら、見える所まで画面を動かす。
+// 欄が長いときは、押した行が画面の上に来るまで。行だけで画面が埋まるときは、欄の始まりが見えるまで
+function showPanel(row) {
+    const bar = barEl.value?.getBoundingClientRect().top ?? window.innerHeight;
+    const hidden = row.closest('li').getBoundingClientRect().bottom - bar;
+    if (hidden > 0) {
+        const { top, bottom } = row.getBoundingClientRect();
+        window.scrollBy(0, Math.min(hidden, Math.max(0, top, bottom + PEEK_PX - bar)));
+    }
+}
+
+// 行や送信のボタンを押すと画面が動くので、続けて押した 2 回目が選択肢に当たり、答えが変わることがある。同じ所なら受け付けない。
+// 指で押したときは、2 回目でも detail が 1 になるブラウザがあるので、時間と場所で見分ける（キーボードでは detail が 0）
+let pressed = null;
+function notePress(event) {
+    pressed = event.detail ? { x: event.clientX, y: event.clientY, at: performance.now() } : null;
+}
+function stopSecondPress(event) {
+    if (pressed && event.target.closest('fieldset')
+        && performance.now() - pressed.at < SECOND_PRESS_MS
+        && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < SAME_PLACE_PX) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+}
 
 // 行を開く・閉じる。続けて押した 2 回目（detail が 2 以上）は受け付けない（開いてすぐ閉じてしまうため）
 async function toggle({ id }, event) {
     if (event.detail > 1) {
         return;
     }
+    notePress(event);
     const ids = groups.value.flatMap((group) => (folded.has(group.key) ? [] : group.questions.map((q) => q.id)));
     const top = rowEl(id).getBoundingClientRect().top;
     openedId.value = openedId.value === id ? null : id;
@@ -114,6 +155,9 @@ async function toggle({ id }, event) {
     if (row) {
         // 上にあった質問が閉じて縮んだ分、画面を動かして、押した行を同じ所に保つ
         window.scrollBy(0, row.getBoundingClientRect().top - top);
+        if (openedId.value === id) {
+            showPanel(row);
+        }
         return;
     }
     // 絞り込みに合わなくなって行が消えたら、隣の行（無ければ絞り込みのボタン）へ移す
@@ -164,10 +208,12 @@ async function ask() {
     document.querySelector(`#answer-panel-${id} :is(input, textarea)`).focus();
 }
 
-async function submit() {
-    if (sending.value) {
+// 続けて押した 2 回目は受け付けない（1 回目で送り終わると、答えていない質問を開いて注意の文を出してしまうため）
+async function submit(event) {
+    if (sending.value || event.detail > 1 || (!ready.value.length && performance.now() - sentAt < AFTER_SEND_MS)) {
         return;
     }
+    notePress(event);
     tried.value = [];
     if (!ready.value.length) {
         await ask();
@@ -178,6 +224,7 @@ async function submit() {
     if (!rootEl.value) {
         return;
     }
+    sentAt = performance.now();
     tried.value = list;
     filter.value = 'all';
     openedId.value = null;
@@ -199,6 +246,7 @@ async function submit() {
         ref="rootEl"
         class="wrap-anywhere [word-break:auto-phrase]"
         @keydown.capture="stopRepeat"
+        @click.capture="stopSecondPress"
     >
         <p
             v-if="!data && !error"
@@ -290,7 +338,7 @@ async function submit() {
                     v-if="!groups.length"
                     class="card px-4 py-10 text-center text-sm"
                 >
-                    条件に合う質問はありません。
+                    {{ EMPTY_TEXT[filter] }}
                 </p>
                 <details
                     v-for="group in groups"
@@ -326,6 +374,7 @@ async function submit() {
 
                 <div
                     v-if="answerable.length"
+                    ref="barEl"
                     data-bottom-bar
                     class="card sticky bottom-0 z-10 flex flex-wrap items-center gap-2 px-4 py-3 max-lg:-mx-4 max-lg:rounded-none"
                 >

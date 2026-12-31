@@ -14,20 +14,18 @@ import { useApiGet } from './useApiGet';
 
 // 送れない理由の文。net（通信の失敗）・busy（429。回数の上限）・invalid（422）は、もう一度送れる
 const WHY = {
-    expired: '回答期限を過ぎたため、送信できません。開発担当者にお問い合わせください。',
+    expired: '回答期限を過ぎました。開発担当者にお問い合わせください。',
     answered: 'この質問は、すでに回答されています。',
-    // 通信が切れて返事が届かなかった後に、回答済みと分かったとき（自分の答えが届いていたとみられる）
-    arrived: 'この質問への回答は届いています。',
-    // 同じく届いていたが、その後で答えを書き換えていたとき
-    earlier: '前に送信した回答が届いています。変更後の内容は送信できませんでした。',
+    // 送ったが返事が無く、後で回答済みと分かったとき。自分の回答か、ほかの人の回答かは見分けられない
+    unknown: 'この質問には、すでに回答が届いています。送信中に通信が途切れたため、ご自身の回答かどうかは確認できません。開発担当者にご確認ください。',
     closed: 'この質問は取り下げられました。回答の必要はありません。',
     link: 'このリンクは使用できなくなりました。開発担当者にお問い合わせください。',
     net: '送信できませんでした。通信環境を確認して、もう一度お試しください。',
-    busy: '送信が混み合っています。1 分ほど待ってから、もう一度お試しください。',
+    busy: 'ただいま混み合っています。1 分ほど待ってから、もう一度お試しください。',
     invalid: '送信できませんでした。回答の内容を確認してください。',
 };
 const GONE = ['expired', 'answered', 'closed'];
-const DEAD = [...GONE, 'arrived', 'earlier', 'link'];
+const DEAD = [...GONE, 'unknown', 'link'];
 
 export const whyText = (question) => WHY[question.err] ?? '';
 export const isDead = (question) => DEAD.includes(question.err);
@@ -40,12 +38,12 @@ export function answerText(question) {
 }
 
 // constants/status.js の ANSWER_STATUS の値。todo・draft の質問だけが答えられる
-// done は自分の答えが届いた質問。answered は、ほかの答えが先に届いていて、ここで書いた答えは送れない質問
+// done は自分の答えが届いた質問。answered は、回答済みで、ここで書いた答えはもう送れない質問
 export function stateOf(question) {
-    if (question.sent || question.err === 'arrived') {
+    if (question.sent) {
         return 'done';
     }
-    if (question.err === 'earlier') {
+    if (question.err === 'unknown') {
         return 'answered';
     }
     if (isDead(question)) {
@@ -89,16 +87,19 @@ export function useAnswers(token) {
     // 429（busy）は受け付けられなかっただけなので、前に送った答えが届いたか分からないことは変わらない
     function markRetry(question, err) {
         question.unsure = err === 'net' || (err === 'busy' && question.unsure);
+        question.edited = err !== 'net' && question.edited;
         question.err = err;
     }
 
-    // サーバが返した理由（8-1・8-2）を付ける。通信が切れて送れたか分からなかった質問が回答済みなら、「届いています」にする
+    // サーバが返した理由（8-1・8-2）を付ける
     function markGone(question, reason) {
-        if (reason === 'answered' && question.unsure) {
-            question.err = question.edited ? 'earlier' : 'arrived';
-            return;
-        }
-        question.err = reason;
+        question.err = reason === 'answered' && question.unsure ? 'unknown' : reason;
+    }
+
+    function markSent(question, sent) {
+        question.sent = sent;
+        question.err = '';
+        drafts.remove(question.id);
     }
 
     // 読み直した一覧を入れる。答えられなくなった質問は、書いた答えと一緒に残し、理由を付ける
@@ -141,9 +142,17 @@ export function useAnswers(token) {
             ...(body && { body }),
             ...(name && { respondent_name: name }),
         }, headers);
-        question.sent = res.data;
-        question.err = '';
-        drafts.remove(question.id);
+        markSent(question, res.data);
+    }
+
+    // 返事だけが途切れた答え（lost）が、すぐ後の一覧で回答済みなら、届いたとみて、送れた物にする
+    function markDelivered(lost, { gone_questions: gone }) {
+        for (const question of lost) {
+            if (gone.some((q) => q.id === question.id && q.reason === 'answered')) {
+                const option = question.options.find((o) => o.id === question.optionId);
+                markSent(question, { option_label: option?.label ?? null, body: serverTrim(question.text) });
+            }
+        }
     }
 
     function markFailed(question, e) {
@@ -163,7 +172,10 @@ export function useAnswers(token) {
         let stopped = '';
         // 届いたか分からない答えがあるか（返事が無い・途中のサーバの失敗）
         let unsure = false;
+        // そのうち、今回初めて送った物
+        const lost = [];
         for (const question of list) {
+            const first = !question.unsure;
             if (stopped) {
                 // 送っていないので、届いたか分からない物（unsure）にはしない
                 question.err = stopped;
@@ -174,6 +186,9 @@ export function useAnswers(token) {
             } catch (e) {
                 markFailed(question, e);
                 unsure ||= question.unsure;
+                if (first && question.unsure) {
+                    lost.push(question);
+                }
                 if (!e.status || e.status === 429) {
                     stopped = question.err;
                 }
@@ -184,6 +199,7 @@ export function useAnswers(token) {
             const before = data.value;
             await reload();
             if (data.value !== before) {
+                markDelivered(lost, data.value.data);
                 merge(data.value.data);
             }
         } else {
