@@ -157,8 +157,10 @@ final class RepoEvidenceIndexer
      */
     public function detectConfigContext(array $configSourcesByPath): array
     {
-        $versions = [];
-        $scopes = [];
+        $productVersions = [];
+        $productScopes = [];
+        $auxVersions = [];
+        $auxScopes = [];
         $parser = (new ParserFactory)->createForNewestSupportedVersion();
         foreach ($configSourcesByPath as $path => $source) {
             if (in_array($path, ['config/services.php', 'config/oauth.php', 'config/auth.php'], true)) {
@@ -187,14 +189,28 @@ final class RepoEvidenceIndexer
             foreach ($fields as $key => $values) {
                 foreach ($values as $value) {
                     if (in_array($key, ['app_version', 'spec_version'], true) || (($product || $paired) && $key === 'version')) {
-                        $versions[] = $this->contextValue($value, 64);
+                        if ($product) {
+                            $productVersions[] = $this->contextValue($value, 64);
+                        } else {
+                            $auxVersions[] = $this->contextValue($value, 64);
+                        }
                     }
                     if ($key === 'target_scope' || (($product || $paired) && in_array($key, ['scope', 'facility', 'tenant'], true))) {
-                        $scopes[] = $this->contextValue($value, 128);
+                        if ($product) {
+                            $productScopes[] = $this->contextValue($value, 128);
+                        } else {
+                            $auxScopes[] = $this->contextValue($value, 128);
+                        }
                     }
                 }
             }
         }
+
+        // 製品設定（app/product/spec）に対象宣言がある場合、矛盾・不正値・部分宣言も含めて
+        // 補助設定へフォールバックせず、版と施設を異なる信頼階層から混ぜない。
+        $hasProductDeclaration = $productVersions !== [] || $productScopes !== [];
+        $versions = $hasProductDeclaration ? $productVersions : $auxVersions;
+        $scopes = $hasProductDeclaration ? $productScopes : $auxScopes;
 
         return [
             'declared_version' => count(array_unique($versions)) === 1 ? $versions[0] : null,

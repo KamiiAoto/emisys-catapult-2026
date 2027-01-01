@@ -189,4 +189,81 @@ final class EvidenceBoundaryTest extends TestCase
             self::assertSame('undecided', $matcher->match($candidate, [$this->doc($pending)], '2.0', 'alpha')['assessment_status']);
         }
     }
+
+    public function test_product_context_precedes_aux_configs_without_mixing_tiers(): void
+    {
+        $indexer = new RepoEvidenceIndexer;
+        $productSource = "<?php return ['version'=>'v2','scope'=>'alpha'];";
+        $auxSource = "<?php return ['version'=>'v9','tenant'=>'beta'];";
+
+        // 製品設定（app / product / spec）が補助設定（billing / payment）に優先され、順序で結果が変わらない
+        foreach (['config/app.php', 'config/product.php', 'config/spec.php'] as $productPath) {
+            foreach (['config/billing.php', 'config/payment.php'] as $auxPath) {
+                $expected = ['declared_version' => 'v2', 'declared_scope' => 'alpha'];
+                self::assertSame($expected, $indexer->detectConfigContext([$productPath => $productSource, $auxPath => $auxSource]));
+                self::assertSame($expected, $indexer->detectConfigContext([$auxPath => $auxSource, $productPath => $productSource]));
+            }
+        }
+
+        // 製品設定同士の矛盾は補助設定があっても不明（null）のまま
+        $conflictVersion = [
+            'config/app.php' => "<?php return ['version'=>'v2','scope'=>'alpha'];",
+            'config/product.php' => "<?php return ['version'=>'v3','scope'=>'alpha'];",
+            'config/billing.php' => $auxSource,
+        ];
+        self::assertSame(['declared_version' => null, 'declared_scope' => 'alpha'], $indexer->detectConfigContext($conflictVersion));
+        self::assertSame(['declared_version' => null, 'declared_scope' => 'alpha'], $indexer->detectConfigContext(array_reverse($conflictVersion, true)));
+
+        $conflictScope = [
+            'config/app.php' => "<?php return ['version'=>'v2','scope'=>'alpha'];",
+            'config/spec.php' => "<?php return ['version'=>'v2','scope'=>'gamma'];",
+            'config/payment.php' => $auxSource,
+        ];
+        self::assertSame(['declared_version' => 'v2', 'declared_scope' => null], $indexer->detectConfigContext($conflictScope));
+        self::assertSame(['declared_version' => 'v2', 'declared_scope' => null], $indexer->detectConfigContext(array_reverse($conflictScope, true)));
+
+        // 製品設定の不正値を補助設定で補完しない
+        $invalidProduct = [
+            'config/app.php' => '<?php return ["version"=>"\xFF","scope"=>"alpha\x00"];',
+            'config/billing.php' => $auxSource,
+        ];
+        self::assertSame(['declared_version' => null, 'declared_scope' => null], $indexer->detectConfigContext($invalidProduct));
+        self::assertSame(['declared_version' => null, 'declared_scope' => null], $indexer->detectConfigContext(array_reverse($invalidProduct, true)));
+
+        // 製品設定の部分宣言（version のみ / scope のみ）を補助設定で補完せず、別階層を混ぜない
+        $partialVersionOnly = [
+            'config/app.php' => "<?php return ['version'=>'v2'];",
+            'config/billing.php' => $auxSource,
+        ];
+        self::assertSame(['declared_version' => 'v2', 'declared_scope' => null], $indexer->detectConfigContext($partialVersionOnly));
+        self::assertSame(['declared_version' => 'v2', 'declared_scope' => null], $indexer->detectConfigContext(array_reverse($partialVersionOnly, true)));
+
+        $partialScopeOnly = [
+            'config/app.php' => "<?php return ['scope'=>'alpha'];",
+            'config/payment.php' => $auxSource,
+        ];
+        self::assertSame(['declared_version' => null, 'declared_scope' => 'alpha'], $indexer->detectConfigContext($partialScopeOnly));
+        self::assertSame(['declared_version' => null, 'declared_scope' => 'alpha'], $indexer->detectConfigContext(array_reverse($partialScopeOnly, true)));
+
+        // 製品設定に対象宣言がない場合は、既存の安全な組条件の下で補助設定を使用する
+        self::assertSame(
+            ['declared_version' => 'v9', 'declared_scope' => 'beta'],
+            $indexer->detectConfigContext([
+                'config/app.php' => "<?php return ['name'=>'Demo','env'=>'production'];",
+                'config/billing.php' => $auxSource,
+            ]),
+        );
+
+        // OAuth / services / auth・入れ子・コメントは根拠にしない
+        self::assertSame(
+            ['declared_version' => null, 'declared_scope' => null],
+            $indexer->detectConfigContext([
+                'config/app.php' => "<?php return [/* 'version'=>'v2', 'scope'=>'alpha' */ 'nested'=>['version'=>'v2','scope'=>'alpha']];",
+                'config/oauth.php' => "<?php return ['version'=>'v9','tenant'=>'beta'];",
+                'config/services.php' => "<?php return ['version'=>'v9','tenant'=>'beta'];",
+                'config/auth.php' => "<?php return ['version'=>'v9','tenant'=>'beta'];",
+                'config/billing.php' => "<?php return ['nested'=>['version'=>'v9','tenant'=>'beta']];",
+            ]),
+        );
+    }
 }
