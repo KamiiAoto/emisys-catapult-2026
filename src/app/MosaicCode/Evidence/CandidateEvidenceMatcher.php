@@ -105,12 +105,14 @@ final class CandidateEvidenceMatcher
 
             // Match strictly on symbols/classes/config path — NEVER on bare numeric values!
             $strong = [];
+            $strongLineNos = [];
             $weak = [];
             foreach ($lines as $index => $line) {
                 foreach (preg_split('/[。！\n;；]|(?<=？)/u', $line) ?: [] as $sentence) {
                     if ($subject !== '' && preg_match($subjectPattern, $sentence)) {
                         $strong[] = $sentence;
                         $hitLineNos[] = $index + 1;
+                        $strongLineNos[] = $index + 1;
                     } elseif (strlen($leafSymbol) >= 3 && preg_match('/(?<![A-Za-z0-9_:.])'.preg_quote($leafSymbol, '/').'(?![A-Za-z0-9_])/', $sentence)) {
                         $weak[] = $sentence;
                         $hitLineNos[] = $index + 1;
@@ -170,7 +172,7 @@ final class CandidateEvidenceMatcher
             }
 
             if ($strong !== [] && in_array($stance, ['agreed', 'unclear'], true)
-                && $this->hasBlockingDocumentState($doc['content'])) {
+                && $this->hasBlockingDocumentState($doc['content'], array_values(array_unique($strongLineNos)))) {
                 $stance = 'undecided';
             }
 
@@ -409,15 +411,132 @@ final class CandidateEvidenceMatcher
         return $found;
     }
 
-    private function hasBlockingDocumentState(string $content): bool
+    /**
+     * @param  list<int>  $targetLineNos
+     */
+    private function hasBlockingDocumentState(string $content, array $targetLineNos = []): bool
     {
         // 対象文の広い否定語判定は、文書全体には適用しない。
         $reference = '(?:この|本)(?:文書|仕様書|合意|決定)\h*(?:は|を|が)';
-        $state = '(?:承認待ち|撤回(?:した|された|済み)?|未決(?:に戻(?:した|された|った)|復帰)?)';
+        $label = '(?:(?:\*\*|__)(?:状態|ステータス)(?:\*\*|__)\h*[:：]|(?:状態|ステータス)\h*[:：](?:\*\*|__)?)\h*';
+        $state = '(?:承認待ち|未承認|撤回(?:した|された|しました|されました|済み)?|未決(?:に戻(?:した|された|しました|されました|った|りました)|復帰)?)';
+        $blockingPattern = '~\A\h*(?:[-*]\h+)?(?:'.$label.'(?:'.$reference.')?|'.$reference.')\h*'.$state.'(?:です)?\h*\z~u';
 
-        return preg_match('~(?:\A|[\r\n。！;；])\h*(?:[-*]\h+)?'
-            .'(?:状態\h*[:：]\h*(?:'.$reference.')?|'.$reference.')\h*'
-            .$state.'(?:です)?\h*(?=\z|[\r\n。！;；])~u', $content) === 1;
+        $lines = preg_split("/\r\n|\n|\r/", $content) ?: [];
+        $activeFence = null;
+        $hasHeadings = false;
+        /** @var array<int, array{id: int, title: string}> $headingStack */
+        $headingStack = [];
+        /** @var array<int, list<int>> $linePaths */
+        $linePaths = [];
+        /** @var array<int, string> $headingTitles */
+        $headingTitles = [];
+        /** @var list<array{line: int, path: list<int>}> $blockingLines */
+        $blockingLines = [];
+
+        foreach ($lines as $index => $line) {
+            $lineNo = $index + 1;
+
+            if ($activeFence !== null) {
+                $linePaths[$lineNo] = array_column($headingStack, 'id');
+                if (preg_match('/^ {0,3}'.preg_quote($activeFence[0], '/').'{'.$activeFence[1].',}\h*$/', $line) === 1) {
+                    $activeFence = null;
+                }
+
+                continue;
+            }
+
+            if (preg_match('/^ {0,3}(`{3,}|~{3,})/', $line, $fence) === 1) {
+                $linePaths[$lineNo] = array_column($headingStack, 'id');
+                $activeFence = [$fence[1][0], strlen($fence[1])];
+
+                continue;
+            }
+
+            if (preg_match('/^ {0,3}(#{1,6})\h+(.*?)(?:\h+#+)?\h*$/u', $line, $heading) === 1) {
+                $hasHeadings = true;
+                $level = strlen($heading[1]);
+                foreach (array_keys($headingStack) as $stackLevel) {
+                    if ($stackLevel >= $level) {
+                        unset($headingStack[$stackLevel]);
+                    }
+                }
+                $headingStack[$level] = ['id' => $lineNo, 'title' => trim($heading[2])];
+                ksort($headingStack);
+                $headingTitles[$lineNo] = trim($heading[2]);
+                $linePaths[$lineNo] = array_column($headingStack, 'id');
+
+                continue;
+            }
+
+            $path = array_column($headingStack, 'id');
+            $linePaths[$lineNo] = $path;
+
+            if (preg_match('/^\h*>/', $line) === 1) {
+                continue;
+            }
+
+            foreach (preg_split('/[。！;；]/u', $line) ?: [] as $sentence) {
+                if (preg_match($blockingPattern, $sentence) === 1) {
+                    $blockingLines[] = ['line' => $lineNo, 'path' => $path];
+                    break;
+                }
+            }
+        }
+
+        if ($blockingLines === []) {
+            return false;
+        }
+
+        if (! $hasHeadings || $targetLineNos === []) {
+            return true;
+        }
+
+        foreach ($blockingLines as $blocking) {
+            $statePath = $blocking['path'];
+            foreach ($targetLineNos as $targetLineNo) {
+                $hitPath = $linePaths[$targetLineNo] ?? [];
+                if ($this->isBlockingSectionInScope($statePath, $hitPath, $headingTitles)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  list<int>  $statePath
+     * @param  list<int>  $hitPath
+     * @param  array<int, string>  $headingTitles
+     */
+    private function isBlockingSectionInScope(array $statePath, array $hitPath, array $headingTitles): bool
+    {
+        if ($statePath === $hitPath) {
+            return true;
+        }
+
+        $stateLen = count($statePath);
+        $hitLen = count($hitPath);
+
+        // 文書冒頭（見出し前）や上位節の状態宣言は配下の節へ適用する。
+        if ($stateLen < $hitLen && array_slice($hitPath, 0, $stateLen) === $statePath) {
+            return true;
+        }
+
+        // 配下の子節は曖昧なため保留する。ただし過去・引用・別件などを明示する子節は除く。
+        if ($hitLen < $stateLen && array_slice($statePath, 0, $hitLen) === $hitPath) {
+            for ($i = $hitLen; $i < $stateLen; $i++) {
+                $title = $headingTitles[$statePath[$i]] ?? '';
+                if (preg_match('/\A(?:過去(?:の(?:決定|合意|仕様))?|変更履歴|履歴|旧版(?:の(?:決定|合意|仕様))?|参考(?:資料)?|引用|別件|アーカイブ|archive|history|legacy|old(?: decisions?| agreements?| specifications?)?)\z/iu', $title) === 1) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     public function classifyDocStance(string $text): string
