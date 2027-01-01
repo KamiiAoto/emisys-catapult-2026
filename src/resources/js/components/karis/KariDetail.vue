@@ -1026,6 +1026,7 @@ function reconcileClass(status) {
                             v-if="graphOpened"
                             v-model:chosen-id="chosenLocationId"
                             :kari-id="kariId"
+                            :project-id="kari.project_id"
                             :locations="kari.locations"
                         />
                     </div>

@@ -3,6 +3,7 @@
 // - 既存の認証済み API（Sanctum SPA クッキー・ProjectPolicy::view）経由で保存済みグラフを取得する。
 // - デフォルトは最新版に自動追従し、過去版は表示版セレクタで明示的に選んだ場合のみ表示する。
 // - 処理中（processing）のあいだは IMPORT_POLL_MS 間隔で再取得し、完了後に最新マップへ自動更新する。
+// - 仮置き詳細のグラフ（KariGraphPanel.vue）から開いたときは、URL の ?import_id= の取込み版で、?location_id= の場所を選んだ状態にする。
 // - G7 検証済み候補（graph_review_candidates）の同一行・同一定数の全出現位置を保持したまま表示する。
 import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -242,6 +243,8 @@ function togglePretrained() {
 let pollTimer = null;
 let fetchSeq = 0;
 let unmounted = false;
+// 仮置き詳細から開いたときに選ぶ場所の location_id。最初に読めたときに 1 回だけ使う
+let openLocationId = null;
 
 const COLORS = {
     kari: { stroke: '#ea580c', fill: '#fff7ed', header: '#ffedd5', text: '#9a3412', badge: '#ea580c' },
@@ -321,6 +324,14 @@ async function fetchAll({ keepSelection = false } = {}) {
                 selection.value = null;
             }
         }
+        if (openLocationId !== null) {
+            // 開いた版が最新なら、ふつうに開いたときと同じく、表示版を「最新（自動追従）」にする
+            if (mapData.value?.is_latest_import) {
+                selectedImport.value = 'latest';
+            }
+            selectKariByLocationId(openLocationId);
+            openLocationId = null;
+        }
         schedulePollingIfNeeded();
     } catch (e) {
         if (unmounted || seq !== fetchSeq) {
@@ -358,11 +369,19 @@ function selectionStillExists(sel, data) {
     return false;
 }
 
+// URL の ? の後ろの番号。無い・正の整数でないときは null
+function idInQuery(name) {
+    const value = route.query[name];
+    return /^[1-9][0-9]*$/.test(value ?? '') ? value : null;
+}
+
 watch(projectId, () => {
     mapData.value = null;
     selectedImport.value = 'latest';
     expandedClasses.value = new Set();
     selection.value = null;
+    selectedImport.value = idInQuery('import_id') ?? selectedImport.value;
+    openLocationId = Number(idInQuery('location_id')) || null;
     fetchAll({ keepSelection: false });
 }, { immediate: true });
 

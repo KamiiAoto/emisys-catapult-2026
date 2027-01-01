@@ -3,6 +3,7 @@
 // - グラフは、仮置きの場所（6-2 の locations）のうち、選んでいる 1 か所の分を取る（location_id が必須・最初は 1 か所目）。場所が 2 か所以上なら、どの場所のグラフかを選ぶ（親が URL の ?location_id= に入れる）
 // - 場所の記録が無い仮置きは、location_id が無いので API を呼ばない
 // - 取れなかった（403・404・422・503 など）は KariGraph の error に、グラフの生成の失敗・解析中は data.status で出す（6-5 の error_message）
+// - グラフのどこに当たるかが分かった場所は、構造マップ（G5 #39）の同じ場所を開ける
 // - グラフは仮置きの理由・状態を変えても変わらないので、仮置きを読み直しても取り直さない。解析中のときなどは「読み直す」で取り直す
 import { computed } from 'vue';
 import { useApiGet } from '../../composables/useApiGet';
@@ -11,6 +12,7 @@ import BaseButton from '../ui/BaseButton.vue';
 
 const props = defineProps({
     kariId: { type: String, required: true },
+    projectId: { type: Number, required: true },
     // 6-2 の locations（id・file_path・line）
     locations: { type: Array, default: () => [] },
 });
@@ -30,6 +32,20 @@ const { data, error, loading, reload } = useApiGet(() => (locationId.value
 const graph = computed(() => data.value?.data ?? null);
 // 「再読み込み」を出すのは、グラフが出ていないとき（解析中・失敗・取れなかった）だけ
 const canReload = computed(() => !!error.value || (!!graph.value && !(graph.value.status === 'succeeded' && graph.value.link)));
+
+// 構造マップの同じ場所へのリンク。マップに出ない場所（PHP でない・対象外・グラフがまだ無いなど）では出さない。
+// 仮置きの場所は、最新の取込みの物とは限らない（コードから消えた仮置き）ので、グラフと同じ取込み版を開く
+const mapTo = computed(() => {
+    // 場所を選び直して読んでいる間と、読めなかったときは、前の場所のグラフが data に残っている
+    if (loading.value || error.value || !graph.value?.link?.node_ids?.length) {
+        return null;
+    }
+    return {
+        name: 'projects.structure-map',
+        params: { project: props.projectId },
+        query: { import_id: graph.value.snapshot.import_id, location_id: locationId.value },
+    };
+});
 
 const errorText = computed(() => {
     if (!error.value) {
@@ -62,7 +78,7 @@ const selectClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1
         </p>
         <template v-else>
             <div
-                v-if="locations.length > 1 || canReload"
+                v-if="locations.length > 1 || canReload || mapTo"
                 class="flex flex-wrap items-end gap-3"
             >
                 <label
@@ -92,6 +108,13 @@ const selectClass = 'mt-1 block w-full rounded border-0 px-3 py-2 text-sm ring-1
                 >
                     再読み込み
                 </BaseButton>
+                <RouterLink
+                    v-if="mapTo"
+                    :to="mapTo"
+                    class="ml-auto text-sm text-blue-700 hover:underline"
+                >
+                    構造マップで開く
+                </RouterLink>
             </div>
             <KariGraph
                 :graph="graph"
