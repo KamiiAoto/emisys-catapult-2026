@@ -206,7 +206,7 @@ class KariApiTest extends TestCase
             $response = $this->actingAs($taro)->getJson("/api/karis/{$kari->id}");
 
             $response->assertOk();
-            $this->assertMatchesApiExample('karis/show', $response);
+            $this->assertMatchesApiExample(['karis/show', 'karis/show-unanswered'], $response);
         }
     }
 

@@ -30,6 +30,9 @@ class KariResource extends JsonResource
             'code' => $kari->code,
             'description' => $kari->description ?? '',
             'status' => $kari->status->value,
+            'source_type' => $kari->source_type ?? Kari::SOURCE_MARKER,
+            'source_candidate_id' => $kari->source_candidate_id,
+            'source_commit_sha' => $kari->source_commit_sha,
             'warnings' => KariWarnings::of($kari),
             'locations' => self::locations($kari),
             'latest_question' => $latest === null ? null : [

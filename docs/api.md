@@ -27,12 +27,17 @@
 | [`projects/answer-link.json`](../src/resources/api-examples/projects/answer-link.json) | 5-8 お客様用の回答リンクを作り直す |
 | [`projects/structure-map.json`](../src/resources/api-examples/projects/structure-map.json) | 5-9 プロジェクト全体のコード構造マップ（生成済み `succeeded`） |
 | [`projects/structure-map-not-imported.json`](../src/resources/api-examples/projects/structure-map-not-imported.json) | 5-9 プロジェクト全体のコード構造マップ（未取込み `not_imported`） |
+| [`projects/structure-map-a1-input.json`](../src/resources/api-examples/projects/structure-map-a1-input.json) | 5-10 候補に対する構造化 A1 入力（読取り専用） |
+| [`precedents/index.json`](../src/resources/api-examples/precedents/index.json) | 5-11 確認方法の参考事例一覧 |
+| [`precedents/match.json`](../src/resources/api-examples/precedents/match.json) | 5-11 他プロジェクトの共有事例との照合 |
 | [`members/store.json`](../src/resources/api-examples/members/store.json) | 5-4 メンバーを足す |
 | [`imports/store.json`](../src/resources/api-examples/imports/store.json) | 5-5 取り込む（受け付けた直後） |
 | [`imports/index.json`](../src/resources/api-examples/imports/index.json) | 5-6 取込みの履歴 |
 | [`imports/show.json`](../src/resources/api-examples/imports/show.json) | 5-7 取込みの結果 |
 | [`karis/index.json`](../src/resources/api-examples/karis/index.json) | 6-1 仮置きの一覧 |
-| [`karis/show.json`](../src/resources/api-examples/karis/show.json) | 6-2 詳細・6-3 理由を直す・6-4 修正済みにする・取り消す |
+| [`karis/show.json`](../src/resources/api-examples/karis/show.json) | 6-2 詳細・6-3 理由を直す・6-4 修正済みにする・取り消す（場所あり・回答あり） |
+| [`karis/show-unanswered.json`](../src/resources/api-examples/karis/show-unanswered.json) | 6-2 詳細（場所あり・未回答） |
+| [`karis/show-no-location.json`](../src/resources/api-examples/karis/show-no-location.json) | 6-2〜6-4 詳細（場所記録なし、`impact_guide: null`） |
 | [`karis/graph.json`](../src/resources/api-examples/karis/graph.json) | 6-5 コード構造グラフ（生成済み・照合済み `linked`） |
 | [`karis/graph-ambiguous.json`](../src/resources/api-examples/karis/graph-ambiguous.json) | 6-5 コード構造グラフ（生成済み・複数候補 `ambiguous`） |
 | [`karis/graph-unmatched.json`](../src/resources/api-examples/karis/graph-unmatched.json) | 6-5 コード構造グラフ（生成済み・照合失敗 `unmatched`／対象外 `out_of_scope`） |
@@ -234,6 +239,9 @@ K3 で決めたこと（#31）：
 | お客様の回答フォーム | F6 #19 | `GET /api/answer`・`POST /api/answer/questions/{question}` | B5 #24・B6 #25・#231・#244 |
 | コード構造グラフ | F4 #17（部品は G5 #39） | `GET /api/karis/{kari}/graph` | G5 #39 |
 | コード構造マップ（全体） | `StructureMapPage.vue` | `GET /api/projects/{project}/structure-map` | PR #218（G3/G5） |
+| 候補の構造化 A1 入力 | — | `GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input` | PR-A（G3統合候補・根拠照合） |
+| 参考事例・役割推定・評価・訂正 | `StructureMapPage.vue` | `GET /api/projects/{project}/precedents`・`GET / POST /api/projects/{project}/structure-map/candidates/{candidate}/precedents`・`PATCH /api/projects/{project}/precedents/{precedent}` | PR-B（構造認識・事例学習） |
+| 候補採用（目印なし → 既存 KARI） | `StructureMapPage.vue` / `KarisPage.vue` / `KariDetail.vue` | `POST /api/projects/{project}/structure-map/candidates/{candidate}/adopt` | PR-C（候補採用・再取込み照合） |
 
 ---
 
@@ -413,6 +421,51 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
   - **ノード型**：`FILE` / `CLASS` / `FUNCTION` / `METHOD`。`FUNCTION` の `displayName` は `<関数名>()`。複数クラス・トップレベル関数のみのファイルも全ノードを返す。
   - **G8 逆方向影響可能性（`backward_impact`）**：各 `nodes[]` と `karis[]` に、既存 `App\MosaicCode\Graph\Traversal\GraphExplorer` を保存済みグラフへ適用した逆方向 `CALLS` 到達性結果を付与する。`call_direction: "caller_to_callee"`（呼出方向：呼出元 → 呼出先）と `impact_direction: "callee_to_caller"`（影響方向：被呼出側変更 → 呼出元）を明示的に分離する。
   - **`Q-004` → `Q-005`（C4 例）**：`CancellationPolicy::fee()` が `$this->canCancel()` を呼ぶため、`CALLS` 辺は `fee() → canCancel()`。`Q-004`（`canCancel()`）の `backward_impact.impacted_karis` には `Q-005`（`fee()`, `depth: 1`）が含まれる。
+  - **PR-A 拡張（G3 統合候補・根拠文書照合）**：`candidates[]` に由来・経由変数・比較式・根拠状態（`db_id` / `match_kind` / `origin_info` / `via` / `comparison` / `evidence_status` / `uncertainty_reason` / `evidence_match`）を追加した。`declared_context` と `counts.candidate_by_kind`・`counts.candidate_by_assessment` も返す。設定ファイルの由来確認（`config_origin_check`）は G7 の PHP コード位置検証とは独立して扱う。既定の解析範囲は `#218` と同じく **`app/*.php`** のまま維持し、階層付き `app/**/*.php` は `GRAPH_ALLOW_NESTED_APP_PHP=true`（`config('graph.allow_nested_app_php')`）のオプトインで有効化する。
+
+### 5-10. 候補の構造化 A1 入力　`GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input`
+
+指定した G7 検証済み候補（`graph_review_candidates.id`）について、同一取込み版の根拠文書（`import_evidence_documents`）と保存済みグラフの呼出関係から構造化 A1 入力 JSON を返す。**読取り専用であり、外部 AI API は呼び出さず、候補を自動確定しない（`external_ai_called: false`・`auto_confirmed: false`）。**
+
+- 権限：プロジェクトのメンバーのみ（`ProjectPolicy::view`。未ログインは 401、非メンバーは 403、存在しないプロジェクトは 404）。
+- 対象候補がこのプロジェクトに属さない場合、または G7 検証未通過の場合は 422（`errors.candidate`）。
+- 返る（200）：[`projects/structure-map-a1-input.json`](../src/resources/api-examples/projects/structure-map-a1-input.json)
+- `reference_precedents.status` は照合結果に応じて `matched` / `no_match` を返す。共有範囲は API 仕様 5-11 に従う。
+
+### 5-11. 参考事例・役割推定・評価・訂正（PR-B）
+
+確認方法のパターン（`review_precedents`）と評価履歴（`review_precedent_feedbacks`）を扱う。**自動確定・自動除外・他プロジェクトへの無断共有は行わない。**
+
+- `GET /api/projects/{project}/precedents`（`ProjectPolicy::view`）：自プロジェクトの人の事例＋明示共有（`is_shared_pattern: true`）の人の事例を返す。人工初期教師データ（`role_source: "synthetic_pretrain"`）は既定で含めず、`GRAPH_INCLUDE_PRETRAINED_ROLES=true` または `?include_pretrained=1` を明示したときのみ含める。例＝[`precedents/index.json`](../src/resources/api-examples/precedents/index.json)
+- `GET /api/projects/{project}/structure-map/candidates/{candidate}/precedents`（`ProjectPolicy::view`）：指定候補に対する類似事例・`next_checks` を返す（`facts_transferable: false` / `auto_confirmed: false` / `auto_excluded: false`）。
+- `POST /api/projects/{project}/structure-map/candidates/{candidate}/precedents`（`ProjectPolicy::update`）：構造特徴と独立 3 状態（`candidate_disposition` / `spec_decision_status` / `code_reflection_status`）を保存する。人の事例の `is_shared_pattern` は**既定 `false`（プロジェクト専用）**。
+- `PATCH /api/projects/{project}/precedents/{precedent}`（`ProjectPolicy::update`）：
+  - `feedback`（`helpful` / `not_helpful`）：追記専用で評価履歴に保存し、3 状態・正式値には影響しない。`feedback.source_candidate_id` は省略・null 可。指定時は `graph_review_candidates → graph_runs → imports` で URL の評価元プロジェクトへの帰属を検証する。存在しない候補・別プロジェクトの候補は 422。評価・事例本体・順位補正は変わらない。
+  - `value_role` 等の本体更新：所有プロジェクトの人の事例のみ許可（非所有者の共有事例編集は 403、非共有の他プロジェクト事例は 404）。役割変更時は `role_correction_history` に履歴を追記する。共有先が本体変更や訂正メモと評価を同時指定した場合は 403 で、評価も保存しない。
+
+照合結果の `matched_precedents[].can_edit` は真偽値。閲覧中のプロジェクトが所有する人の事例だけが true。共有先と人工教師は false で、評価は可能。本体訂正は API でも 403。構造マップ・構造化 A1 入力にも同じ値を返す。[照合例](../src/resources/api-examples/precedents/match.json) の `query_structure` は照合元の候補、`recent_history` は評価元自身の履歴であり、共有元の情報は含まない。
+
+一覧・登録（201）・更新の `data` は同じ許可リストを使う。一覧だけが配列。`visibility` は URL のプロジェクトを基準に `own` / `shared` / `synthetic` を区別する。
+
+- `shared` は事例 ID、代替表示名、共有・人工フラグ、役割と構造特徴、根拠・版の関係分類、確認方法（`effective_evidence_types`、`conditions_to_verify`、`question_pattern`）、評価集計のみ。確認方法は共有されるため具体値や内部情報を記入しない。
+- `own` では元タイトル、プロジェクト・元候補・作成者 ID、具体的な版と範囲、独立 3 状態、内部メモ、訂正履歴、作成・更新日時、当該プロジェクトの `feedbacks` を返す。
+- `feedback_summary` の件数と順位補正は全評価を使う。`recent_history` は閲覧プロジェクト自身の直近 5 件まで。類似検索・構造マップ・構造化 A1 入力にも適用する。共有元の判断や訂正履歴は転用せず、役割推定の近傍にも代替表示名を使う。
+
+### 5-12. 目印なし候補の明示採用　`POST /api/projects/{project}/structure-map/candidates/{candidate}/adopt`（PR-C）
+
+開発者が G7 検証済み（`g7_verified: true` かつ `g7_outcome: "candidate"`）の目印なし候補を明示的に採用し、既存の仮置き管理・質問作成経路（`C-xxx` / `source_type: "candidate_adopted"`）へ引き渡す。**自動採用・自動送付は行わない。**
+
+- 権限：プロジェクトのメンバーのみ（`ProjectPolicy::update`）。
+- 送る：`{ "description": "仮置きの説明（必須）", "reason": "採用理由（任意）" }`
+- 状態コード：
+  - `201`：新規採用（`C-xxx` を採番し、`karis`・`kari_locations`・`graph_kari_links`・履歴を作成。元の `graph_review_candidates` は `overlaps_kari_code` を付与し二重計上を防止）
+  - `200`：同一候補の再採用、または再取込み後の別 ID が同一案件・対象版で一意に `adopted_reconciled` と確認できた場合。既存の仮置きを返し、説明・履歴・採用時の証跡を変更しない
+  - `409`（`reason: "version_mismatch"`）：最新成功取込みの公開対象グラフ以外の候補
+  - `422`：別プロジェクト候補、G7 未検証候補、または `adopted_reconciled` の対応証跡が不足・不一致・複数の場合
+- 6-1（`karis/index`）に `source_type`・`source_candidate_id`・`source_commit_sha`、6-2（`karis/show`）に `source_*`・`reconcile_status` / `reconcile_note` / `reconcile_import_id` / `reconcile_commit_sha`・`impact_guide`（読取り専用、`auto_code_modified: false`）を追加。
+- 5-9（`structure-map`）の各 `candidates[]` に `adopted_kari_id`（未採用は `null`）を追加。
+
+同一の C-001 を追跡する応答例（試験用の値）。[初回採用 30](../src/resources/api-examples/karis/adopt.json) → [60 に変更](../src/resources/api-examples/karis/reconcile1.json) → [60 のまま](../src/resources/api-examples/karis/reconcile2.json) → [90 に変更](../src/resources/api-examples/karis/reconcile3.json)。採用時の `source_candidate_id`・`source_import_id`・`source_commit_sha` は固定。現行版の候補を確認できないとき、候補由来の `impact_guide` は `null`。過去の位置は履歴として扱う。
 
 ---
 
@@ -711,7 +764,7 @@ AI を使わずに下書きを作る。
 
 お客様に見せてよいものだけ返す（コードのファイル名・抜粋・AI の案・開発者向けのメモは返さない）。仮置きの理由・ほかの候補も、そのままは返さない。理由の文は開発者向けで専門用語が混ざりうるので、そのままは見せず、要る所は質問文と選択肢に書き直して、開発者が確かめて送る（2026-12-08 の決定・Issue #19）。外部の AI に送るのは説明とコードの 1 行だけ（7-1）なので、理由とほかの候補を質問に入れたいときは、開発者が下書きを直して入れる。
 
-返る（200）：例＝[`answer/show.json`](../src/resources/api-examples/answer/show.json)。画面は、質問を期限ごと（3 日以内・1 週間以内・それより後）にまとめた一覧にし、行を押すと、選択肢と自由記述の欄（選択肢があれば「その他・補足」、無ければ「ご回答」）を出す。答えた質問をまとめて送るときは、8-2 を 1 つずつ呼ぶ。名前の欄は、送信のボタンの横に 1 つだけ置く。`expires_at` は質問ごとの期限。
+返る（200）：例＝[`answer/show.json`](../src/resources/api-examples/answer/show.json)。画面は、質問を期限ごと（3 日以内・1 週間以内・1 週間以上先）にまとめた一覧にし、行を押すと、選択肢と自由記述の欄（選択肢があれば「その他・補足」、無ければ「ご回答」）を出す。答えた質問をまとめて送るときは、8-2 を 1 つずつ呼ぶ。名前の欄は、送信のボタンの横に 1 つだけ置く。`expires_at` は質問ごとの期限。
 
 無いリンク（作り直す前の古いリンクも）は 404。
 
@@ -747,7 +800,7 @@ AI を使わずに下書きを作る。
 - 上限：`body` は 10000 文字、`respondent_name` は 255 文字。超えたら 422。
 - サーバは、リンクと質問を先に確かめ（上の表の 404・410）、そのあとで中身を確かめる（422）。答えられない質問には、中身が足りなくても 422 でなく 404・410 を返す。
 
-返る（201）：例＝[`answer/store.json`](../src/resources/api-examples/answer/store.json)（7-5 の `answer` と同じ形）。画面は、ページを開いてから送った内容を「回答済み」に出す（前に送った回答は、8-1 が返さないので出ない）。まとめて送った中に受け付けられない質問があっても、残りは送り、送れなかった質問に理由を出す。通信が切れて 8-2 の返事が届かなかったときは、8-1 を呼び直し、`answered` になっていれば「回答は届いています」と出す。
+返る（201）：例＝[`answer/store.json`](../src/resources/api-examples/answer/store.json)（7-5 の `answer` と同じ形）。画面は、ページを開いてから送った内容を「回答済み」に出す（前に送った回答は、8-1 が返さないので出ない）。まとめて送った中に受け付けられない質問があっても、残りは送り、送れなかった質問に理由を出す。通信が切れて 8-2 の返事が届かなかったときは、8-1 を呼び直し、`answered` になっていれば送れた回答として出す。後になって `answered` と分かったときは、ほかの人の回答かもしれないので、開発担当者に確認してもらう文を出す。
 
 サーバは、質問を `closed`、仮置きを `asked` から `answered`（回答済み・未修正）にして、`history` に `cause` が `answered` の行を足す。同じ質問への 2 回目の回答は 410。リンクはそのまま使え、残りの質問に答えられる。
 
@@ -806,6 +859,9 @@ AI を使わずに下書きを作る。
 | 2026-12-25 | #244（O3 #36 のサブ Issue）で、回答リンクの文字をサーバのアクセスログに残さないようにした。`answer_url` を `/answer/{token}` から `/answer#文字` に、8-1 を `GET /api/answer`、8-2 を `POST /api/answer/questions/{question}` に変え、文字は `X-Answer-Token` ヘッダーで送る。前の形の URL は 404 |
 | 2026-12-25 | O3 #36 で、お客様の回答の API（8-1・8-2）に、同じ IP から 1 分に 300 回までの上限を付けた。超えたら 429 |
 | 2026-12-25 | K1 #212 で、5-7 の `warnings` に `unsupported_file`（読まない種類のファイルに目印がある）と、2章の仮置きの警告に `unsupported_file`（要確認）を足した |
+| 2026-12-23 | PR-A（G3 統合候補・根拠文書照合）として、5-9 の応答項目（`declared_context`・`counts.candidate_by_kind`・`counts.candidate_by_assessment`・候補の由来/比較/根拠照合フィールド。既定 `scope` は `#218` と同じく `"app/*.php"`、`app/**/*.php` は `GRAPH_ALLOW_NESTED_APP_PHP` でオプトイン）を拡張し、5-10（`GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input`）と例 JSON（`projects/structure-map-a1-input.json`）を追加 |
+| 2026-12-23 | PR-B（構造認識・事例学習）として、5-9 に `role_classifier_meta`・`counts.candidate_by_predicted_role`・候補の `structural_features_json` / `unresolved_relations` / `canonical_form` / `role_prediction` / `precedent_match` を追加し、5-11（`/precedents` 一覧・候補照合・登録・評価・役割訂正）と例 JSON（`precedents/index.json`）を追加。人の事例は既定プロジェクト専用（`is_shared_pattern: false`）、人工初期教師データは既定 OFF のオプトイン |
+| 2026-12-23 | PR-C（候補採用・再取込み照合）として、5-12（`POST /api/projects/{project}/structure-map/candidates/{candidate}/adopt`）、5-9 の `adopted_kari_id`、6-1 / 6-2 の `source_*`・`reconcile_*`・`impact_guide` を追加 |
 | 2026-12-29 | #232（#219 のサブ Issue）で、7-4 の返事から `answer_url` を外した（回答リンクは 5-3 で見る）。リンクがまだ無いプロジェクトのリンクは、5-3 を呼んだときだけ作る。5-8 は、画面が見ていたリンク（`answer_url`）を送る形にし、今のリンクと違えば 409 にした |
 | 2026-12-29 | 5-5〜5-7 の取込みの結果に、`fixed_kari_count`（その回に「修正済み」になった仮置きの数）を足した |
 | 2026-12-29 | #287（#219 のサブ Issue）で、回答ページを、付箋のボードから、期限ごとの一覧で答える形に変えた（8 章の画面の説明）。API は変えていない |

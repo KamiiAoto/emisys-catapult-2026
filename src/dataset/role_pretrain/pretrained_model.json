@@ -1,0 +1,1791 @@
+{
+    "artifact_version": "pretrained_role_model_v1",
+    "source_origin": "synthetic_pretrain",
+    "dataset_version": "role_pretrain_v2",
+    "train_domains": [
+        "Booking",
+        "Warehouse",
+        "Subscription",
+        "Clinic"
+    ],
+    "eval_domains_excluded": [
+        "Manufacturing",
+        "Transit"
+    ],
+    "total_train_labeled": 52,
+    "unknown_examples_excluded_from_positive_training": 5,
+    "role_counts": {
+        "business_multiplier": 6,
+        "lower_limit": 6,
+        "step_unit": 4,
+        "technical_conversion": 7,
+        "technical_guard": 10,
+        "time_boundary": 7,
+        "unit_rate": 5,
+        "upper_limit": 7
+    },
+    "examples": [
+        {
+            "key": "pretrain:app/BookingPolicies.php:36:direct:>=",
+            "title": "[人工教師:Booking] if_err_append L36 (upper_limit)",
+            "domain": "Booking",
+            "template": "if_err_append",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "upper_limit",
+            "structural_features_json": {
+                "cmp_dir:at_or_above_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:var_or_prop": 0.3,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/BookingPolicies.php:40:direct:>",
+            "title": "[人工教師:Booking] if_throw L40 (upper_limit)",
+            "domain": "Booking",
+            "template": "if_throw",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "upper_limit",
+            "structural_features_json": {
+                "cmp_dir:above_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_throws": 1.9,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:var_or_prop": 0.3,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/BookingPolicies.php:44:direct:<",
+            "title": "[人工教師:Booking] if_count_err_append L44 (lower_limit)",
+            "domain": "Booking",
+            "template": "if_count_err_append",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "lower_limit",
+            "structural_features_json": {
+                "cmp_dir:below_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:count_call": 2.2,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/BookingPolicies.php:48:direct:<",
+            "title": "[人工教師:Booking] if_err_append L48 (lower_limit)",
+            "domain": "Booking",
+            "template": "if_err_append",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "lower_limit",
+            "structural_features_json": {
+                "cmp_dir:below_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:var_or_prop": 0.3,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/BookingPolicies.php:52:direct:<",
+            "title": "[人工教師:Booking] if_clock_lt L52 (time_boundary)",
+            "domain": "Booking",
+            "template": "if_clock_lt",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "time_boundary",
+            "structural_features_json": {
+                "cmp_dir:below_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:clock_extract": 2.4,
+                "peer_shape:method_call": 0.6,
+                "value_shape:clock_time": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/BookingPolicies.php:56:direct:>",
+            "title": "[人工教師:Booking] if_clock_gt L56 (time_boundary)",
+            "domain": "Booking",
+            "template": "if_clock_gt",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "time_boundary",
+            "structural_features_json": {
+                "cmp_dir:above_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:clock_extract": 2.4,
+                "peer_shape:method_call": 0.6,
+                "value_shape:clock_time": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/BookingPolicies.php:60:calc_direct:%",
+            "title": "[人工教師:Booking] mod_validation_err L60 (step_unit)",
+            "domain": "Booking",
+            "template": "mod_validation_err",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_direct",
+            "operator_family": "modulo",
+            "value_kind": "unknown",
+            "usage_shape": "modulo_step",
+            "value_role": "step_unit",
+            "structural_features_json": {
+                "calc_op:mod": 1.5,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "expr_has_modulo": 2.6,
+                "expr_has_modulo_zero": 2.6,
+                "match_kind:calc_direct": 0.25,
+                "mod_in_divisibility_check": 2.4,
+                "mod_in_validation_branch": 2.9,
+                "mod_is_divisor": 2.2,
+                "origin_kind:class_const": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/BookingPolicies.php:71:calc_var_hop:*",
+            "title": "[人工教師:Booking] ceil_div_mul_var L71 (unit_rate)",
+            "domain": "Booking",
+            "template": "ceil_div_mul_var",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_var_hop",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "unit_rate",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_mul_after_div_duration": 3,
+                "calc_is_multiplier": 1.5,
+                "calc_is_rounding_result": 1.8,
+                "calc_op:mul": 1.5,
+                "calc_peer_is_duration": 2.2,
+                "match_kind:calc_var_hop": 0.25,
+                "origin_kind:literal_int": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/BookingPolicies.php:71:calc_literal:/",
+            "title": "[人工教師:Booking] div_minutes_60 L71 (technical_conversion)",
+            "domain": "Booking",
+            "template": "div_minutes_60",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_literal",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "technical_conversion",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_div_by_duration": 3,
+                "calc_is_divisor": 2.2,
+                "calc_is_rounding_result": 1.8,
+                "calc_op:div": 1.5,
+                "calc_peer_is_duration": 2.2,
+                "match_kind:calc_literal": 0.25,
+                "origin_kind:literal_int": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/BookingPolicies.php:76:calc_direct:*",
+            "title": "[人工教師:Booking] mul_int_const L76 (unit_rate)",
+            "domain": "Booking",
+            "template": "mul_int_const",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_direct",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "unit_rate",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_multiplier": 1.5,
+                "calc_op:mul": 1.5,
+                "calc_peer_is_var_or_prop": 0.9,
+                "match_kind:calc_direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/BookingPolicies.php:81:calc_direct:*",
+            "title": "[人工教師:Booking] round_mul_decimal L81 (business_multiplier)",
+            "domain": "Booking",
+            "template": "round_mul_decimal",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_direct",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "business_multiplier",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_decimal_factor": 2.6,
+                "calc_is_mul_decimal_factor": 2.8,
+                "calc_is_multiplier": 1.5,
+                "calc_is_rounding_result": 1.8,
+                "calc_op:mul": 1.5,
+                "calc_peer_is_var_or_prop": 0.9,
+                "match_kind:calc_direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "value_shape:decimal": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/BookingPolicies.php:86:calc_literal:/",
+            "title": "[人工教師:Booking] floor_div_seconds L86 (technical_conversion)",
+            "domain": "Booking",
+            "template": "floor_div_seconds",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_literal",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "technical_conversion",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_div_by_duration": 3,
+                "calc_is_divisor": 2.2,
+                "calc_is_rounding_result": 1.8,
+                "calc_op:div": 1.5,
+                "calc_peer_is_duration": 2.2,
+                "match_kind:calc_literal": 0.25,
+                "origin_kind:literal_int": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/ClinicPolicies.php:39:direct:>=",
+            "title": "[人工教師:Clinic] if_count_err_append L39 (upper_limit)",
+            "domain": "Clinic",
+            "template": "if_count_err_append",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "upper_limit",
+            "structural_features_json": {
+                "cmp_dir:at_or_above_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:count_call": 2.2,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/ClinicPolicies.php:43:direct:<",
+            "title": "[人工教師:Clinic] if_err_append L43 (lower_limit)",
+            "domain": "Clinic",
+            "template": "if_err_append",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "lower_limit",
+            "structural_features_json": {
+                "cmp_dir:below_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:var_or_prop": 0.3,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/ClinicPolicies.php:47:direct:<",
+            "title": "[人工教師:Clinic] if_clock_lt L47 (time_boundary)",
+            "domain": "Clinic",
+            "template": "if_clock_lt",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "time_boundary",
+            "structural_features_json": {
+                "cmp_dir:below_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:clock_extract": 2.4,
+                "peer_shape:method_call": 0.6,
+                "value_shape:clock_time": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/ClinicPolicies.php:51:direct:>",
+            "title": "[人工教師:Clinic] if_clock_gt L51 (time_boundary)",
+            "domain": "Clinic",
+            "template": "if_clock_gt",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "time_boundary",
+            "structural_features_json": {
+                "cmp_dir:above_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:clock_extract": 2.4,
+                "peer_shape:method_call": 0.6,
+                "value_shape:clock_time": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/ClinicPolicies.php:55:calc_direct:%",
+            "title": "[人工教師:Clinic] mod_validation_err L55 (step_unit)",
+            "domain": "Clinic",
+            "template": "mod_validation_err",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_direct",
+            "operator_family": "modulo",
+            "value_kind": "unknown",
+            "usage_shape": "modulo_step",
+            "value_role": "step_unit",
+            "structural_features_json": {
+                "calc_op:mod": 1.5,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "expr_has_modulo": 2.6,
+                "expr_has_modulo_zero": 2.6,
+                "match_kind:calc_direct": 0.25,
+                "mod_in_divisibility_check": 2.4,
+                "mod_in_validation_branch": 2.9,
+                "mod_is_divisor": 2.2,
+                "origin_kind:class_const": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/ClinicPolicies.php:87:direct:>=",
+            "title": "[人工教師:Clinic] while_usleep_return_false L87 (technical_guard)",
+            "domain": "Clinic",
+            "template": "while_usleep_return_false",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "technical_guard",
+            "structural_features_json": {
+                "cmp_dir:at_or_above_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_guard_return": 2.2,
+                "flow_has_sleep_call": 2.6,
+                "flow_in_loop": 2.5,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:var_or_prop": 0.3,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/ClinicPolicies.php:98:direct:===",
+            "title": "[人工教師:Clinic] if_clock_eq_return_null L98 (technical_guard)",
+            "domain": "Clinic",
+            "template": "if_clock_eq_return_null",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "equality",
+            "value_kind": "unknown",
+            "usage_shape": "equality_flag",
+            "value_role": "technical_guard",
+            "structural_features_json": {
+                "cmp_dir:equal_to_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_guard_return": 2.2,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:var_or_prop": 0.3,
+                "value_shape:clock_time": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/ClinicPolicies.php:70:calc_var_hop:*",
+            "title": "[人工教師:Clinic] ceil_div_mul_const_var L70 (unit_rate)",
+            "domain": "Clinic",
+            "template": "ceil_div_mul_const_var",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_var_hop",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "unit_rate",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_mul_after_div_duration": 3,
+                "calc_is_multiplier": 1.5,
+                "calc_is_rounding_result": 1.8,
+                "calc_op:mul": 1.5,
+                "calc_peer_is_duration": 2.2,
+                "match_kind:calc_var_hop": 0.25,
+                "origin_kind:class_const": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/ClinicPolicies.php:70:calc_literal:/",
+            "title": "[人工教師:Clinic] div_minutes_60 L70 (technical_conversion)",
+            "domain": "Clinic",
+            "template": "div_minutes_60",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_literal",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "technical_conversion",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_div_by_duration": 3,
+                "calc_is_divisor": 2.2,
+                "calc_is_rounding_result": 1.8,
+                "calc_op:div": 1.5,
+                "calc_peer_is_duration": 2.2,
+                "match_kind:calc_literal": 0.25,
+                "origin_kind:literal_int": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/ClinicPolicies.php:75:calc_direct:*",
+            "title": "[人工教師:Clinic] round_mul_decimal L75 (business_multiplier)",
+            "domain": "Clinic",
+            "template": "round_mul_decimal",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_direct",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "business_multiplier",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_decimal_factor": 2.6,
+                "calc_is_mul_decimal_factor": 2.8,
+                "calc_is_multiplier": 1.5,
+                "calc_is_rounding_result": 1.8,
+                "calc_op:mul": 1.5,
+                "calc_peer_is_var_or_prop": 0.9,
+                "match_kind:calc_direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "value_shape:decimal": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/ClinicPolicies.php:80:calc_literal:/",
+            "title": "[人工教師:Clinic] floor_div_seconds L80 (technical_conversion)",
+            "domain": "Clinic",
+            "template": "floor_div_seconds",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_literal",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "technical_conversion",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_div_by_duration": 3,
+                "calc_is_divisor": 2.2,
+                "calc_is_rounding_result": 1.8,
+                "calc_op:div": 1.5,
+                "calc_peer_is_duration": 2.2,
+                "match_kind:calc_literal": 0.25,
+                "origin_kind:literal_int": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/PlanPolicies.php:43:direct:>=",
+            "title": "[人工教師:Subscription] if_count_err_append L43 (upper_limit)",
+            "domain": "Subscription",
+            "template": "if_count_err_append",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "upper_limit",
+            "structural_features_json": {
+                "cmp_dir:at_or_above_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:count_call": 2.2,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/PlanPolicies.php:48:local_var_hop:>=",
+            "title": "[人工教師:Subscription] var_hop_split_bool L48 (upper_limit)",
+            "domain": "Subscription",
+            "template": "var_hop_split_bool",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "local_var_hop",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "derived_numeric_bound",
+            "value_role": "upper_limit",
+            "structural_features_json": {
+                "cmp_dir:at_or_above_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "cond_split_via_bool_var": 0.6,
+                "effect_appends_list": 2.1,
+                "match_kind:local_var_hop": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:var_or_prop": 0.3,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/PlanPolicies.php:53:direct:<",
+            "title": "[人工教師:Subscription] if_count_err_append L53 (lower_limit)",
+            "domain": "Subscription",
+            "template": "if_count_err_append",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "lower_limit",
+            "structural_features_json": {
+                "cmp_dir:below_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:count_call": 2.2,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/PlanPolicies.php:57:direct:<",
+            "title": "[人工教師:Subscription] if_clock_lt L57 (time_boundary)",
+            "domain": "Subscription",
+            "template": "if_clock_lt",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "time_boundary",
+            "structural_features_json": {
+                "cmp_dir:below_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:clock_extract": 2.4,
+                "peer_shape:method_call": 0.6,
+                "value_shape:clock_time": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/PlanPolicies.php:61:calc_direct:%",
+            "title": "[人工教師:Subscription] mod_validation_err L61 (step_unit)",
+            "domain": "Subscription",
+            "template": "mod_validation_err",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_direct",
+            "operator_family": "modulo",
+            "value_kind": "unknown",
+            "usage_shape": "modulo_step",
+            "value_role": "step_unit",
+            "structural_features_json": {
+                "calc_op:mod": 1.5,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "expr_has_modulo": 2.6,
+                "expr_has_modulo_zero": 2.6,
+                "match_kind:calc_direct": 0.25,
+                "mod_in_divisibility_check": 2.4,
+                "mod_in_validation_branch": 2.9,
+                "mod_is_divisor": 2.2,
+                "origin_kind:class_const": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/PlanPolicies.php:143:calc_direct:%",
+            "title": "[人工教師:Subscription] for_mod_sleep_continue L143 (technical_guard)",
+            "domain": "Subscription",
+            "template": "for_mod_sleep_continue",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_direct",
+            "operator_family": "modulo",
+            "value_kind": "unknown",
+            "usage_shape": "modulo_step",
+            "value_role": "technical_guard",
+            "structural_features_json": {
+                "calc_op:mod": 1.5,
+                "cond_in_if": 0.4,
+                "effect_loop_exit": 1.6,
+                "expr_has_modulo": 2.6,
+                "expr_has_modulo_zero": 2.6,
+                "flow_has_sleep_call": 2.6,
+                "flow_in_loop": 2.5,
+                "match_kind:calc_direct": 0.25,
+                "mod_in_divisibility_check": 2.4,
+                "mod_in_periodic_action": 2.9,
+                "mod_is_divisor": 2.2,
+                "origin_kind:class_const": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/PlanPolicies.php:101:direct:>=",
+            "title": "[人工教師:Subscription] while_usleep_return_false L101 (technical_guard)",
+            "domain": "Subscription",
+            "template": "while_usleep_return_false",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "technical_guard",
+            "structural_features_json": {
+                "cmp_dir:at_or_above_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_guard_return": 2.2,
+                "flow_has_sleep_call": 2.6,
+                "flow_in_loop": 2.5,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:var_or_prop": 0.3,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/PlanPolicies.php:112:literal_direct:<",
+            "title": "[人工教師:Subscription] for_loop_cap L112 (technical_guard)",
+            "domain": "Subscription",
+            "template": "for_loop_cap",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "literal_direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "technical_guard",
+            "structural_features_json": {
+                "cmp_dir:below_threshold": 1.8,
+                "flow_has_sleep_call": 2.6,
+                "flow_in_loop": 2.5,
+                "match_kind:literal_direct": 0.25,
+                "origin_kind:numeric_literal": 0.5,
+                "peer_shape:var_or_prop": 0.3,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/PlanPolicies.php:114:direct:>=",
+            "title": "[人工教師:Subscription] for_sleep_return_false L114 (technical_guard)",
+            "domain": "Subscription",
+            "template": "for_sleep_return_false",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "technical_guard",
+            "structural_features_json": {
+                "cmp_dir:at_or_above_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_guard_return": 2.2,
+                "flow_has_sleep_call": 2.6,
+                "flow_in_loop": 2.5,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:var_or_prop": 0.3,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/PlanPolicies.php:127:direct:===",
+            "title": "[人工教師:Subscription] if_clock_eq_return_null L127 (technical_guard)",
+            "domain": "Subscription",
+            "template": "if_clock_eq_return_null",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "equality",
+            "value_kind": "unknown",
+            "usage_shape": "equality_flag",
+            "value_role": "technical_guard",
+            "structural_features_json": {
+                "cmp_dir:equal_to_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_guard_return": 2.2,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:var_or_prop": 0.3,
+                "value_shape:clock_time": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/PlanPolicies.php:74:calc_direct:*",
+            "title": "[人工教師:Subscription] mul_int_const L74 (unit_rate)",
+            "domain": "Subscription",
+            "template": "mul_int_const",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_direct",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "unit_rate",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_multiplier": 1.5,
+                "calc_op:mul": 1.5,
+                "calc_peer_is_var_or_prop": 0.9,
+                "match_kind:calc_direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/PlanPolicies.php:79:calc_direct:*",
+            "title": "[人工教師:Subscription] round_mul_decimal L79 (business_multiplier)",
+            "domain": "Subscription",
+            "template": "round_mul_decimal",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_direct",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "business_multiplier",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_decimal_factor": 2.6,
+                "calc_is_mul_decimal_factor": 2.8,
+                "calc_is_multiplier": 1.5,
+                "calc_is_rounding_result": 1.8,
+                "calc_op:mul": 1.5,
+                "calc_peer_is_var_or_prop": 0.9,
+                "match_kind:calc_direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "value_shape:decimal": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/PlanPolicies.php:84:calc_direct:*",
+            "title": "[人工教師:Subscription] round_mul_decimal L84 (business_multiplier)",
+            "domain": "Subscription",
+            "template": "round_mul_decimal",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_direct",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "business_multiplier",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_decimal_factor": 2.6,
+                "calc_is_mul_decimal_factor": 2.8,
+                "calc_is_multiplier": 1.5,
+                "calc_is_rounding_result": 1.8,
+                "calc_op:mul": 1.5,
+                "calc_peer_is_var_or_prop": 0.9,
+                "match_kind:calc_direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "value_shape:decimal": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/PlanPolicies.php:89:calc_literal:/",
+            "title": "[人工教師:Subscription] floor_div_seconds_60 L89 (technical_conversion)",
+            "domain": "Subscription",
+            "template": "floor_div_seconds_60",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_literal",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "technical_conversion",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_div_by_duration": 3,
+                "calc_is_divisor": 2.2,
+                "calc_is_rounding_result": 1.8,
+                "calc_op:div": 1.5,
+                "calc_peer_is_duration": 2.2,
+                "match_kind:calc_literal": 0.25,
+                "origin_kind:literal_int": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/PlanPolicies.php:94:calc_literal:/",
+            "title": "[人工教師:Subscription] round_div_hours_24 L94 (technical_conversion)",
+            "domain": "Subscription",
+            "template": "round_div_hours_24",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_literal",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "technical_conversion",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_div_by_duration": 3,
+                "calc_is_divisor": 2.2,
+                "calc_is_rounding_result": 1.8,
+                "calc_op:div": 1.5,
+                "calc_peer_is_duration": 2.2,
+                "match_kind:calc_literal": 0.25,
+                "origin_kind:literal_int": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/WarehousePolicies.php:45:direct:>=",
+            "title": "[人工教師:Warehouse] if_count_throw L45 (upper_limit)",
+            "domain": "Warehouse",
+            "template": "if_count_throw",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "upper_limit",
+            "structural_features_json": {
+                "cmp_dir:at_or_above_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_throws": 1.9,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:count_call": 2.2,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/WarehousePolicies.php:49:direct:>",
+            "title": "[人工教師:Warehouse] if_err_append L49 (upper_limit)",
+            "domain": "Warehouse",
+            "template": "if_err_append",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "upper_limit",
+            "structural_features_json": {
+                "cmp_dir:above_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:var_or_prop": 0.3,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/WarehousePolicies.php:53:direct:<",
+            "title": "[人工教師:Warehouse] if_count_err_append L53 (lower_limit)",
+            "domain": "Warehouse",
+            "template": "if_count_err_append",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "lower_limit",
+            "structural_features_json": {
+                "cmp_dir:below_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:count_call": 2.2,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/WarehousePolicies.php:57:direct:<",
+            "title": "[人工教師:Warehouse] if_throw L57 (lower_limit)",
+            "domain": "Warehouse",
+            "template": "if_throw",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "lower_limit",
+            "structural_features_json": {
+                "cmp_dir:below_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_throws": 1.9,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:var_or_prop": 0.3,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/WarehousePolicies.php:61:direct:<",
+            "title": "[人工教師:Warehouse] if_clock_lt L61 (time_boundary)",
+            "domain": "Warehouse",
+            "template": "if_clock_lt",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "time_boundary",
+            "structural_features_json": {
+                "cmp_dir:below_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:clock_extract": 2.4,
+                "peer_shape:method_call": 0.6,
+                "value_shape:clock_time": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/WarehousePolicies.php:65:direct:>",
+            "title": "[人工教師:Warehouse] if_clock_gt L65 (time_boundary)",
+            "domain": "Warehouse",
+            "template": "if_clock_gt",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "time_boundary",
+            "structural_features_json": {
+                "cmp_dir:above_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:clock_extract": 2.4,
+                "peer_shape:method_call": 0.6,
+                "value_shape:clock_time": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/WarehousePolicies.php:69:calc_direct:%",
+            "title": "[人工教師:Warehouse] mod_validation_err L69 (step_unit)",
+            "domain": "Warehouse",
+            "template": "mod_validation_err",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_direct",
+            "operator_family": "modulo",
+            "value_kind": "unknown",
+            "usage_shape": "modulo_step",
+            "value_role": "step_unit",
+            "structural_features_json": {
+                "calc_op:mod": 1.5,
+                "cond_in_if": 0.4,
+                "effect_appends_list": 2.1,
+                "expr_has_modulo": 2.6,
+                "expr_has_modulo_zero": 2.6,
+                "match_kind:calc_direct": 0.25,
+                "mod_in_divisibility_check": 2.4,
+                "mod_in_validation_branch": 2.9,
+                "mod_is_divisor": 2.2,
+                "origin_kind:class_const": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/WarehousePolicies.php:122:calc_direct:%",
+            "title": "[人工教師:Warehouse] for_mod_usleep_continue L122 (technical_guard)",
+            "domain": "Warehouse",
+            "template": "for_mod_usleep_continue",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_direct",
+            "operator_family": "modulo",
+            "value_kind": "unknown",
+            "usage_shape": "modulo_step",
+            "value_role": "technical_guard",
+            "structural_features_json": {
+                "calc_op:mod": 1.5,
+                "cond_in_if": 0.4,
+                "effect_loop_exit": 1.6,
+                "expr_has_modulo": 2.6,
+                "expr_has_modulo_zero": 2.6,
+                "flow_has_sleep_call": 2.6,
+                "flow_in_loop": 2.5,
+                "match_kind:calc_direct": 0.25,
+                "mod_in_divisibility_check": 2.4,
+                "mod_in_periodic_action": 2.9,
+                "mod_is_divisor": 2.2,
+                "origin_kind:class_const": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/WarehousePolicies.php:100:direct:>=",
+            "title": "[人工教師:Warehouse] while_usleep_return_false L100 (technical_guard)",
+            "domain": "Warehouse",
+            "template": "while_usleep_return_false",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "range_bound",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "technical_guard",
+            "structural_features_json": {
+                "cmp_dir:at_or_above_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_guard_return": 2.2,
+                "flow_has_sleep_call": 2.6,
+                "flow_in_loop": 2.5,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:var_or_prop": 0.3,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/WarehousePolicies.php:111:direct:===",
+            "title": "[人工教師:Warehouse] if_clock_eq_return_null L111 (technical_guard)",
+            "domain": "Warehouse",
+            "template": "if_clock_eq_return_null",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "direct",
+            "operator_family": "equality",
+            "value_kind": "unknown",
+            "usage_shape": "equality_flag",
+            "value_role": "technical_guard",
+            "structural_features_json": {
+                "cmp_dir:equal_to_threshold": 1.8,
+                "cond_in_if": 0.4,
+                "effect_guard_return": 2.2,
+                "match_kind:direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "peer_shape:var_or_prop": 0.3,
+                "value_shape:clock_time": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/WarehousePolicies.php:78:calc_direct:*",
+            "title": "[人工教師:Warehouse] mul_int_const L78 (unit_rate)",
+            "domain": "Warehouse",
+            "template": "mul_int_const",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_direct",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "unit_rate",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_multiplier": 1.5,
+                "calc_op:mul": 1.5,
+                "calc_peer_is_var_or_prop": 0.9,
+                "match_kind:calc_direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/WarehousePolicies.php:83:calc_direct:*",
+            "title": "[人工教師:Warehouse] round_mul_decimal L83 (business_multiplier)",
+            "domain": "Warehouse",
+            "template": "round_mul_decimal",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_direct",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "business_multiplier",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_decimal_factor": 2.6,
+                "calc_is_mul_decimal_factor": 2.8,
+                "calc_is_multiplier": 1.5,
+                "calc_is_rounding_result": 1.8,
+                "calc_op:mul": 1.5,
+                "calc_peer_is_var_or_prop": 0.9,
+                "match_kind:calc_direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "value_shape:decimal": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/WarehousePolicies.php:88:calc_direct:*",
+            "title": "[人工教師:Warehouse] round_mul_decimal L88 (business_multiplier)",
+            "domain": "Warehouse",
+            "template": "round_mul_decimal",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_direct",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "business_multiplier",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_decimal_factor": 2.6,
+                "calc_is_mul_decimal_factor": 2.8,
+                "calc_is_multiplier": 1.5,
+                "calc_is_rounding_result": 1.8,
+                "calc_op:mul": 1.5,
+                "calc_peer_is_var_or_prop": 0.9,
+                "match_kind:calc_direct": 0.25,
+                "origin_kind:class_const": 0.5,
+                "value_shape:decimal": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        },
+        {
+            "key": "pretrain:app/WarehousePolicies.php:93:calc_literal:/",
+            "title": "[人工教師:Warehouse] floor_div_minutes_60 L93 (technical_conversion)",
+            "domain": "Warehouse",
+            "template": "floor_div_minutes_60",
+            "is_synthetic": true,
+            "role_source": "synthetic_pretrain",
+            "origin_kind": "class_const",
+            "match_kind": "calc_literal",
+            "operator_family": "other",
+            "value_kind": "unknown",
+            "usage_shape": "generic_comparison",
+            "value_role": "technical_conversion",
+            "structural_features_json": {
+                "calc_has_numeric_return_type": 0.4,
+                "calc_in_return": 0.5,
+                "calc_is_div_by_duration": 3,
+                "calc_is_divisor": 2.2,
+                "calc_is_rounding_result": 1.8,
+                "calc_op:div": 1.5,
+                "calc_peer_is_duration": 2.2,
+                "match_kind:calc_literal": 0.25,
+                "origin_kind:literal_int": 0.5,
+                "value_shape:positive_int": 0.7
+            },
+            "evidence_pattern": "insufficient_evidence",
+            "version_relation": "version_unspecified",
+            "effective_evidence_types": [
+                "人工教師パターン（実案件根拠なし）"
+            ],
+            "conditions_to_verify": [
+                "今回の対象版・対象業務の仕様書で実際の役割を確認してください"
+            ],
+            "question_pattern": "正式な値・単位・適用条件をご教示ください。"
+        }
+    ]
+}

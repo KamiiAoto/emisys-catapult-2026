@@ -421,3 +421,26 @@ Issue #11 の完了条件に従い、**本書の内容について A 担当（DB
 - G3 抽出器は `self::定数` の比較式を出現単位（`start_offset` / `end_offset` / `operator` / `side`）で抽出し、G7 参照検証（`g7_verified = true`）を通過した候補のみを `candidates` に表示する。
 - 既存 KARI との重複判定は目印直後の 1 行に記録された定数名・行番号で行うため、**`counts_as_new = true` は「未リンクの比較候補」であり、新規仮置きの確定ではない**。
 - 例：C4 `marked/app/ReservationRules.php` では、`// KARI(Q-002): 営業時間を聞いていないので、ひとまず 9 時〜18 時にしている` の直下にある `OPEN_HOUR` だけが既知 KARI `Q-002` の重複として紐付く。続く `CLOSE_HOUR` は同じ `Q-002` の説明範囲に含まれる定数だが `knownConstByFile` に乗らないため `counts_as_new = true` で計上される。したがって **`Q-002` の `CLOSE_HOUR` は新規仮置きの実例としては扱わない**。
+
+### 7.5 G3 統合候補・根拠文書照合・読取り専用 `a1-input`（PR-A 実装同期）
+- **統合候補表現（4 構造＋計算式）**：従来の `self::定数` 直接比較に加え、変数経由（`local_var_hop`）・設定値経由（`config_hop`）・リテラル直接（`literal_direct`）・計算式（`calc_direct` / `calc_var_hop` / `calc_config_hop` / `calc_literal`）を `graph_review_candidates` に共通列（由来・経由変数・比較式・根拠状態）で保存する。いずれも未承認候補（`confirmed_kari = false`）として確定グラフから分離する。
+- **G7 参照検証の維持（C4 `marked` の拒否 2 件の内訳）**：C4 `marked` の抽出 9 件のうち、以下 2 件は既知 KARI の目印行／経由代入行と一致するため G7 が **`review_existing_overlap`（`g7_verified = false`）** として正しく除外し、`counts.g7_rejected_count = 2` に分離計上する（表示用 `candidates` 7 件には混入しない）：
+  1. `app/CancellationPolicy.php:27`（`$price * 0.5` / `calc_literal`）→ `Q-005`（`same_line_kari_overlap`）
+  2. `app/PriceCalculator.php:15`（`$yenPerHour` 経由行 13 / `calc_var_hop`）→ `Q-006`（`same_via_line_kari_overlap`）
+- **階層付き PHP 解析の既定範囲維持（オプトイン）**：`#218` で解析範囲を協議中のため、**既定の解析範囲は `app/*.php` を維持**する（`config/graph.php` の `allow_nested_app_php` = 既定 `false`）。`GRAPH_ALLOW_NESTED_APP_PHP=true` を明示した場合のみ `app/**/*.php` を解析し、`coverage.scope` に実際の適用範囲を記録する。
+- **根拠文書照合と G7 の分離**：同一取込み版から抽出した仕様書・README・PR/Issue/議事メモを `import_evidence_documents` に保存し、シンボル／クラス／設定パスで照合する（数値のみでの誤照合を防ぐ）。対象版・対象スコープの不一致文書は `excluded_evidences` に分離する。設定ファイルの由来確認（`config_origin_check`）は G7 の PHP コード位置検証とは独立して保持する。
+- **読取り専用 `a1-input`**：`GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input` は構造化入力 JSON のみを返し、外部 AI API は呼び出さず（`external_ai_called: false`）、候補の自動確定も行わない（`auto_confirmed: false`）。`reference_precedents.status` は照合結果に応じて `matched` / `no_match` を返す。共有範囲は API 仕様 5-11 に従う。
+
+### 7.6 構造特徴・役割推定・参考事例再利用（PR-B 実装同期）
+- **AST 構造特徴**：取込み時に `StructuralContextAnalyzer` が `structural_features_json` / `unresolved_relations_json` / `canonical_form` を `graph_review_candidates`（`000009`）へ保存する。業務名・具体値に過度に依存せず、演算・比較構造・値形状・計算役割などの特徴を保持する。
+- **役割推定と自動確定の禁止**：`LocalRoleClassifier` が近傍＋特徴量スコアで役割を推定し、低信頼・教師なしは `unknown` を維持する。`auto_confirmed = false` / `confirmed_kari = false` / `requires_human_confirmation = true` を強制し、仮置き認定・除外を自動化しない。
+- **出典分離とオプトイン**：開発者確認済み事例（`role_source = "human"`）と初期人工教師データ（`role_source = "synthetic_pretrain"`、`PretrainedRoleModelSeeder`）を厳密に区別する。人工教師は `config('graph.include_pretrained_roles')`（`GRAPH_INCLUDE_PRETRAINED_ROLES`、既定 `false`）または `?include_pretrained=1` を明示したときのみ補助利用する。
+- **プロジェクト間プライバシー境界**：人の事例は `is_shared_pattern = false`（既定）でプロジェクト専用とし、他プロジェクトへ無断共有しない。明示共有された事例に対しても非所有者は評価記録（`feedback`）のみ可能で、本体編集・役割訂正は所有プロジェクトのみ許可する。
+
+### 7.7 目印なし候補の明示採用と再取込み照合（PR-C 実装同期）
+- **明示採用と由来分離**：`POST /api/projects/{project}/structure-map/candidates/{candidate}/adopt` は G7 検証済みかつ最新成功取込み版の候補のみを採用可能とし（古い版は `409 version_mismatch`、再採用は `200` 冪等）、`source_type = "candidate_adopted"`（`C-xxx`）として目印付き（`Q-xxx` / `marker`）と区別する。
+- **誤警告防止**：`candidate_adopted` は元々目印を持たないため、`KariWarnings` と `KariDetail.vue` は `marker_only_removed` / `marker_removed`（「目印のコメントが消えています」）を表示しない。
+- **候補単位の重複分離と再取込み照合**：再取込み時は `reconcileAdoptedKaris()` が由来・定義ファイル・比較演算子・辺方向で照合し、一意一致なら新 `KariLocation` を追加して `matched` / `changed_matched`、複数一致なら `ambiguous_hold`、未発見なら `not_found_hold` として明示保留する（旧版の位置を現行コードと誤認しない）。同一行にある別候補（例：`OPEN_HOUR` 採用時の `CLOSE_HOUR` / `0`）は独立したまま残る。
+- 直前の成功取込みで公開された候補と目印なしの位置を各1件に限定し、版・コード・引用ハッシュ・使用行を確認する。初回は採用元、以後は照合成功時の候補を使う。値・引用・使用行・比較式のいずれかが変われば `changed_matched`。直前版で保留または証跡不足なら `not_found_hold` とし、以前の一致まで遡らない。
+- 採用は同一トランザクションでプロジェクト行、最新成功取込み行の順に排他し、G6 の公開と同じ取込み行を確保してから公開版を読む。採用済み判定・採番・位置・リンク・履歴の保存まで排他を維持する。
+- **仕様確定とコード反映の分離**：顧客回答による `answered` と、開発者が修正・再取込みを確認して明示的に立てる `fixed` は独立して管理する。`impact_guide` は読取り専用（`auto_code_modified = false`）であり、AI によるコード自動変更は行わない。

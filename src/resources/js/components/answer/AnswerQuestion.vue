@@ -1,7 +1,7 @@
 <script setup>
 // 回答ページの質問 1 つ：一覧の行と、押すと下に開く回答の欄。もう答えられない質問は、理由と書いた答えだけを出す
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
-import { answerText, stateOf, whyText } from '../../composables/useAnswers';
+import { answerText, isUnknown, stateOf, whyText } from '../../composables/useAnswers';
 import { formatDeadline } from '../../utils/datetime';
 import StatusBadge from '../ui/StatusBadge.vue';
 import UiIcon from '../ui/UiIcon.vue';
@@ -22,23 +22,30 @@ const answerable = computed(() => ['todo', 'draft'].includes(state.value));
 // 行には質問文の 1 行目を出し、残りは開いた中に出す
 const lines = computed(() => props.question.body.trim().split('\n'));
 const rest = computed(() => lines.value.slice(1).join('\n').trim());
+// 開いた中に出す物があるか。もう答えられない 1 行の質問に、何も書いていなければ無い
+const hasPanel = computed(() => answerable.value || Boolean(rest.value || props.question.sent || answerText(props.question)));
 const field = computed(() => (props.question.options.length ? 'その他・補足' : 'ご回答'));
 
 const formEl = ref(null);
 const textEl = ref(null);
 
-// 欄を、書いた分だけ縦に伸ばす。画面の幅が変わったとき（スマホを横にしたときなど）も合わせ直す
+// 欄を、書いた分だけ縦に伸ばす。画面の幅が変わったとき（スマホを横にしたときなど）も合わせ直す。
+// 高さを測る間は欄が 1 行に縮む。ページの終わり近くでは、その間に画面の位置がずれるので、元に戻す
 function grow() {
     const el = textEl.value;
     if (el) {
+        const { scrollX, scrollY } = window;
         el.style.height = 'auto';
         el.style.height = `${el.scrollHeight}px`;
+        window.scrollTo(scrollX, scrollY);
     }
 }
 const observer = new ResizeObserver(grow);
 watch(textEl, (el) => {
     observer.disconnect();
     if (el) {
+        // 監視の最初の知らせは後から届く。親が欄の高さを測る前に（AnswerList の showPanel）、先に伸ばしておく
+        grow();
         observer.observe(el);
     }
 }, { flush: 'post' });
@@ -67,9 +74,9 @@ async function clear(event) {
                 :id="`answer-row-${question.id}`"
                 type="button"
                 class="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-gray-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 sm:grid-cols-[5.5rem_minmax(0,1fr)_auto]"
-                :class="{ 'bg-gray-50': opened }"
-                :aria-expanded="opened"
-                :aria-controls="`answer-panel-${question.id}`"
+                :class="{ 'bg-gray-50': opened && hasPanel }"
+                :aria-expanded="hasPanel ? opened : undefined"
+                :aria-controls="hasPanel ? `answer-panel-${question.id}` : undefined"
                 @click="emit('toggle', $event)"
             >
                 <span><StatusBadge
@@ -93,7 +100,7 @@ async function clear(event) {
         </h3>
 
         <div
-            v-if="opened"
+            v-if="opened && hasPanel"
             :id="`answer-panel-${question.id}`"
             class="space-y-4 border-t border-gray-100 px-4 pb-5 pt-4 sm:pl-30 sm:pr-5"
         >
@@ -196,7 +203,7 @@ async function clear(event) {
             <!-- もう答えられない質問。書いた答えは、控えられるように残す -->
             <div v-else-if="answerText(question)">
                 <p class="text-sm font-semibold">
-                    入力した内容
+                    {{ isUnknown(question) ? '入力した内容' : '送信されていない内容' }}
                 </p>
                 <p class="mt-1 whitespace-pre-line">
                     {{ answerText(question) }}

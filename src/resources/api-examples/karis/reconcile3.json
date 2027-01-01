@@ -1,0 +1,63 @@
+{
+    "data": {
+        "id": 1,
+        "project_id": 1,
+        "code": "C-001",
+        "description": "開始",
+        "reason": "",
+        "alternatives": "",
+        "status": "unasked",
+        "source_type": "candidate_adopted",
+        "source_candidate_id": 4,
+        "source_import_id": 1,
+        "source_commit_sha": "1111111111111111111111111111111111111111",
+        "adopted_at": "2026-12-29T16:10:28+09:00",
+        "reconcile_status": "changed_matched",
+        "reconcile_note": "新版で対応箇所を照合し、条件または定数値の変更を検知しました（app/ReservationRules.php:38）。開発者が反映内容を確認してください。",
+        "reconcile_import_id": 4,
+        "reconcile_commit_sha": "4444444444444444444444444444444444444444",
+        "impact_guide": {
+            "origin_symbol": "self::OPEN_HOUR",
+            "origin_value": "90",
+            "origin_location": "app/ReservationRules.php:14",
+            "use_location": "app/ReservationRules.php:38",
+            "comparison_expression": "$startHour < self::OPEN_HOUR",
+            "enclosing_node": "Sample\\ReservationApp\\ReservationRules::errors",
+            "related_callers": [],
+            "related_callees": [
+                "Sample\\ReservationApp\\Reservation::minutes"
+            ],
+            "answer_summary": null,
+            "auto_code_modified": false,
+            "note": "AI はコードを自動変更しません。上記の定数・比較条件・関連処理を開発者が確認・修正し、再取込みしてください。"
+        },
+        "warnings": [],
+        "locations": [
+            {
+                "id": 4,
+                "import_id": 4,
+                "file_path": "app/ReservationRules.php",
+                "line": 38,
+                "snippet": "        if ($startHour < self::OPEN_HOUR || $endHour > self::CLOSE_HOUR || ($endHour === self::CLOSE_HOUR && $endMinute > 0)) {",
+                "marker_present": false
+            }
+        ],
+        "questions": [],
+        "history": [
+            {
+                "id": 1,
+                "from_status": null,
+                "to_status": "unasked",
+                "cause": "manual",
+                "changed_by": {
+                    "id": 1,
+                    "name": "テスト担当者"
+                },
+                "note": "G7検証済み候補 #4 から開発者が採用（目印なし）",
+                "created_at": "2026-12-29T16:10:28+09:00"
+            }
+        ],
+        "first_seen_at": "2026-12-29T16:10:28+09:00",
+        "updated_at": "2026-12-29T16:10:28+09:00"
+    }
+}

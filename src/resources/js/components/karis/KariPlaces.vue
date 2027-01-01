@@ -9,6 +9,7 @@ import UiIcon from '../ui/UiIcon.vue';
 
 const props = defineProps({
     // 仮置きの番号（Q-008）。コードの中の目印 KARI(Q-008) を、エディタで探せるように出す
+    adopted: Boolean,
     code: { type: String, required: true },
     locations: { type: Array, required: true },
     // 選んだ場所の id（構造マップから開いたとき・グラフで場所を選んだとき）。場所が 2 か所以上なら、その場所を線で囲む
@@ -75,14 +76,20 @@ watch(data, async () => {
                 v-if="places.length > 1"
                 class="ml-1 font-normal text-gray-600"
             >{{ places.length }} か所</span>
-            <span class="ml-auto select-all font-mono text-xs font-normal text-gray-600">KARI({{ code }})</span>
+            <span class="ml-auto select-all font-mono text-xs font-normal text-gray-600">{{ adopted ? code : `KARI(${code})` }}</span>
         </h2>
+        <p
+            v-if="adopted"
+            class="mb-2 text-xs text-violet-900"
+        >
+            目印なし候補から開発者が採用した箇所です。行番号は最後に採用・照合できた比較条件の位置です。
+        </p>
         <!-- 初めて見つかった時に書式が違う・目印の下にコードが無いと、場所の記録が無いまま仮置きができる（docs/marker.md 6章） -->
         <p
             v-if="!places.length"
             class="card p-4 text-sm text-gray-700"
         >
-            目印を直してもう一度取り込むと、ここに表示されます。
+            {{ adopted ? '採用箇所を確認できません。' : '目印を直してもう一度取り込むと、ここに表示されます。' }}
         </p>
         <ul
             v-else
@@ -111,10 +118,10 @@ watch(data, async () => {
                         <UiIcon name="external" />
                     </a>
                 </div>
-                <pre class="flex gap-4 overflow-x-auto bg-gray-900 px-3 py-2.5 text-sm text-gray-100"><span class="select-none text-gray-400">{{ place.line }}</span><code>{{ place.snippet || '（目印の下にコードがありません）' }}</code></pre>
+                <pre class="flex gap-4 overflow-x-auto bg-gray-900 px-3 py-2.5 text-sm text-gray-100"><span class="select-none text-gray-400">{{ place.line }}</span><code>{{ place.snippet || (adopted ? '（引用なし）' : '（目印の下にコードがありません）') }}</code></pre>
                 <!-- 1 か所だけのときは、上の案内（utils/kariAdvice.js）に書いてある -->
                 <p
-                    v-if="!place.marker_present && places.length > 1"
+                    v-if="!adopted && !place.marker_present && places.length > 1"
                     class="px-3 py-2 text-sm text-red-800"
                 >
                     目印が消えています

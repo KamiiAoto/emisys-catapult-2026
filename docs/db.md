@@ -2,8 +2,8 @@
 
 - タスク：C1（Issue #5）。マイグレーション・モデルは D1（Issue #12）でこの文書どおりに作る。
 - 2026-12-07 のチーム MTG で決めた形（案 v2）に、12/08 に決まったこと（PR #54・#55・#56 でのやりとり、取込みは GitHub の OAuth）を重ねた版。
-- **16 の表**：アプリの本体 10 表＋AI の呼び出し記録 1 表＋コード構造グラフ 4 表＋G3/G7 未確認候補 1 表。
-- グラフの 4 表の列は G1（#29）で決めた（§3）。PR #218 で G3/G7 の未確認候補を確定グラフと分離して保存する `graph_review_candidates` 表と `graph_runs.candidate_scan_status` 列を追加した。
+- **19 の表**：アプリの本体 10 表＋AI の呼び出し記録 1 表＋コード構造グラフ 4 表＋G3/G7 未確認候補 1 表＋根拠文書索引 1 表＋参考事例 2 表。
+- グラフの 4 表の列は G1（#29）で決めた（§3）。PR #218 で G3/G7 の未確認候補を確定グラフと分離して保存する `graph_review_candidates` 表と `graph_runs.candidate_scan_status` 列を追加し、PR-A で由来・経由変数・比較式・根拠状態列と `import_evidence_documents` 表を追加し、PR-B で構造特徴列（`000009`）と `review_precedents` / `review_precedent_feedbacks` 表（`000004` / `000005` / `000008`）を追加した。
 - 変えたいところがあれば、黙って外さずに、先にこの文書を直す PR を出す（`docs/architecture.md` と同じ）。
 
 ## 1. ER 図
@@ -26,6 +26,7 @@ erDiagram
     questions |o--o{ ai_requests : "作った案"
     ai_requests |o--o{ questions : "今の下書きに使っている案"
     imports ||--o{ graph_runs : "その版の地図"
+    imports ||--o{ import_evidence_documents : "同版の根拠文書索引"
     graph_runs ||--o{ graph_nodes : "点"
     graph_runs ||--o{ graph_edges : "辺"
     graph_nodes ||--o{ graph_edges : "両端"
@@ -69,6 +70,8 @@ erDiagram
         string status "processing／succeeded／failed"
         json warnings "K1 の warnings と、K2 が足す警告（途中・失敗のときは空）"
         text error_message "失敗した理由（空でもよい）"
+        string declared_version "取込み設定から検出した対象版（PR-A・空可）"
+        string declared_scope "取込み設定から検出した対象スコープ（PR-A・空可）"
         datetime created_at "取り込んだ日時"
     }
     karis {
@@ -80,6 +83,16 @@ erDiagram
         text alternatives "ほかの候補（画面で入力。入れるまで空）"
         string status "unasked／asked／answered／fixed"
         bigint first_import_id FK "初めて見つけた取込み（空にできない）"
+        string source_type "marker（既定）／candidate_adopted（PR-C）"
+        bigint source_candidate_id "採用元 graph_review_candidates.id（PR-C・空可）"
+        bigint source_import_id "採用時の import_id（PR-C・空可）"
+        string source_commit_sha "採用時の commit_sha（PR-C・空可）"
+        bigint adopted_by FK "採用者 users.id（PR-C・空可）"
+        datetime adopted_at "採用日時（PR-C・空可）"
+        string reconcile_status "matched／changed_matched／ambiguous_hold／not_found_hold（PR-C・空可）"
+        text reconcile_note "再取込み照合の説明（PR-C・空可）"
+        bigint reconcile_import_id "直近照合の import_id（PR-C・空可）"
+        string reconcile_commit_sha "直近照合の commit_sha（PR-C・空可）"
     }
     kari_locations {
         bigint id PK
@@ -199,13 +212,32 @@ erDiagram
         int end_line
         int start_offset "元ソースの開始バイト位置"
         int end_offset "元ソースの終了バイト位置"
-        string constant_name "self:: 定数名"
-        string operator "比較演算子"
+        string constant_name "self:: 定数名（非定数候補は空可）"
+        string match_kind "direct／local_var_hop／config_hop／literal_direct／calc_*（PR-A）"
+        string origin_kind "class_const／config_key／literal_int 等（PR-A）"
+        string origin_symbol "由来シンボル（PR-A・空可）"
+        string origin_value "由来値（PR-A・空可）"
+        string origin_status "resolved_in_class／resolved_in_config 等（PR-A）"
+        string origin_file "由来ファイル（PR-A・空可）"
+        int origin_start_line "由来開始行（PR-A・空可）"
+        int origin_end_line "由来終了行（PR-A・空可）"
+        int origin_start_offset "由来開始オフセット（PR-A・空可）"
+        int origin_end_offset "由来終了オフセット（PR-A・空可）"
+        char origin_content_sha256 "由来ファイル SHA-256（PR-A・空可）"
+        string via_variable "経由変数名（PR-A・空可）"
+        int via_start_line "経由代入の開始行（PR-A・空可）"
+        int via_end_line "経由代入の終了行（PR-A・空可）"
+        int via_start_offset "経由代入の開始オフセット（PR-A・空可）"
+        int via_end_offset "経由代入の終了オフセット（PR-A・空可）"
+        string operator "比較／計算演算子"
         string side "left／right"
+        text comparison_expression "比較・計算式の抜粋（PR-A・空可）"
         string enclosing_scope "包含スコープID（空でもよい）"
         text snippet "対象行の引用"
         char content_sha256 "対象ファイルの SHA-256"
         string status "review_candidate"
+        string evidence_status "insufficient 等（PR-A）"
+        string uncertainty_reason "保留理由（PR-A・空可）"
         boolean is_candidate_only "常に true"
         boolean confirmed_kari "常に false"
         boolean g7_verified "G7 参照検証通過"
@@ -216,6 +248,19 @@ erDiagram
         string overlap_reason "重複理由（空でもよい）"
         boolean counts_as_new "未リンク比較候補として計上するか"
         string origin "抽出器識別子"
+    }
+    import_evidence_documents {
+        bigint id PK
+        bigint import_id FK
+        string path "相対パス（1024 文字まで）"
+        char path_sha256 "パスの SHA-256"
+        string doc_kind "spec／readme／pr_record 等"
+        string title "文書タイトル"
+        text content "本文"
+        char content_sha256 "本文の SHA-256"
+        string declared_version "文書が宣言する対象版（空可）"
+        string declared_scope "文書が宣言する対象スコープ（空可）"
+        json metadata_json "抽出メタデータ（空可）"
     }
 ```
 - `created_at`・`updated_at` はどの表にも Laravel が付ける（図には意味のあるものだけ書いた）。
@@ -236,7 +281,10 @@ erDiagram
 | `answers` | お客様の回答（選んだ選択肢＋自由記述） | B5 #24 |
 | `ai_requests` | AI を呼んだ記録（古くなった判定・費用の上限） | A1 #28・A2 #32 |
 | `graph_runs`・`graph_nodes`・`graph_edges`・`graph_kari_links` | 取込みごとのコード構造グラフと、目印との結び付き | G1 #29・G6 #63 |
-| `graph_review_candidates` | G3 抽出・G7 参照検証の結果（確定事実 `confirmed` と分離して保存する未確認候補） | PR #218（G3/G5） |
+| `graph_review_candidates` | G3 抽出・G7 参照検証の結果（確定事実 `confirmed` と分離して保存する未確認候補） | PR #218（G3/G5）・PR-A |
+| `import_evidence_documents` | 同一取込み版から抽出した仕様書・README・PR/Issue 記録等の根拠文書索引 | PR-A |
+| `review_precedents` | 構造認識・確認方法の参考事例（人の事例は既定プロジェクト専用、人工教師とは `role_source` で分離） | PR-B |
+| `review_precedent_feedbacks` | 参考事例への評価履歴（`helpful` / `not_helpful`、追記専用） | PR-B |
 
 ## 3. 制約（外部キーと一意）
 外部キーは、どれも**消せないようにする**（`restrict`）。MVP ではプロジェクトを消さない（2026-12-07 の決定）。
@@ -255,6 +303,9 @@ erDiagram
 | `graph_edges` | `unique(graph_run_id, edge_key)`、外部キー `(graph_run_id, source_node_id)` → `graph_nodes(graph_run_id, id)`（target も同じ） | 別の地図の点と結べない |
 | `graph_kari_links` | `unique(graph_run_id, kari_location_id, node_id)`、外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)` | 「同じ取込みの目印とだけ結ぶ」は外部キーで守れないので、G6 で確かめる。`ambiguous` は候補の点ごとに 1 行 |
 | `graph_review_candidates` | `unique(graph_run_id, file_path_sha256, start_offset, end_offset)`（`grc_run_span_unique`）、外部キー `graph_run_id` → `graph_runs(id)`（`restrictOnDelete`）、複合外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)`（`restrictOnDelete`・`node_id` は NULL 可） | 同一行・同一定数の別比較式も `start_offset` / `end_offset` で別行として保持する。別の run のノードとは結べない。`confirmed_kari` は `false` 固定で、確定グラフには混ぜない |
+| `import_evidence_documents` | `unique(import_id, path_sha256)`、外部キー `import_id` → `imports(id)`（`cascadeOnDelete`） | 同一取込み版ごとの根拠文書を保存し、表示時のディスク再スキャンを不要にする |
+| `review_precedents` | 索引 `(match_kind, usage_shape, evidence_pattern)`・`(project_id, is_shared_pattern)`・`(value_role, usage_shape)` | `is_shared_pattern` の既定値は `false`（人の事例の無断他案件共有を防ぐ）。`role_source` で `human` と `synthetic_pretrain` を区別 |
+| `review_precedent_feedbacks` | 索引 `(review_precedent_id, verdict)`、外部キー `review_precedent_id` → `review_precedents(id)`（`cascadeOnDelete`） | 追記専用（`updated_at` なし）。3 状態や正式値と独立 |
 
 ### グラフの 4 表の列と、読む側の決まり（G1 #29）
 「空可」と書いたもの以外は必須。
@@ -415,6 +466,9 @@ stateDiagram-v2
 | 2026-12-19 | §4 に 9（X2 #44・PR #158・担当B：回答の後に git の差分で直ったかを判定し、`fixed` にする）を足し、§4 の 8・§5・§6 をそろえた。列は変えない |
 | 2026-12-23 | PR #218 の実装に合わせて、`graph_review_candidates` 表（G3/G7 未確認候補の分離保存）と `graph_runs.candidate_scan_status` 列（`not_analyzed` / `completed` / `partial`）を ER 図・表の役割・制約に追記 |
 | 2026-12-24 | PR #218 レビュー対応として、`docs/db.md` を実マイグレーション（一意制約 4 列 `grc_run_span_unique`、存在しない索引の削除、複合外部キー `(graph_run_id, node_id)`、`candidate_scan_status` 20 文字）に同期 |
+| 2026-12-23 | PR-A（G3 統合候補・根拠文書照合）として、`graph_review_candidates` の由来・経由変数・比較式・根拠状態列（`000002`）、`imports.declared_version` / `declared_scope` および `import_evidence_documents` 表（`000003`）を ER 図・表の役割・制約に追記 |
 | 2026-12-24 | #231（#219 のサブ Issue）で、回答 URL を質問ごとからプロジェクトに 1 つへ変えた。`projects` に `answer_token`・`answer_token_hash` を足した（§1・§3・§6）。`questions.answer_token_hash` は残すが使わない。`answer_token_expires_at` は質問の期限として使い続ける |
 | 2026-12-25 | §4 の 6 に、K1 #212 で足した警告 `unsupported_file` の扱い（仮置きは作らず、読める場所に目印が無いときだけ要確認にする）を、§4 の 4・6 と §5 に書いた。列は変えない |
+| 2026-12-23 | PR-B（構造認識・事例学習）として、`graph_review_candidates` の構造コンテキスト列（`000009`）、`review_precedents`（`000004` / `000005` / `000008`、`is_shared_pattern` 既定 `false`）と `review_precedent_feedbacks` を追記 |
+| 2026-12-23 | PR-C（候補採用・再取込み照合）として、`karis` に由来列（`000006`: `source_type` 等）と再取込み照合状態列（`000007`: `reconcile_status` 等）を追記 |
 | 2026-12-30 | `kari_status_histories` に、状態を変えた取込みの `import_id`（空でもよい）を足した（§1・§3・§4 の 3 と 9。#282）。取込みごとの「修正済みになった仮置き」の数を、日時からの推測ではなく、この列で数える。`import_id` が空の行は埋めないので、列を足す前の取込みの数は 0 になる |
