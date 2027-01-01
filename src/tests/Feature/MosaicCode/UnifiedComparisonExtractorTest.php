@@ -16,6 +16,23 @@ use PHPUnit\Framework\TestCase;
 
 final class UnifiedComparisonExtractorTest extends TestCase
 {
+    public function test_direct_literal_shape_preserves_operand_structure_and_literal_type(): void
+    {
+        $before = ComparisonCandidate::storedLiteralComparisonShape('$days > 14', 'numeric_literal', '14', '>', 'right');
+        $changed = ComparisonCandidate::storedLiteralComparisonShape('$days > 30', 'numeric_literal', '30', '>', 'right');
+        $otherVariable = ComparisonCandidate::storedLiteralComparisonShape('$quota > 30', 'numeric_literal', '30', '>', 'right');
+        $otherOperator = ComparisonCandidate::storedLiteralComparisonShape('$days < 30', 'numeric_literal', '30', '<', 'right');
+        $oppositeSide = ComparisonCandidate::storedLiteralComparisonShape('30 < $days', 'numeric_literal', '30', '<', 'left');
+        $wrongStoredValue = ComparisonCandidate::storedLiteralComparisonShape('$days > 30', 'numeric_literal', '14', '>', 'right');
+
+        self::assertNotNull($before);
+        self::assertSame($before, $changed);
+        self::assertNotSame($changed, $otherVariable);
+        self::assertNotSame($changed, $otherOperator);
+        self::assertNotSame($changed, $oppositeSide);
+        self::assertNull($wrongStoredValue);
+    }
+
     public function test_extracts_all_four_structures_and_passes_unchanged_g7(): void
     {
         $sources = [

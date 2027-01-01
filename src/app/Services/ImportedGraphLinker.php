@@ -232,8 +232,12 @@ final readonly class ImportedGraphLinker
                     );
                     $fileCandidates = array_merge($compCandidates, $calcCandidates);
                     $astContexts = $contextAnalyzer->analyzeSource($rawSource, $fileCandidates);
+                    $literalFingerprints = ComparisonCandidate::literalControlFlowFingerprints($rawSource, $fileCandidates);
                     foreach ($fileCandidates as $candIdx => $cand) {
                         $astCtx = $astContexts[$candIdx] ?? ['features' => [], 'unresolved_relations' => [], 'canonical_form' => null];
+                        $literalGuardFingerprint = $cand->matchKind === 'literal_direct'
+                            ? $this->literalGuardFingerprint($astCtx['canonical_form'], $literalFingerprints[$candIdx] ?? null)
+                            : null;
                         // 各出現ごとに G7 検証を通す（1 件の異常で他を道連れにせず、個別の g7_outcome を保存）
                         $g7Verified = false;
                         $g7Outcome = 'rejected';
@@ -319,6 +323,7 @@ final readonly class ImportedGraphLinker
                             'structural_features_json' => $astCtx['features'],
                             'unresolved_relations_json' => $astCtx['unresolved_relations'],
                             'canonical_form' => $astCtx['canonical_form'],
+                            'literal_guard_fingerprint' => $literalGuardFingerprint,
                             'g7_verified' => $g7Verified,
                             'g7_outcome' => $g7Outcome,
                             'g7_classification' => $g7Classification,
@@ -458,6 +463,7 @@ final readonly class ImportedGraphLinker
                 'structural_features_json' => json_encode($cand['structural_features_json'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 'unresolved_relations_json' => json_encode($cand['unresolved_relations_json'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 'canonical_form' => $cand['canonical_form'],
+                'literal_guard_fingerprint' => $cand['literal_guard_fingerprint'] ?? null,
                 'is_candidate_only' => true,
                 'confirmed_kari' => false,
                 'g7_verified' => $cand['g7_verified'],
@@ -591,7 +597,10 @@ final readonly class ImportedGraphLinker
         $parsedSet = array_flip($parsedPaths);
         $extractor = new UnifiedComparisonExtractor;
         $calcExtractor = new CalculationCandidateExtractor;
+        $contextAnalyzer = new StructuralContextAnalyzer;
         $cacheByPath = [];
+        $contextsByPath = [];
+        $literalFingerprintsByPath = [];
         $reconciledCodes = [];
         $reconciledEntries = [];
 
@@ -645,19 +654,42 @@ final readonly class ImportedGraphLinker
                         catalog: $configCatalog,
                     ),
                 );
+                $contextsByPath[$path] = $contextAnalyzer->analyzeSource($files[$path], $cacheByPath[$path]);
+                $literalFingerprintsByPath[$path] = ComparisonCandidate::literalControlFlowFingerprints($files[$path], $cacheByPath[$path]);
             }
 
             $matches = [];
-            foreach ($cacheByPath[$path] as $cand) {
-                $sameOrigin = $prevCand->origin_symbol !== null && $prevCand->origin_symbol !== ''
-                    ? $cand->originSymbol === $prevCand->origin_symbol
-                    : ($prevCand->constant_name !== null && $cand->constantName === $prevCand->constant_name);
-                $sameOriginFile = ((string) $prevCand->origin_file) === ''
-                    || ($cand->originLocation['file'] ?? null) === $prevCand->origin_file;
-                $sameSide = ((string) $prevCand->side) === ''
-                    || $cand->side === $prevCand->side;
-                if ($sameOrigin && $sameOriginFile && $sameSide && $cand->matchKind === $prevCand->match_kind && $cand->operator === $prevCand->operator) {
-                    $matches[] = $cand;
+            $literalEvidenceAmbiguous = false;
+            $literalEvidenceUnavailable = false;
+            if ($prevCand->match_kind === 'literal_direct') {
+                $previousLiteralCandidates = $previousRun->reviewCandidates()
+                    ->where('file_path', $path)
+                    ->where('match_kind', 'literal_direct')
+                    ->where('enclosing_scope', $prevCand->enclosing_scope)
+                    ->orderBy('start_offset')
+                    ->get();
+                $literalResult = $this->matchDirectLiteralByStructure(
+                    $prevCand,
+                    $previousLiteralCandidates,
+                    $cacheByPath[$path],
+                    $contextsByPath[$path],
+                    $literalFingerprintsByPath[$path],
+                );
+                $matches = $literalResult['matches'];
+                $literalEvidenceAmbiguous = $literalResult['ambiguous'];
+                $literalEvidenceUnavailable = $literalResult['evidence_unavailable'];
+            } else {
+                foreach ($cacheByPath[$path] as $cand) {
+                    $sameOrigin = $prevCand->origin_symbol !== null && $prevCand->origin_symbol !== ''
+                        ? $cand->originSymbol === $prevCand->origin_symbol
+                        : ($prevCand->constant_name !== null && $cand->constantName === $prevCand->constant_name);
+                    $sameOriginFile = ((string) $prevCand->origin_file) === ''
+                        || ($cand->originLocation['file'] ?? null) === $prevCand->origin_file;
+                    $sameSide = ((string) $prevCand->side) === ''
+                        || $cand->side === $prevCand->side;
+                    if ($sameOrigin && $sameOriginFile && $sameSide && $cand->matchKind === $prevCand->match_kind && $cand->operator === $prevCand->operator) {
+                        $matches[] = $cand;
+                    }
                 }
             }
 
@@ -707,10 +739,17 @@ final readonly class ImportedGraphLinker
                     'import_id' => (int) $import->id,
                     'commit_sha' => $import->commit_sha,
                 ];
-            } elseif (count($matches) > 1) {
+            } elseif (count($matches) > 1 || $literalEvidenceAmbiguous) {
                 $kari->fill([
                     'reconcile_status' => 'ambiguous_hold',
                     'reconcile_note' => '新版に同一由来の候補が '.count($matches).' 件あり一意に特定できないため保留しました（旧版の位置を現行コードとはみなしません）。',
+                    'reconcile_import_id' => $import->id,
+                    'reconcile_commit_sha' => $import->commit_sha,
+                ])->save();
+            } elseif ($literalEvidenceUnavailable) {
+                $kari->fill([
+                    'reconcile_status' => 'not_found_hold',
+                    'reconcile_note' => 'リテラル照合証拠（版付き指紋または構造情報）が欠落または未対応形式のため保留しました（旧版の位置を現行コードとはみなしません）。',
                     'reconcile_import_id' => $import->id,
                     'reconcile_commit_sha' => $import->commit_sha,
                 ])->save();
@@ -725,6 +764,151 @@ final readonly class ImportedGraphLinker
         }
 
         return ['scope_keys' => $reconciledCodes, 'entries' => $reconciledEntries];
+    }
+
+    /**
+     * @param  iterable<GraphReviewCandidate>  $previousCandidates
+     * @param  list<ComparisonCandidate>  $currentCandidates
+     * @param  array<int, array{features: array<string, float>, unresolved_relations: list<string>, canonical_form: string}>  $currentContexts
+     * @param  array<int, string|null>  $currentLiteralFingerprints
+     * @return array{matches: list<ComparisonCandidate>, ambiguous: bool, evidence_unavailable: bool}
+     */
+    private function matchDirectLiteralByStructure(
+        GraphReviewCandidate $previousCandidate,
+        iterable $previousCandidates,
+        array $currentCandidates,
+        array $currentContexts,
+        array $currentLiteralFingerprints,
+    ): array {
+        $previousSequence = [];
+        $previousTargetIndex = null;
+        foreach ($previousCandidates as $candidate) {
+            $entry = $this->storedLiteralStructureEntry($candidate);
+            if ($entry === null) {
+                return ['matches' => [], 'ambiguous' => false, 'evidence_unavailable' => true];
+            }
+            if ($candidate->id === $previousCandidate->id) {
+                $previousTargetIndex = count($previousSequence);
+            }
+            $previousSequence[] = $entry;
+        }
+
+        if ($previousTargetIndex === null) {
+            return ['matches' => [], 'ambiguous' => false, 'evidence_unavailable' => false];
+        }
+
+        $currentSequence = [];
+        foreach ($currentCandidates as $index => $candidate) {
+            if ($candidate->matchKind !== 'literal_direct' || $candidate->enclosingScope !== $previousCandidate->enclosing_scope) {
+                continue;
+            }
+            $context = $currentContexts[$index] ?? null;
+            $entry = $context !== null
+                ? $this->currentLiteralStructureEntry($candidate, $context, $currentLiteralFingerprints[$index] ?? null)
+                : null;
+            if ($entry === null) {
+                return ['matches' => [], 'ambiguous' => false, 'evidence_unavailable' => true];
+            }
+            $currentSequence[] = ['candidate' => $candidate, 'entry' => $entry];
+        }
+        usort($currentSequence, static fn (array $left, array $right): int => $left['candidate']->startOffset <=> $right['candidate']->startOffset);
+
+        $targetShape = $previousSequence[$previousTargetIndex]['shape'];
+        $previousSameShape = count(array_filter($previousSequence, static fn (array $entry): bool => $entry['shape'] === $targetShape));
+        $currentSameShape = count(array_filter($currentSequence, static fn (array $entry): bool => $entry['entry']['shape'] === $targetShape));
+        if ($previousSameShape > 1 || $currentSameShape > 1) {
+            return ['matches' => [], 'ambiguous' => true, 'evidence_unavailable' => false];
+        }
+
+        $currentEntries = array_map(static fn (array $item): array => $item['entry'], $currentSequence);
+        if (count($previousSequence) !== count($currentEntries)
+            || json_encode($previousSequence, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)
+                !== json_encode($currentEntries, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)) {
+            return ['matches' => [], 'ambiguous' => false, 'evidence_unavailable' => false];
+        }
+
+        $candidate = $currentSequence[$previousTargetIndex]['candidate'] ?? null;
+        if (! $candidate instanceof ComparisonCandidate || $candidate->literalComparisonShape() !== $targetShape) {
+            return ['matches' => [], 'ambiguous' => false, 'evidence_unavailable' => false];
+        }
+
+        return ['matches' => [$candidate], 'ambiguous' => false, 'evidence_unavailable' => false];
+    }
+
+    /** @return array{shape: string, features: array<string, float>, unresolved_relations: list<string>, literal_guard_fingerprint: string}|null */
+    private function storedLiteralStructureEntry(GraphReviewCandidate $candidate): ?array
+    {
+        $features = $candidate->getAttribute('structural_features_json');
+        $unresolved = $candidate->getAttribute('unresolved_relations_json');
+        $expression = $candidate->getAttribute('comparison_expression');
+        $originKind = $candidate->getAttribute('origin_kind');
+        $originValue = $candidate->getAttribute('origin_value');
+        $operator = $candidate->getAttribute('operator');
+        $side = $candidate->getAttribute('side');
+        $canonicalForm = $candidate->getAttribute('canonical_form');
+        $literalGuardFingerprint = $candidate->getAttribute('literal_guard_fingerprint');
+        $shape = ComparisonCandidate::storedLiteralComparisonShape(
+            is_string($expression) ? $expression : null,
+            is_string($originKind) ? $originKind : null,
+            is_string($originValue) ? $originValue : null,
+            is_string($operator) ? $operator : null,
+            is_string($side) ? $side : null,
+        );
+        if (! is_array($features) || $features === [] || ! is_array($unresolved) || $unresolved !== []
+            || ! is_string($canonicalForm) || trim($canonicalForm) === ''
+            || ! is_string($literalGuardFingerprint)
+            || preg_match('/^literal_guard_v1:[a-f0-9]{64}$/D', $literalGuardFingerprint) !== 1
+            || $shape === null) {
+            return null;
+        }
+
+        $normalizedFeatures = [];
+        foreach ($features as $key => $value) {
+            if (! is_string($key) || (! is_int($value) && ! is_float($value))) {
+                return null;
+            }
+            $normalizedFeatures[$key] = (float) $value;
+        }
+        ksort($normalizedFeatures, SORT_STRING);
+
+        return [
+            'shape' => $shape,
+            'features' => $normalizedFeatures,
+            'unresolved_relations' => [],
+            'literal_guard_fingerprint' => $literalGuardFingerprint,
+        ];
+    }
+
+    /**
+     * @param  array{features: array<string, float>, unresolved_relations: list<string>, canonical_form: string}  $context
+     * @return array{shape: string, features: array<string, float>, unresolved_relations: list<string>, literal_guard_fingerprint: string}|null
+     */
+    private function currentLiteralStructureEntry(ComparisonCandidate $candidate, array $context, ?string $literalFingerprint): ?array
+    {
+        $shape = $candidate->literalComparisonShape();
+        $features = $context['features'];
+        $unresolved = $context['unresolved_relations'];
+        $literalGuardFingerprint = $this->literalGuardFingerprint($context['canonical_form'], $literalFingerprint);
+        if ($shape === null || $features === [] || $unresolved !== [] || $literalGuardFingerprint === null) {
+            return null;
+        }
+        ksort($features, SORT_STRING);
+
+        return [
+            'shape' => $shape,
+            'features' => $features,
+            'unresolved_relations' => [],
+            'literal_guard_fingerprint' => $literalGuardFingerprint,
+        ];
+    }
+
+    private function literalGuardFingerprint(mixed $contextCanonicalForm, ?string $literalFingerprint): ?string
+    {
+        if (! is_string($contextCanonicalForm) || trim($contextCanonicalForm) === '' || $literalFingerprint === null) {
+            return null;
+        }
+
+        return 'literal_guard_v1:'.hash('sha256', $contextCanonicalForm."\0".$literalFingerprint);
     }
 
     /**

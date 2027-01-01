@@ -7,6 +7,18 @@ namespace App\MosaicCode\Candidate;
 use App\MosaicCode\Graph\GraphInput;
 use App\MosaicCode\Graph\SnapshotId;
 use InvalidArgumentException;
+use PhpParser\Error as PhpParserError;
+use PhpParser\Node;
+use PhpParser\Node\Expr\BinaryOp;
+use PhpParser\Node\Expr\UnaryMinus;
+use PhpParser\Node\Expr\UnaryPlus;
+use PhpParser\Node\Scalar\Float_;
+use PhpParser\Node\Scalar\Int_;
+use PhpParser\Node\Scalar\String_;
+use PhpParser\Node\Stmt\If_;
+use PhpParser\Node\Stmt\Return_;
+use PhpParser\NodeFinder;
+use PhpParser\ParserFactory;
 
 /**
  * Unified, domain-agnostic review candidate representing value origins and comparison uses:
@@ -114,6 +126,203 @@ final readonly class ComparisonCandidate
             $this->operator,
             $this->side,
         );
+    }
+
+    public function literalComparisonShape(): ?string
+    {
+        return self::storedLiteralComparisonShape(
+            $this->comparisonExpression,
+            $this->originKind,
+            $this->originValue,
+            $this->operator,
+            $this->side,
+        );
+    }
+
+    /**
+     * @param  list<ComparisonCandidate>  $candidates
+     * @return array<int, string|null>
+     */
+    public static function literalControlFlowFingerprints(string $source, array $candidates): array
+    {
+        $fingerprints = [];
+        $literalCandidates = [];
+        foreach ($candidates as $index => $candidate) {
+            if ($candidate->matchKind === 'literal_direct') {
+                $fingerprints[$index] = null;
+                $literalCandidates[$index] = $candidate;
+            }
+        }
+        if ($literalCandidates === []) {
+            return $fingerprints;
+        }
+
+        try {
+            $statements = (new ParserFactory)->createForNewestSupportedVersion()->parse($source);
+        } catch (PhpParserError) {
+            return $fingerprints;
+        }
+        if ($statements === null) {
+            return $fingerprints;
+        }
+
+        $finder = new NodeFinder;
+        $comparisons = $finder->findInstanceOf($statements, BinaryOp::class);
+        $ifs = $finder->findInstanceOf($statements, If_::class);
+        foreach ($literalCandidates as $index => $candidate) {
+            if ($candidate->literalComparisonShape() === null) {
+                continue;
+            }
+
+            $matchingComparisons = [];
+            foreach ($comparisons as $comparison) {
+                if ($comparison->getOperatorSigil() !== $candidate->operator) {
+                    continue;
+                }
+                $literal = $candidate->side === 'left' ? $comparison->left : $comparison->right;
+                if ($literal->getStartFilePos() !== $candidate->startOffset
+                    || $literal->getEndFilePos() + 1 !== $candidate->endOffset) {
+                    continue;
+                }
+                $descriptor = self::literalDescriptor($literal, $candidate->originKind, (string) $candidate->originValue);
+                if ($descriptor !== null) {
+                    $matchingComparisons[] = ['comparison' => $comparison, 'literal' => $literal, 'descriptor' => $descriptor];
+                }
+            }
+            if (count($matchingComparisons) !== 1) {
+                continue;
+            }
+
+            $match = $matchingComparisons[0];
+            $matchingIfs = [];
+            foreach ($ifs as $if) {
+                foreach ($finder->findInstanceOf($if->cond, BinaryOp::class) as $conditionComparison) {
+                    if ($conditionComparison === $match['comparison']) {
+                        $matchingIfs[] = $if;
+
+                        break;
+                    }
+                }
+            }
+            if (count($matchingIfs) !== 1) {
+                continue;
+            }
+
+            $shape = self::canonicalExpressionValue(
+                $matchingIfs[0],
+                spl_object_id($match['literal']),
+                $match['descriptor'],
+            );
+            $fingerprints[$index] = hash(
+                'sha256',
+                json_encode($shape, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+            );
+        }
+
+        return $fingerprints;
+    }
+
+    public static function storedLiteralComparisonShape(
+        ?string $comparisonExpression,
+        ?string $originKind,
+        ?string $originValue,
+        ?string $operator,
+        ?string $side,
+    ): ?string {
+        if ($comparisonExpression === null || $originKind === null || $originValue === null
+            || $operator === null || ! in_array($side, ['left', 'right'], true)) {
+            return null;
+        }
+
+        try {
+            $statements = (new ParserFactory)->createForNewestSupportedVersion()
+                ->parse('<?php return '.$comparisonExpression.';');
+        } catch (PhpParserError) {
+            return null;
+        }
+
+        if (count($statements ?? []) !== 1) {
+            return null;
+        }
+        $expression = $statements[0] ?? null;
+        $comparison = $expression instanceof Return_ ? $expression->expr : null;
+        if (! $comparison instanceof BinaryOp || $comparison->getOperatorSigil() !== $operator) {
+            return null;
+        }
+
+        $literal = $side === 'left' ? $comparison->left : $comparison->right;
+        $descriptor = self::literalDescriptor($literal, $originKind, $originValue);
+        if ($descriptor === null) {
+            return null;
+        }
+
+        $shape = self::canonicalExpressionValue($comparison, spl_object_id($literal), $descriptor);
+
+        return hash('sha256', json_encode($shape, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+    }
+
+    /** @return array{kind: string, type: string, sign: string, quote_kind: int|null}|null */
+    private static function literalDescriptor(Node $literal, string $kind, string $value): ?array
+    {
+        $type = null;
+        $sign = '';
+        $actualValue = null;
+        $quoteKind = null;
+
+        if ($literal instanceof Int_) {
+            $type = 'int';
+            $actualValue = (string) $literal->value;
+        } elseif ($literal instanceof Float_) {
+            $type = 'float';
+            $actualValue = (string) $literal->value;
+        } elseif (($literal instanceof UnaryMinus || $literal instanceof UnaryPlus)
+            && ($literal->expr instanceof Int_ || $literal->expr instanceof Float_)) {
+            $type = $literal->expr instanceof Int_ ? 'int' : 'float';
+            $sign = $literal instanceof UnaryMinus ? '-' : '+';
+            $actualValue = $sign.(string) $literal->expr->value;
+        } elseif ($literal instanceof String_) {
+            $type = 'string';
+            $actualValue = $literal->value;
+            $kindAttribute = $literal->getAttribute('kind');
+            if (is_int($kindAttribute)) {
+                $quoteKind = $kindAttribute;
+            }
+        }
+
+        if ($type === null || $actualValue !== $value
+            || ($type === 'string' && ! in_array($kind, ['time_literal', 'date_literal'], true))
+            || ($type !== 'string' && $kind !== 'numeric_literal')) {
+            return null;
+        }
+
+        return ['kind' => $kind, 'type' => $type, 'sign' => $sign, 'quote_kind' => $quoteKind];
+    }
+
+    private static function canonicalExpressionValue(mixed $value, int $literalObjectId, array $descriptor): mixed
+    {
+        if ($value instanceof Node) {
+            if (spl_object_id($value) === $literalObjectId) {
+                return ['literal' => $descriptor];
+            }
+
+            $subNodes = [];
+            foreach ($value->getSubNodeNames() as $name) {
+                $subNodes[$name] = self::canonicalExpressionValue($value->$name, $literalObjectId, $descriptor);
+            }
+
+            return ['node' => $value->getType(), 'subnodes' => $subNodes];
+        }
+
+        if (is_array($value)) {
+            $items = [];
+            foreach ($value as $key => $item) {
+                $items[$key] = self::canonicalExpressionValue($item, $literalObjectId, $descriptor);
+            }
+
+            return $items;
+        }
+
+        return is_scalar($value) || $value === null ? $value : get_debug_type($value);
     }
 
     /**

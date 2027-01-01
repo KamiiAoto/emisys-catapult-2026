@@ -236,6 +236,7 @@ erDiagram
         string status "review_candidate"
         string evidence_status "insufficient 等（PR-A）"
         string uncertainty_reason "保留理由（PR-A・空可）"
+        string literal_guard_fingerprint "リテラル再照合用の版付き SHA-256（96 文字・空可・API 非公開）"
         boolean is_candidate_only "常に true"
         boolean confirmed_kari "常に false"
         boolean g7_verified "G7 参照検証通過"
@@ -300,7 +301,7 @@ erDiagram
 | `graph_nodes` | `unique(graph_run_id, node_key)`、`unique(graph_run_id, id)` | 後者は、辺とリンクから組で参照するため |
 | `graph_edges` | `unique(graph_run_id, edge_key)`、外部キー `(graph_run_id, source_node_id)` → `graph_nodes(graph_run_id, id)`（target も同じ） | 別の地図の点と結べない |
 | `graph_kari_links` | `unique(graph_run_id, kari_location_id, node_id)`、外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)` | 「同じ取込みの目印とだけ結ぶ」は外部キーで守れないので、G6 で確かめる。`ambiguous` は候補の点ごとに 1 行 |
-| `graph_review_candidates` | `unique(graph_run_id, file_path_sha256, start_offset, end_offset)`（`grc_run_span_unique`）、外部キー `graph_run_id` → `graph_runs(id)`（`restrictOnDelete`）、複合外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)`（`restrictOnDelete`・`node_id` は NULL 可） | 同一行・同一定数の別比較式も `start_offset` / `end_offset` で別行として保持する。別の run のノードとは結べない。`confirmed_kari` は `false` 固定で、確定グラフには混ぜない |
+| `graph_review_candidates` | `unique(graph_run_id, file_path_sha256, start_offset, end_offset)`（`grc_run_span_unique`）、外部キー `graph_run_id` → `graph_runs(id)`（`restrictOnDelete`）、複合外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)`（`restrictOnDelete`・`node_id` は NULL 可） | 同一行・同一定数の別比較式も `start_offset` / `end_offset` で別行として保持する。`literal_guard_fingerprint` はリテラル再照合専用の版付き SHA-256 で、NULL・未知版・構造証拠不足は保留し、既存行を推測補完しない。API には公開しない。別の run のノードとは結べない。`confirmed_kari` は `false` 固定で、確定グラフには混ぜない |
 | `import_evidence_documents` | `unique(import_id, path_sha256)`、外部キー `import_id` → `imports(id)`（`cascadeOnDelete`） | 同一取込み版ごとの根拠文書を保存し、表示時のディスク再スキャンを不要にする |
 | `review_precedents` | 索引 `(match_kind, usage_shape, evidence_pattern)`・`(project_id, is_shared_pattern)`・`(value_role, usage_shape)` | `is_shared_pattern` の既定値は `false`（人の事例の無断他案件共有を防ぐ）。`role_source` で `human` と `synthetic_pretrain` を区別 |
 | `review_precedent_feedbacks` | 索引 `(review_precedent_id, verdict)`、外部キー `review_precedent_id` → `review_precedents(id)`（`cascadeOnDelete`） | 追記専用（`updated_at` なし）。3 状態や正式値と独立 |
@@ -469,3 +470,4 @@ stateDiagram-v2
 | 2026-12-25 | §4 の 6 に、K1 #212 で足した警告 `unsupported_file` の扱い（仮置きは作らず、読める場所に目印が無いときだけ要確認にする）を、§4 の 4・6 と §5 に書いた。列は変えない |
 | 2026-12-23 | PR-B（構造認識・事例学習）として、`graph_review_candidates` の構造コンテキスト列（`000009`）、`review_precedents`（`000004` / `000005` / `000008`、`is_shared_pattern` 既定 `false`）と `review_precedent_feedbacks` を追記 |
 | 2026-12-23 | PR-C（候補採用・再取込み照合）として、`karis` に由来列（`000006`: `source_type` 等）と再取込み照合状態列（`000007`: `reconcile_status` 等）を追記 |
+| 2027-01-01 | #313-A のリテラル再照合指紋を `graph_review_candidates.literal_guard_fingerprint`（`2027_01_01_000001`、96 文字・NULL 可）へ分離。従来の `canonical_form` は解析結果のまま保存し、既存行は自動補完しない |

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -47,6 +48,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'structural_features_json',
     'unresolved_relations_json',
     'canonical_form',
+    'literal_guard_fingerprint',
     'is_candidate_only',
     'confirmed_kari',
     'g7_verified',
@@ -58,6 +60,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'counts_as_new',
     'origin',
 ])]
+#[Hidden(['literal_guard_fingerprint'])]
 class GraphReviewCandidate extends Model
 {
     protected function casts(): array
