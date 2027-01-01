@@ -105,6 +105,40 @@ class FixDetectorTest extends TestCase
     }
 
     #[Test]
+    public function 同じ秒に重なった取込みでも_それぞれの回の修正済みの数を返す(): void
+    {
+        $user = User::factory()->create();
+        $this->project->members()->attach($user);
+        $this->actingAs($user);
+
+        $first = $this->importFrom($this->sample('marked'));
+        $this->answer('Q-001', 'Q-002', 'Q-003');
+        $this->freezeSecond();
+        $second = $this->importFrom($this->sample('fixed'), [$first->id => $this->changes($this->sample('marked'), $this->sample('fixed'))]);
+        $third = $this->importFrom($this->sample('fixed'));
+        $fourth = $this->importFrom($this->sample('fixed'));
+        $this->kari('Q-004')->changeStatus(KariStatus::Fixed, KariStatusCause::Import, import: $fourth);
+        $this->assertEquals($second->created_at, $fourth->updated_at);
+
+        $this->getJson("/api/projects/{$this->project->id}/imports")
+            ->assertOk()
+            ->assertJsonPath('data.*.id', [$fourth->id, $third->id, $second->id, $first->id])
+            ->assertJsonPath('data.*.fixed_kari_count', [1, 0, 3, 0]);
+        $this->getJson("/api/imports/{$third->id}")->assertOk()->assertJsonPath('data.fixed_kari_count', 0);
+    }
+
+    #[Test]
+    public function 取込みで作った時と_修正済みになった時の履歴に_その取込みを残す(): void
+    {
+        $first = $this->importFrom($this->sample('marked'));
+        $this->answer('Q-001');
+        $second = $this->importFrom($this->sample('fixed'), [$first->id => $this->changes($this->sample('marked'), $this->sample('fixed'))]);
+
+        // 取込みで作った → 回答（取込みではないので空） → 取込みで修正済み
+        $this->assertSame([$first->id, null, $second->id], $this->kari('Q-001')->statusHistories()->orderBy('id')->pluck('import_id')->all());
+    }
+
+    #[Test]
     public function 回答していない仮置きは_直した版でも_状態を変えない(): void
     {
         $base = $this->importFrom($this->sample('marked'));

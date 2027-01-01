@@ -210,7 +210,7 @@ class DatabaseSeeder extends Seeder
                 'description' => $m['description'],
                 'marker_present' => true,
             ]);
-            $this->history($kari, null, KariStatus::Unasked, KariStatusCause::Import, null, $at);
+            $this->history($kari, null, KariStatus::Unasked, KariStatusCause::Import, null, $at, import: $import);
         }
 
         return $import;
@@ -320,7 +320,7 @@ class DatabaseSeeder extends Seeder
         }
     }
 
-    private function history(Kari $kari, ?KariStatus $from, KariStatus $to, KariStatusCause $cause, ?User $by, Carbon $at, ?string $note = null): void
+    private function history(Kari $kari, ?KariStatus $from, KariStatus $to, KariStatusCause $cause, ?User $by, Carbon $at, ?string $note = null, ?Import $import = null): void
     {
         $history = new KariStatusHistory([
             'kari_id' => $kari->id,
@@ -328,6 +328,7 @@ class DatabaseSeeder extends Seeder
             'to_status' => $to,
             'cause' => $cause,
             'changed_by' => $by?->id,
+            'import_id' => $import?->id,
             'note' => $note,
         ]);
         $history->created_at = $at;
