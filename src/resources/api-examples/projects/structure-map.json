@@ -475,7 +475,8 @@
                     "auto_confirmed": false,
                     "auto_excluded": false,
                     "requires_human_confirmation": true
-                }
+                },
+                "adopted_kari_id": null
             },
             {
                 "id": "grc:9",
@@ -632,7 +633,8 @@
                     "auto_confirmed": false,
                     "auto_excluded": false,
                     "requires_human_confirmation": true
-                }
+                },
+                "adopted_kari_id": null
             },
             {
                 "id": "grc:4",
@@ -785,7 +787,8 @@
                     "auto_confirmed": false,
                     "auto_excluded": false,
                     "requires_human_confirmation": true
-                }
+                },
+                "adopted_kari_id": null
             },
             {
                 "id": "grc:5",
@@ -938,7 +941,8 @@
                     "auto_confirmed": false,
                     "auto_excluded": false,
                     "requires_human_confirmation": true
-                }
+                },
+                "adopted_kari_id": null
             },
             {
                 "id": "grc:6",
@@ -1091,7 +1095,8 @@
                     "auto_confirmed": false,
                     "auto_excluded": false,
                     "requires_human_confirmation": true
-                }
+                },
+                "adopted_kari_id": null
             },
             {
                 "id": "grc:7",
@@ -1245,7 +1250,8 @@
                     "auto_confirmed": false,
                     "auto_excluded": false,
                     "requires_human_confirmation": true
-                }
+                },
+                "adopted_kari_id": null
             },
             {
                 "id": "grc:8",
@@ -1397,7 +1403,8 @@
                     "auto_confirmed": false,
                     "auto_excluded": false,
                     "requires_human_confirmation": true
-                }
+                },
+                "adopted_kari_id": null
             }
         ],
         "role_classifier_meta": {

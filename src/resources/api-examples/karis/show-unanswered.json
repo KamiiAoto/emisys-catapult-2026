@@ -1,0 +1,78 @@
+{
+    "data": {
+        "id": 2,
+        "project_id": 1,
+        "code": "Q-002",
+        "description": "営業時間を聞いていないので、ひとまず 9 時〜18 時にしている",
+        "reason": "",
+        "alternatives": "",
+        "status": "asked",
+        "source_type": "marker",
+        "source_candidate_id": null,
+        "source_import_id": null,
+        "source_commit_sha": null,
+        "adopted_at": null,
+        "reconcile_status": null,
+        "reconcile_note": null,
+        "reconcile_import_id": null,
+        "reconcile_commit_sha": null,
+        "impact_guide": {
+            "origin_symbol": null,
+            "origin_value": null,
+            "origin_location": null,
+            "use_location": "app/ReservationRules.php:16",
+            "comparison_expression": "public const OPEN_HOUR = 9;",
+            "enclosing_node": null,
+            "related_callers": [],
+            "related_callees": [],
+            "answer_summary": null,
+            "auto_code_modified": false,
+            "note": "AI はコードを自動変更しません。上記の定数・比較条件・関連処理を開発者が確認・修正し、再取込みしてください。"
+        },
+        "warnings": [],
+        "locations": [
+            {
+                "id": 14,
+                "import_id": 3,
+                "file_path": "app/ReservationRules.php",
+                "line": 16,
+                "snippet": "public const OPEN_HOUR = 9;",
+                "marker_present": true
+            }
+        ],
+        "questions": [
+            {
+                "id": 2,
+                "status": "sent",
+                "answered": false,
+                "body": "営業時間の開始・終了時刻をご教示ください。",
+                "created_at": "2026-12-08T10:20:00+09:00"
+            }
+        ],
+        "history": [
+            {
+                "id": 2,
+                "from_status": "unasked",
+                "to_status": "asked",
+                "cause": "question_sent",
+                "changed_by": {
+                    "id": 1,
+                    "name": "開発 太郎"
+                },
+                "note": "",
+                "created_at": "2026-12-08T10:30:00+09:00"
+            },
+            {
+                "id": 1,
+                "from_status": null,
+                "to_status": "unasked",
+                "cause": "import",
+                "changed_by": null,
+                "note": "",
+                "created_at": "2026-12-08T10:05:00+09:00"
+            }
+        ],
+        "first_seen_at": "2026-12-08T10:05:00+09:00",
+        "updated_at": "2026-12-09T14:00:00+09:00"
+    }
+}

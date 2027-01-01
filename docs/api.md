@@ -35,7 +35,9 @@
 | [`imports/index.json`](../src/resources/api-examples/imports/index.json) | 5-6 取込みの履歴 |
 | [`imports/show.json`](../src/resources/api-examples/imports/show.json) | 5-7 取込みの結果 |
 | [`karis/index.json`](../src/resources/api-examples/karis/index.json) | 6-1 仮置きの一覧 |
-| [`karis/show.json`](../src/resources/api-examples/karis/show.json) | 6-2 詳細・6-3 理由を直す・6-4 修正済みにする・取り消す |
+| [`karis/show.json`](../src/resources/api-examples/karis/show.json) | 6-2 詳細・6-3 理由を直す・6-4 修正済みにする・取り消す（場所あり・回答あり） |
+| [`karis/show-unanswered.json`](../src/resources/api-examples/karis/show-unanswered.json) | 6-2 詳細（場所あり・未回答） |
+| [`karis/show-no-location.json`](../src/resources/api-examples/karis/show-no-location.json) | 6-2〜6-4 詳細（場所記録なし、`impact_guide: null`） |
 | [`karis/graph.json`](../src/resources/api-examples/karis/graph.json) | 6-5 コード構造グラフ（生成済み・照合済み `linked`） |
 | [`karis/graph-ambiguous.json`](../src/resources/api-examples/karis/graph-ambiguous.json) | 6-5 コード構造グラフ（生成済み・複数候補 `ambiguous`） |
 | [`karis/graph-unmatched.json`](../src/resources/api-examples/karis/graph-unmatched.json) | 6-5 コード構造グラフ（生成済み・照合失敗 `unmatched`／対象外 `out_of_scope`） |
@@ -239,6 +241,7 @@ K3 で決めたこと（#31）：
 | コード構造マップ（全体） | `StructureMapPage.vue` | `GET /api/projects/{project}/structure-map` | PR #218（G3/G5） |
 | 候補の構造化 A1 入力 | — | `GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input` | PR-A（G3統合候補・根拠照合） |
 | 参考事例・役割推定・評価・訂正 | `StructureMapPage.vue` | `GET /api/projects/{project}/precedents`・`GET / POST /api/projects/{project}/structure-map/candidates/{candidate}/precedents`・`PATCH /api/projects/{project}/precedents/{precedent}` | PR-B（構造認識・事例学習） |
+| 候補採用（目印なし → 既存 KARI） | `StructureMapPage.vue` / `KarisPage.vue` / `KariDetail.vue` | `POST /api/projects/{project}/structure-map/candidates/{candidate}/adopt` | PR-C（候補採用・再取込み照合） |
 
 ---
 
@@ -447,6 +450,22 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 - `shared` は事例 ID、代替表示名、共有・人工フラグ、役割と構造特徴、根拠・版の関係分類、確認方法（`effective_evidence_types`、`conditions_to_verify`、`question_pattern`）、評価集計のみ。確認方法は共有されるため具体値や内部情報を記入しない。
 - `own` では元タイトル、プロジェクト・元候補・作成者 ID、具体的な版と範囲、独立 3 状態、内部メモ、訂正履歴、作成・更新日時、当該プロジェクトの `feedbacks` を返す。
 - `feedback_summary` の件数と順位補正は全評価を使う。`recent_history` は閲覧プロジェクト自身の直近 5 件まで。類似検索・構造マップ・構造化 A1 入力にも適用する。共有元の判断や訂正履歴は転用せず、役割推定の近傍にも代替表示名を使う。
+
+### 5-12. 目印なし候補の明示採用　`POST /api/projects/{project}/structure-map/candidates/{candidate}/adopt`（PR-C）
+
+開発者が G7 検証済み（`g7_verified: true` かつ `g7_outcome: "candidate"`）の目印なし候補を明示的に採用し、既存の仮置き管理・質問作成経路（`C-xxx` / `source_type: "candidate_adopted"`）へ引き渡す。**自動採用・自動送付は行わない。**
+
+- 権限：プロジェクトのメンバーのみ（`ProjectPolicy::update`）。
+- 送る：`{ "description": "仮置きの説明（必須）", "reason": "採用理由（任意）" }`
+- 状態コード：
+  - `201`：新規採用（`C-xxx` を採番し、`karis`・`kari_locations`・`graph_kari_links`・履歴を作成。元の `graph_review_candidates` は `overlaps_kari_code` を付与し二重計上を防止）
+  - `200`：同一候補の再採用、または再取込み後の別 ID が同一案件・対象版で一意に `adopted_reconciled` と確認できた場合。既存の仮置きを返し、説明・履歴・採用時の証跡を変更しない
+  - `409`（`reason: "version_mismatch"`）：最新成功取込みの公開対象グラフ以外の候補
+  - `422`：別プロジェクト候補、G7 未検証候補、または `adopted_reconciled` の対応証跡が不足・不一致・複数の場合
+- 6-1（`karis/index`）に `source_type`・`source_candidate_id`・`source_commit_sha`、6-2（`karis/show`）に `source_*`・`reconcile_status` / `reconcile_note` / `reconcile_import_id` / `reconcile_commit_sha`・`impact_guide`（読取り専用、`auto_code_modified: false`）を追加。
+- 5-9（`structure-map`）の各 `candidates[]` に `adopted_kari_id`（未採用は `null`）を追加。
+
+同一の C-001 を追跡する応答例（試験用の値）。[初回採用 30](../src/resources/api-examples/karis/adopt.json) → [60 に変更](../src/resources/api-examples/karis/reconcile1.json) → [60 のまま](../src/resources/api-examples/karis/reconcile2.json) → [90 に変更](../src/resources/api-examples/karis/reconcile3.json)。採用時の `source_candidate_id`・`source_import_id`・`source_commit_sha` は固定。現行版の候補を確認できないとき、候補由来の `impact_guide` は `null`。過去の位置は履歴として扱う。
 
 ---
 
@@ -842,6 +861,7 @@ AI を使わずに下書きを作る。
 | 2026-12-25 | K1 #212 で、5-7 の `warnings` に `unsupported_file`（読まない種類のファイルに目印がある）と、2章の仮置きの警告に `unsupported_file`（要確認）を足した |
 | 2026-12-23 | PR-A（G3 統合候補・根拠文書照合）として、5-9 の応答項目（`declared_context`・`counts.candidate_by_kind`・`counts.candidate_by_assessment`・候補の由来/比較/根拠照合フィールド。既定 `scope` は `#218` と同じく `"app/*.php"`、`app/**/*.php` は `GRAPH_ALLOW_NESTED_APP_PHP` でオプトイン）を拡張し、5-10（`GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input`）と例 JSON（`projects/structure-map-a1-input.json`）を追加 |
 | 2026-12-23 | PR-B（構造認識・事例学習）として、5-9 に `role_classifier_meta`・`counts.candidate_by_predicted_role`・候補の `structural_features_json` / `unresolved_relations` / `canonical_form` / `role_prediction` / `precedent_match` を追加し、5-11（`/precedents` 一覧・候補照合・登録・評価・役割訂正）と例 JSON（`precedents/index.json`）を追加。人の事例は既定プロジェクト専用（`is_shared_pattern: false`）、人工初期教師データは既定 OFF のオプトイン |
+| 2026-12-23 | PR-C（候補採用・再取込み照合）として、5-12（`POST /api/projects/{project}/structure-map/candidates/{candidate}/adopt`）、5-9 の `adopted_kari_id`、6-1 / 6-2 の `source_*`・`reconcile_*`・`impact_guide` を追加 |
 | 2026-12-29 | #232（#219 のサブ Issue）で、7-4 の返事から `answer_url` を外した（回答リンクは 5-3 で見る）。リンクがまだ無いプロジェクトのリンクは、5-3 を呼んだときだけ作る。5-8 は、画面が見ていたリンク（`answer_url`）を送る形にし、今のリンクと違えば 409 にした |
 | 2026-12-29 | 5-5〜5-7 の取込みの結果に、`fixed_kari_count`（その回に「修正済み」になった仮置きの数）を足した |
 | 2026-12-29 | #287（#219 のサブ Issue）で、回答ページを、付箋のボードから、期限ごとの一覧で答える形に変えた（8 章の画面の説明）。API は変えていない |

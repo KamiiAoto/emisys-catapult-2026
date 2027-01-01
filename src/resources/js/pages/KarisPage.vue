@@ -318,6 +318,18 @@ function openKari(kari, event) {
                             <p class="mt-1 flex flex-wrap gap-x-3 break-all text-xs text-gray-600">
                                 <span class="font-mono">{{ kari.code }}</span>
                                 <span
+                                    v-if="kari.source_type === 'candidate_adopted'"
+                                    class="ml-1.5 inline-block whitespace-nowrap rounded border border-violet-300 bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-900"
+                                >
+                                    候補採用
+                                </span>
+                                <span
+                                    v-else
+                                    class="ml-1.5 inline-block whitespace-nowrap rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600"
+                                >
+                                    目印付き
+                                </span>
+                                <span
                                     v-for="location in kari.locations.slice(0, 2)"
                                     :key="location.id"
                                     class="font-mono"

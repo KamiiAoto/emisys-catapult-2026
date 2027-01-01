@@ -56,6 +56,50 @@ const feedbackError = ref('');
 const feedbackSavingId = ref(null);
 const roleCorrectionDrafts = ref({});
 const roleCorrectionSavingId = ref(null);
+const adoptFormOpen = ref(false);
+const pendingAdoptions = shallowReactive(new Set());
+const adoptSaving = computed(() => pendingAdoptions.has(adoptTarget.value));
+const adoptError = ref('');
+const adoptForm = ref({ description: '', reason: '' });
+let adoptSession = 0;
+
+// 同じ候補でも、閉じて再開したフォームには古い応答を反映しない。
+watch(adoptFormOpen, () => {
+    adoptSession++;
+    adoptError.value = '';
+}, { flush: 'sync' });
+
+async function adoptCandidateAsKari() {
+    const cand = selectedCandidate.value;
+    const target = adoptTarget.value;
+    const { description, reason } = adoptForm.value;
+    if (!target || loading.value || !adoptFormOpen.value || adoptSaving.value
+        || cand.adopted_kari_id || !description.trim()) {
+        return;
+    }
+    const session = adoptSession;
+    const isCurrent = () => !unmounted && session === adoptSession && target === adoptTarget.value
+        && description === adoptForm.value.description && reason === adoptForm.value.reason;
+    pendingAdoptions.add(target);
+    adoptError.value = '';
+    try {
+        await api.post(`/api/projects/${projectId.value}/structure-map/candidates/${cand.db_id}/adopt`, {
+            description: description.trim(),
+            reason: reason.trim() || null,
+        });
+        if (isCurrent()) {
+            adoptFormOpen.value = false;
+            await fetchAll({ keepSelection: true });
+        }
+    } catch (e) {
+        if (isCurrent()) {
+            adoptError.value = e?.message || '仮置きとしての採用に失敗しました。';
+        }
+    } finally {
+        pendingAdoptions.delete(target);
+    }
+}
+
 // ページ内だけで下書きを保持。表示用IDが同じでも保存先が変われば別の下書き。
 const precedentDrafts = new Map();
 const precedentForm = ref(null);
@@ -1064,6 +1108,18 @@ const g5Layout = computed(() => {
 const selectedNode = computed(() => (selection.value?.kind === 'node' ? nodeById.value.get(selection.value.id) ?? null : null));
 const selectedKari = computed(() => (selection.value?.kind === 'kari' ? karis.value.find((k) => String(k.location_id) === selection.value.id) ?? null : null));
 const selectedCandidate = computed(() => (selection.value?.kind === 'candidate' ? candidates.value.find((c) => c.id === selection.value.id) ?? null : null));
+const adoptTarget = computed(() => {
+    const id = selectedCandidate.value?.db_id;
+    return id ? JSON.stringify([projectId.value, id]) : null;
+});
+
+// 最新版の自動更新では、表示IDが同じまま候補の保存先が変わる場合がある。
+watch([adoptTarget, selectedImport, () => mapData.value?.snapshot?.import_id, () => mapData.value?.snapshot?.graph_run_id], () => {
+    adoptFormOpen.value = false;
+    adoptError.value = '';
+    adoptForm.value = { description: '', reason: '' };
+}, { flush: 'sync' });
+
 const precedentTarget = computed(() => {
     const id = selectedCandidate.value?.db_id;
     return id ? JSON.stringify([projectId.value, id]) : null;
@@ -2405,6 +2461,59 @@ function impactOutcomeLabel(outcome) {
                                 <span class="font-mono font-semibold">{{ nodeById.get(selectedCandidate.enclosing_node_id).displayName }}</span>
                                 <span class="text-slate-500">{{ nodeById.get(selectedCandidate.enclosing_node_id).type }}</span>
                             </button>
+                        </div>
+
+                        <div class="space-y-2 rounded border border-orange-200 bg-orange-50/50 p-2.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <span class="text-[11px] font-bold text-orange-950">仮置き管理への引き渡し（明示採用）</span>
+                                <RouterLink
+                                    v-if="selectedCandidate.adopted_kari_id"
+                                    :to="{ name: 'karis.show', params: { kari: selectedCandidate.adopted_kari_id } }"
+                                    class="rounded bg-orange-600 px-2 py-0.5 text-[10.5px] font-semibold text-white hover:bg-orange-700"
+                                >
+                                    採用済み仮置きを開く
+                                </RouterLink>
+                                <button
+                                    v-else
+                                    type="button"
+                                    class="rounded border border-orange-500 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-orange-900 hover:bg-orange-50"
+                                    @click="adoptFormOpen = !adoptFormOpen"
+                                >
+                                    {{ adoptFormOpen ? '閉じる' : '仮置きとして採用' }}
+                                </button>
+                            </div>
+                            <p
+                                v-if="adoptError"
+                                class="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] text-rose-900"
+                            >
+                                {{ adoptError }}
+                            </p>
+                            <form
+                                v-if="adoptFormOpen && !selectedCandidate.adopted_kari_id"
+                                class="space-y-1.5 rounded border border-orange-300 bg-white p-2 text-[11px]"
+                                @submit.prevent="adoptCandidateAsKari"
+                            >
+                                <input
+                                    v-model="adoptForm.description"
+                                    type="text"
+                                    required
+                                    class="w-full rounded border border-slate-300 px-2 py-1"
+                                    placeholder="仮置きの説明（必須）"
+                                >
+                                <input
+                                    v-model="adoptForm.reason"
+                                    type="text"
+                                    class="w-full rounded border border-slate-300 px-2 py-1"
+                                    placeholder="採用理由（任意）"
+                                >
+                                <button
+                                    type="submit"
+                                    class="rounded bg-orange-600 px-3 py-1 font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
+                                    :disabled="adoptSaving"
+                                >
+                                    {{ adoptSaving ? '採用中…' : 'C-xxx として採用' }}
+                                </button>
+                            </form>
                         </div>
 
                         <div

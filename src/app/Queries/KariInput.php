@@ -37,7 +37,11 @@ final readonly class KariInput
     private static function toAi(Kari $kari, Collection $locations): ?QuestionGenerationInput
     {
         $location = $locations->count() === 1 ? $locations->first() : null;
-        if (! $location?->marker_present) {
+        if ($location === null) {
+            return null;
+        }
+        $isAdopted = ($kari->source_type ?? Kari::SOURCE_MARKER) === Kari::SOURCE_CANDIDATE_ADOPTED;
+        if (! $location->marker_present && ! $isAdopted) {
             return null;
         }
 
