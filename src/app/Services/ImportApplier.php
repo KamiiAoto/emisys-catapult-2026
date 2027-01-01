@@ -145,7 +145,9 @@ class ImportApplier
             /** @var list<Kari> $markerGone 目印ごと消えた仮置き（要確認でも、目印だけ消えたでもない） */
             $markerGone = [];
             foreach ($karis as $code => $kari) {
-                if ($markersByCode->has($code) || $newCodes->contains($code)) {
+                if ($kari->source_type === Kari::SOURCE_CANDIDATE_ADOPTED
+                    || $markersByCode->has($code)
+                    || $newCodes->contains($code)) {
                     continue;
                 }
                 $previous = $this->previousLocations($kari, $import);
