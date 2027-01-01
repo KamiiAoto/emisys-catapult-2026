@@ -655,12 +655,6 @@ function reconcileClass(status) {
                 >
                     候補採用（目印なし）
                 </span>
-                <span
-                    v-else
-                    class="rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700"
-                >
-                    目印付き
-                </span>
                 <h1 class="mt-1.5 text-xl font-semibold leading-snug">
                     {{ kari.description || '（説明なし）' }}
                 </h1>
@@ -702,13 +696,15 @@ function reconcileClass(status) {
                     <KariPlaces
                         class="mb-5"
                         :adopted="kari.source_type === 'candidate_adopted'"
+                        :fixed="kari.status === 'fixed'"
                         :code="kari.code"
                         :locations="kari.locations"
                         :chosen-id="chosenLocationId"
                     />
 
+                    <!-- この下の 2 つは、「修正済みにする」を押すまでに見る案内。押した後は、警告（API 仕様 2章）と同じく出さない -->
                     <div
-                        v-if="kari.reconcile_status"
+                        v-if="kari.reconcile_status && kari.status !== 'fixed'"
                         class="mb-5 rounded border p-2.5 text-xs"
                         :class="reconcileClass(kari.reconcile_status)"
                     >
@@ -726,7 +722,7 @@ function reconcileClass(status) {
 
                     <!-- 回答に基づく影響箇所（コード自動変更なし） -->
                     <section
-                        v-if="kari.impact_guide && (kari.status === 'answered' || kari.status === 'fixed' || kari.source_type === 'candidate_adopted')"
+                        v-if="kari.impact_guide && kari.status !== 'fixed' && (kari.status === 'answered' || kari.source_type === 'candidate_adopted')"
                         class="card mb-5 space-y-3 p-4"
                         aria-labelledby="kari-impact"
                     >

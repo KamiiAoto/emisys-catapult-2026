@@ -8,8 +8,10 @@ import { githubLineUrl } from '../../utils/githubUrl';
 import UiIcon from '../ui/UiIcon.vue';
 
 const props = defineProps({
-    // 仮置きの番号（Q-008）。コードの中の目印 KARI(Q-008) を、エディタで探せるように出す
     adopted: Boolean,
+    // 「修正済み」の後。コードは、この場所を最後に見つけた取込みの物なので、直す前のことがある。見出しを「直す場所」にしない
+    fixed: Boolean,
+    // 仮置きの番号（Q-008）。コードの中の目印 KARI(Q-008) を、エディタで探せるように出す
     code: { type: String, required: true },
     locations: { type: Array, required: true },
     // 選んだ場所の id（構造マップから開いたとき・グラフで場所を選んだとき）。場所が 2 か所以上なら、その場所を線で囲む
@@ -71,7 +73,7 @@ watch(data, async () => {
             id="kari-places"
             class="mb-2 flex flex-wrap items-baseline text-sm font-semibold"
         >
-            直す場所
+            {{ fixed ? '最後に見つかった場所' : '直す場所' }}
             <span
                 v-if="places.length > 1"
                 class="ml-1 font-normal text-gray-600"
@@ -89,7 +91,7 @@ watch(data, async () => {
             v-if="!places.length"
             class="card p-4 text-sm text-gray-700"
         >
-            {{ adopted ? '採用箇所を確認できません。' : '目印を直してもう一度取り込むと、ここに表示されます。' }}
+            {{ adopted ? '採用箇所を確認できません。' : fixed ? '場所の記録はありません。' : '目印を直してもう一度取り込むと、ここに表示されます。' }}
         </p>
         <ul
             v-else
