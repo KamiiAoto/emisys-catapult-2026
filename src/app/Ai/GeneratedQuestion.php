@@ -26,6 +26,7 @@ final class GeneratedQuestion
         public readonly ?int $inputTokens = null,
         public readonly ?int $outputTokens = null,
         public readonly ?array $response = null,
+        public readonly ?string $noQuestionReason = null,
     ) {}
 
     public function succeeded(): bool

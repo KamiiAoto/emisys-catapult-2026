@@ -8,6 +8,7 @@ namespace App\Enums;
 enum AiRequestStatus: string
 {
     case Candidate = 'candidate';
+    case NoQuestion = 'no_question';
     case NotConfigured = 'not_configured';
     case InvalidInput = 'invalid_input';
     case InvalidOutput = 'invalid_output';

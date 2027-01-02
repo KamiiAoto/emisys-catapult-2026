@@ -332,6 +332,7 @@ const GENERATE_CONFLICT = {
 
 const createError = ref('');
 const aiFailure = ref('');
+const aiNoQuestion = ref(null); // { reason, warnings, decision_spec } | null
 const writingByHand = ref(false);
 // AI で作った・作り直した回数。下書きの欄（QuestionDraftEditor）は、これが変わると、入力欄を AI の案に置き換える。
 // 前と同じ案が返っても置き換える（確認の文のとおり＝PR #73 のレビュー C）
@@ -340,21 +341,38 @@ const aiRevision = ref(0);
 // ほかのタブ（ほかの人）の保存や、理由の保存の後の読み直しで下書きの版が変わったときも、知らせは消える
 const aiFilledVersion = ref(null);
 
-async function generate() {
+async function generate(decisionOverrides = null) {
     if (pending.generating || waitingOther.value) {
         return;
     }
     createError.value = '';
     aiFailure.value = '';
+    aiNoQuestion.value = null;
     aiFilledVersion.value = null;
     const startedAt = kari.value.updated_at;
     await withKariPending(pending, 'generating', owner, async () => {
         try {
-            // 下書きが出ているときだけ、その draft_version を送る（7-1。見ていない下書きを AI の案で上書きしないため）
+            // 下書きが出ているときだけ、その draft_version を送る（7-1。見ていない下書きを案で上書きしないため）
+            const body = {
+                ...(draft.value ? { draft_version: draft.value.draft_version } : {}),
+                ...(decisionOverrides ? { decision_overrides: decisionOverrides } : {}),
+            };
             const res = await api.post(
                 `/api/karis/${kari.value.id}/questions/generate`,
-                draft.value ? { draft_version: draft.value.draft_version } : {},
+                body,
             );
+            if (res?.ai_status === 'no_question') {
+                // 「質問なし」は生成失敗（503）と区別し、下書きは作らない・書き換えない
+                aiNoQuestion.value = {
+                    reason: res.no_question_reason || res.message,
+                    warnings: Array.isArray(res.warnings) ? res.warnings : [],
+                    decision_spec: res.decision_spec ?? null,
+                };
+                if (draft.value) {
+                    await loadDraft();
+                }
+                return;
+            }
             draftLoad++;
             draft.value = res.data;
             aiRevision.value++;
@@ -402,7 +420,7 @@ async function regenerate(filled = true) {
         createError.value = GENERATE_CONFLICT.draft_changed;
         return;
     }
-    generate();
+    generate(typeof filled === 'object' ? filled : null);
 }
 
 async function onSaved(question) {
@@ -832,7 +850,7 @@ function reconcileClass(status) {
                             <BaseButton
                                 :loading="generating"
                                 :disabled="waitingOther"
-                                @click="generate"
+                                @click="() => generate()"
                             >
                                 {{ generating ? 'AI が作っています…' : 'AI で質問を作る' }}
                             </BaseButton>
@@ -874,6 +892,13 @@ function reconcileClass(status) {
                             {{ draftError }}
                         </p>
 
+                        <p
+                            v-if="aiNoQuestion"
+                            role="status"
+                            class="text-sm text-slate-700"
+                        >
+                            {{ aiNoQuestion.reason }}
+                        </p>
                         <!-- 下書き（まだ送っていない） -->
                         <p
                             v-if="draftSummary && !draft && !draftError && !justAdded"
