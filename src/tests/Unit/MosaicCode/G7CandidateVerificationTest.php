@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Unit\MosaicCode;
 
+use App\MosaicCode\Diagnosis\DiagnosisInput;
+use App\MosaicCode\Diagnosis\DiagnosisTarget;
+use App\MosaicCode\Diagnosis\StructuralDeficiencyDiagnoser;
 use App\MosaicCode\Graph\AnalysisCoverage;
 use App\MosaicCode\Graph\AnalysisTargetManifest;
 use App\MosaicCode\Graph\CoverageClaim;
@@ -268,6 +271,73 @@ final class G7CandidateVerificationTest extends TestCase
         $this->assertSame(CandidateVerificationOutcome::Rejected, $result->outcome);
         $this->assertSame('invalid_fields', $result->classification());
         $this->assertSame(CandidateVerificationCategory::CandidateBoundary, $result->violations[0]->category);
+    }
+
+    public function test_sda_target_reaches_g7_as_an_offline_candidate_only(): void
+    {
+        $context = $this->buildTrustedContextFromFixture();
+        $snapshot = $context->snapshot();
+        $file = 'app/ReservationRules.php';
+        $location = new SourceRange($snapshot, $file, 18, 18, $context->nodesById['n:ReservationRules']->source?->contentSha256);
+        $input = new DiagnosisInput(
+            target: new DiagnosisTarget(
+                snapshot: $snapshot,
+                structureRef: new StructureRef($snapshot, 'ReservationRules'),
+                focusLocation: $location,
+                targetGranularity: DiagnosisTarget::GRANULARITY_ENCLOSING_CLASS_CONSTANT_NOT_DIRECTLY_MODELED,
+                scopeDescription: 'C4 fixed offline candidate',
+            ),
+            graph: $context->graph,
+            manifest: $context->manifest,
+            coverageReport: $context->coverageReport,
+            verificationReport: $context->verificationReport,
+        );
+        $diagnosis = (new StructuralDeficiencyDiagnoser)->diagnose($input);
+        $this->assertTrue($diagnosis->binding->matchesInput($input));
+        $this->assertFalse($diagnosis->assurance->realCodeIntentProven);
+        $target = $diagnosis->target;
+        $this->assertTrue($target->snapshot->equals($snapshot));
+        $focus = $target->focusLocation;
+        $structureRef = $target->structureRef;
+        $this->assertNotNull($focus);
+        $this->assertNotNull($structureRef);
+
+        // This is a fixed stand-in, not a production mapping from SDA results to AI candidates.
+        $payload = ['candidates' => [[
+            'description' => '固定の営業時間上限の根拠を確認したい',
+            'evidence' => [
+                'file' => $focus->path,
+                'start_line' => $focus->startLine,
+                'end_line' => $focus->endLine,
+                'quote' => '    public const CLOSE_HOUR = 18;',
+            ],
+            'node_ids' => [$structureRef->nodeId],
+            'kari_codes' => [],
+        ]]];
+        $validator = new G3CandidateReferenceValidator;
+        $validJson = json_encode($payload, JSON_THROW_ON_ERROR);
+        $valid = $validator->validate($validJson, $context, $context->contextBinding);
+
+        $this->assertSame(CandidateVerificationOutcome::Candidate, $valid->outcome);
+        $this->assertCount(1, $valid->candidates);
+        $this->assertSame([$structureRef->nodeId], $valid->candidates[0]->nodeIds);
+        $this->assertTrue($valid->isCandidateOnly);
+        $this->assertFalse($valid->semanticValidityProven);
+        $this->assertFalse($valid->approvalGranted);
+
+        $unknownNode = $payload;
+        $unknownNode['candidates'][0]['node_ids'] = ['not-in-the-graph'];
+        $wrongQuote = $payload;
+        $wrongQuote['candidates'][0]['evidence']['quote'] = '    public const CLOSE_HOUR = 19;';
+        $badResults = [
+            'unknown_node' => $validator->validate(json_encode($unknownNode, JSON_THROW_ON_ERROR), $context, $context->contextBinding),
+            'evidence_mismatch' => $validator->validate(json_encode($wrongQuote, JSON_THROW_ON_ERROR), $context, $context->contextBinding),
+        ];
+        foreach ($badResults as $classification => $bad) {
+            $this->assertSame(CandidateVerificationOutcome::Rejected, $bad->outcome);
+            $this->assertSame($classification, $bad->classification());
+            $this->assertSame([], $bad->candidates);
+        }
     }
 
     private function buildTrustedContextFromFixture(): TrustedVerificationContext
