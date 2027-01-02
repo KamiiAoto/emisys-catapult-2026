@@ -145,7 +145,9 @@ class ImportApplier
             /** @var list<Kari> $markerGone 目印ごと消えた仮置き（要確認でも、目印だけ消えたでもない） */
             $markerGone = [];
             foreach ($karis as $code => $kari) {
-                if ($markersByCode->has($code) || $newCodes->contains($code)) {
+                if ($kari->source_type === Kari::SOURCE_CANDIDATE_ADOPTED
+                    || $markersByCode->has($code)
+                    || $newCodes->contains($code)) {
                     continue;
                 }
                 $previous = $this->previousLocations($kari, $import);
@@ -188,7 +190,7 @@ class ImportApplier
                 }
                 $base = FixDetector::baseline($kari, $import);
                 if ($base !== null && isset($changes[$base->id]) && FixDetector::isFixed($kari, $base, $changes[$base->id])) {
-                    $kari->changeStatus(KariStatus::Fixed, KariStatusCause::Import, note: FixDetector::NOTE);
+                    $kari->changeStatus(KariStatus::Fixed, KariStatusCause::Import, note: FixDetector::NOTE, import: $import);
                 }
             }
 
@@ -235,6 +237,7 @@ class ImportApplier
             'from_status' => null,
             'to_status' => KariStatus::Unasked,
             'cause' => KariStatusCause::Import,
+            'import_id' => $import->id,
         ]);
 
         return $kari;

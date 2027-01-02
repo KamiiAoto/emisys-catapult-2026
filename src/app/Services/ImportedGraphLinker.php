@@ -1001,9 +1001,9 @@ final readonly class ImportedGraphLinker
             return null;
         }
 
-        $startOffset = $candidate->originLocation['start_offset'] ?? null;
-        $endOffset = $candidate->originLocation['end_offset'] ?? null;
-        if (! is_int($startOffset) || ! is_int($endOffset) || $startOffset < 0 || $endOffset <= $startOffset) {
+        $startOffset = $candidate->originLocation['start_offset'];
+        $endOffset = $candidate->originLocation['end_offset'];
+        if ($startOffset < 0 || $endOffset <= $startOffset) {
             return null;
         }
 

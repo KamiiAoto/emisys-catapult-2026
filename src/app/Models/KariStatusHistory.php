@@ -19,7 +19,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property KariStatus $to_status
  * @property KariStatusCause $cause
  */
-#[Fillable(['kari_id', 'from_status', 'to_status', 'cause', 'changed_by', 'note'])]
+#[Fillable(['kari_id', 'from_status', 'to_status', 'cause', 'changed_by', 'import_id', 'note'])]
 class KariStatusHistory extends Model
 {
     /** @use HasFactory<KariStatusHistoryFactory> */
@@ -53,5 +53,15 @@ class KariStatusHistory extends Model
     public function changer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'changed_by');
+    }
+
+    /**
+     * 状態を変えた取込み（取込みで変わったときだけ。#282 より前の履歴は、取込みで変わった行も空）
+     *
+     * @return BelongsTo<Import, $this>
+     */
+    public function import(): BelongsTo
+    {
+        return $this->belongsTo(Import::class);
     }
 }

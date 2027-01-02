@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\ImportStatus;
 use App\Enums\KariStatus;
-use App\Enums\KariStatusCause;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ImportResource;
 use App\Jobs\RunImport;
@@ -118,9 +117,7 @@ class ImportController extends Controller
 
     /**
      * marker_count＝その回に目印があった場所の数、new_kari_count＝その回に初めて見つかった番号の数、
-     * fixed_kari_count＝その回に「修正済み」になった仮置きの数。
-     * 履歴は取込みと同じトランザクションで書かれ、同じプロジェクトの取込みは同時に 2 つ動かないので、
-     * 取込みが始まってから終わるまでの間の、取込みがきっかけの履歴を数える
+     * fixed_kari_count＝その回に「修正済み」になった仮置きの数
      *
      * @param  Builder<Import>  $query
      * @return Builder<Import>
@@ -130,11 +127,7 @@ class ImportController extends Controller
         return $query->with('importer:id,name')->withCount([
             'kariLocations as marker_count' => fn (Builder $q) => $q->where('marker_present', true),
             'firstKaris as new_kari_count',
-            'kariStatusHistories as fixed_kari_count' => fn (Builder $q) => $q
-                ->where('kari_status_histories.to_status', KariStatus::Fixed)
-                ->where('kari_status_histories.cause', KariStatusCause::Import)
-                ->whereColumn('kari_status_histories.created_at', '>=', 'imports.created_at')
-                ->whereColumn('kari_status_histories.created_at', '<=', 'imports.updated_at'),
+            'kariStatusHistories as fixed_kari_count' => fn (Builder $q) => $q->where('to_status', KariStatus::Fixed),
         ]);
     }
 
