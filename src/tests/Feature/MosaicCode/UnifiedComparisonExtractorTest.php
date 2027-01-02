@@ -16,6 +16,44 @@ use PHPUnit\Framework\TestCase;
 
 final class UnifiedComparisonExtractorTest extends TestCase
 {
+    public function test_class_const_expression_fingerprint_is_ast_normalized_and_restricted_to_numeric_forms(): void
+    {
+        $makeSource = static fn (string $expression, string $comment = ''): string => <<<PHP
+<?php
+final class SizePolicy
+{
+    public const MAX_BYTES = {$expression};
+
+    public function accepts(int \$size): bool
+    {
+        // {$comment}
+        return \$size > self::MAX_BYTES;
+    }
+}
+PHP;
+        $extractor = new UnifiedComparisonExtractor;
+        $candidate = $extractor->extractFromSource('app/SizePolicy.php', $makeSource('100 * 1024 * 1024'))[0];
+        $sameExpression = $extractor->extractFromSource('app/SizePolicy.php', $makeSource('100*1024*1024', 'unrelated edit'))[0];
+        $changedExpression = $extractor->extractFromSource('app/SizePolicy.php', $makeSource('200 * 1024 * 1024'))[0];
+        $simpleNumber = $extractor->extractFromSource('app/SizePolicy.php', $makeSource('42'))[0];
+        $unsupported = $extractor->extractFromSource('app/SizePolicy.php', $makeSource('10 + 20'))[0];
+
+        self::assertMatchesRegularExpression('/^origin_expression_v1:[a-f0-9]{64}$/D', (string) $candidate->originExpressionFingerprint);
+        self::assertSame($candidate->originExpressionFingerprint, $sameExpression->originExpressionFingerprint);
+        self::assertNotSame($candidate->originExpressionFingerprint, $changedExpression->originExpressionFingerprint);
+        self::assertMatchesRegularExpression('/^origin_expression_v1:[a-f0-9]{64}$/D', (string) $simpleNumber->originExpressionFingerprint);
+        self::assertNull($unsupported->originExpressionFingerprint);
+        self::assertNull($candidate->originValue);
+        self::assertArrayNotHasKey('origin_expression_fingerprint', $candidate->toArray());
+
+        $fingerprintsByLocation = ComparisonCandidate::classConstantExpressionFingerprintsByLocation(
+            $makeSource('100 * 1024 * 1024'),
+        );
+        self::assertNotNull($candidate->originLocation);
+        $originLocationKey = $candidate->originLocation['start_offset'].':'.$candidate->originLocation['end_offset'];
+        self::assertSame($candidate->originExpressionFingerprint, $fingerprintsByLocation[$originLocationKey]);
+    }
+
     public function test_direct_literal_shape_preserves_operand_structure_and_literal_type(): void
     {
         $before = ComparisonCandidate::storedLiteralComparisonShape('$days > 14', 'numeric_literal', '14', '>', 'right');

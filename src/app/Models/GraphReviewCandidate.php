@@ -60,7 +60,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'counts_as_new',
     'origin',
 ])]
-#[Hidden(['literal_guard_fingerprint'])]
+#[Hidden(['literal_guard_fingerprint', 'origin_expression_fingerprint'])]
 class GraphReviewCandidate extends Model
 {
     protected function casts(): array

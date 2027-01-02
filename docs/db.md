@@ -237,6 +237,7 @@ erDiagram
         string evidence_status "insufficient 等（PR-A）"
         string uncertainty_reason "保留理由（PR-A・空可）"
         string literal_guard_fingerprint "リテラル再照合用の版付き SHA-256（96 文字・空可・API 非公開）"
+        string origin_expression_fingerprint "同一ファイル内の数値クラス定数式をAST正規化した版付き SHA-256（96 文字・空可・API 非公開。式の評価はしない）"
         boolean is_candidate_only "常に true"
         boolean confirmed_kari "常に false"
         boolean g7_verified "G7 参照検証通過"

@@ -117,9 +117,12 @@ final class UnifiedComparisonExtractor
             /**
              * Map of `<classFqn>::<CONST>` => scalar preview & declaration location.
              *
-             * @var array<string, array{value: ?string, location: array{file: string, start_line: int, end_line: int, start_offset: int, end_offset: int}}>
+             * @var array<string, array{value: ?string, expression_fingerprint: ?string, location: array{file: string, start_line: int, end_line: int, start_offset: int, end_offset: int}}>
              */
             public array $constDeclarations = [];
+
+            /** @var array<string, true> */
+            public array $ambiguousConstDeclarations = [];
 
             /** @var list<ComparisonCandidate> */
             public array $candidates = [];
@@ -169,8 +172,14 @@ final class UnifiedComparisonExtractor
                                 continue;
                             }
                             $key = $enclosingType['fqn'].'::'.$const->name->toString();
+                            if (array_key_exists($key, $this->constDeclarations)) {
+                                $this->ambiguousConstDeclarations[$key] = true;
+                            }
                             $this->constDeclarations[$key] = [
                                 'value' => $this->scalarPreview($const->value),
+                                'expression_fingerprint' => isset($this->ambiguousConstDeclarations[$key])
+                                    ? null
+                                    : ComparisonCandidate::classConstantExpressionFingerprint($const->value),
                                 'location' => [
                                     'file' => $this->filePath,
                                     'start_line' => max(1, $const->getStartLine()),
@@ -823,6 +832,7 @@ final class UnifiedComparisonExtractor
                 contentSha256: $base->contentSha256,
                 uncertaintyReason: $isVarHop ? 'var_correspondence_not_proven_by_g7' : 'static_pattern_only_no_basis_doc',
                 constantName: $base->constantName,
+                originExpressionFingerprint: $decl['expression_fingerprint'] ?? null,
             );
         }
 
@@ -856,6 +866,7 @@ final class UnifiedComparisonExtractor
                         contentSha256: $cand->contentSha256,
                         uncertaintyReason: $cand->uncertaintyReason,
                         constantName: $cand->constantName,
+                        originExpressionFingerprint: $decl['expression_fingerprint'] ?? null,
                     );
                 }
             }

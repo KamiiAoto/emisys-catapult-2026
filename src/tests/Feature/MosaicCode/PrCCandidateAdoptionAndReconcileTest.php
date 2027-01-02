@@ -22,6 +22,7 @@ use App\Services\GithubRepository;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;
@@ -119,6 +120,28 @@ final class PrCCandidateAdoptionAndReconcileTest extends TestCase
         return $query->sole();
     }
 
+    private function classConstCandidate(
+        Import $import,
+        string $file,
+        string $constantName,
+        ?string $scope = null,
+        string $matchKind = 'direct',
+    ): GraphReviewCandidate {
+        $run = GraphRun::latestPublished($import->id);
+        self::assertNotNull($run);
+
+        $query = GraphReviewCandidate::query()
+            ->where('graph_run_id', $run->id)
+            ->where('file_path', $file)
+            ->where('match_kind', $matchKind)
+            ->where('constant_name', $constantName);
+        if ($scope !== null) {
+            $query->where('enclosing_scope', $scope);
+        }
+
+        return $query->sole();
+    }
+
     private function adoptCandidate(Project $project, GraphReviewCandidate $candidate, string $description): Kari
     {
         $response = $this->postJson("/api/projects/{$project->id}/structure-map/candidates/{$candidate->id}/adopt", [
@@ -128,8 +151,13 @@ final class PrCCandidateAdoptionAndReconcileTest extends TestCase
         return Kari::query()->findOrFail((int) $response->json('data.id'));
     }
 
-    private function assertReconciledLiteralLink(Import $import, Kari $kari, string $file): void
-    {
+    private function assertReconciledLiteralLink(
+        Import $import,
+        Kari $kari,
+        string $file,
+        string $nodeName = 'archive_allowed',
+        string $nodeType = 'FUNCTION',
+    ): void {
         $location = KariLocation::query()
             ->where('import_id', $import->id)
             ->where('kari_id', $kari->id)
@@ -144,8 +172,8 @@ final class PrCCandidateAdoptionAndReconcileTest extends TestCase
         self::assertSame($file, $location->file_path);
         self::assertSame('linked', $link->status);
         self::assertSame('candidate_adopted_reconciled', $link->basis);
-        self::assertSame('FUNCTION', $link->node->type);
-        self::assertSame('archive_allowed', $link->node->name);
+        self::assertSame($nodeType, $link->node->type);
+        self::assertSame($nodeName, $link->node->name);
         self::assertSame($file, $link->node->path);
     }
 
@@ -246,6 +274,257 @@ PHP;
         self::assertReconciledLiteralLink($import3, $kari, $file);
     }
 
+    public function test_class_constant_expression_change_and_unrelated_file_edit_reconcile_by_saved_expression(): void
+    {
+        $member = User::factory()->create();
+        $project = Project::factory()->create(['created_by' => $member->id]);
+        $project->members()->attach($member->id);
+        $file = 'app/ThresholdPolicy.php';
+        $makeSource = static fn (string $expression, string $note): string => <<<PHP
+<?php
+namespace Demo\\Storage;
+final class StoragePolicy
+{
+    public const MAX_BYTES = {$expression};
+
+    public function accepts(int \$bytes): bool
+    {
+        // {$note}
+        return \$bytes <= self::MAX_BYTES;
+    }
+}
+PHP;
+        $v1 = $makeSource('100 * 1024 * 1024', 'baseline');
+        $v2 = $makeSource('200 * 1024 * 1024', 'baseline');
+
+        $import1 = $this->runLiteralFixtureImport($project, $member, $file, $v1, str_repeat('a', 40));
+        $oldCandidate = $this->classConstCandidate($import1, $file, 'MAX_BYTES', 'method:Demo\\Storage\\StoragePolicy::accepts');
+        self::assertNull($oldCandidate->origin_value);
+        self::assertMatchesRegularExpression('/^origin_expression_v1:[a-f0-9]{64}$/D', (string) $oldCandidate->origin_expression_fingerprint);
+        $apiCandidates = $this->actingAs($member)
+            ->getJson("/api/projects/{$project->id}/structure-map?import_id={$import1->id}")
+            ->assertOk()->json('data.candidates');
+        $apiCandidate = array_values(array_filter(
+            $apiCandidates,
+            static fn (array $candidate): bool => ($candidate['db_id'] ?? null) === $oldCandidate->id,
+        ))[0] ?? null;
+        self::assertIsArray($apiCandidate);
+        self::assertArrayNotHasKey('origin_expression_fingerprint', $apiCandidate);
+
+        $this->actingAs($member);
+        $kari = $this->adoptCandidate($project, $oldCandidate, '計算式変更の照合');
+        $import2 = $this->runLiteralFixtureImport($project, $member, $file, $v2, str_repeat('b', 40));
+        $kari = $kari->refresh();
+        self::assertSame('changed_matched', $kari->reconcile_status);
+        self::assertStringContainsString('計算結果は評価していません', (string) $kari->reconcile_note);
+        self::assertSame($oldCandidate->id, $kari->source_candidate_id);
+        self::assertReconciledLiteralLink($import2, $kari, $file, 'Demo\\Storage\\StoragePolicy::accepts', 'METHOD');
+
+        $changedCandidate = $this->classConstCandidate($import2, $file, 'MAX_BYTES', 'method:Demo\\Storage\\StoragePolicy::accepts');
+        self::assertNotSame($oldCandidate->origin_expression_fingerprint, $changedCandidate->origin_expression_fingerprint);
+        self::assertNull($changedCandidate->origin_value);
+        self::assertSame($oldCandidate->canonical_form, $changedCandidate->canonical_form);
+        $v3 = $makeSource('200 * 1024 * 1024', 'baseline');
+        $import3 = $this->runLiteralFixtureImport($project, $member, $file, $v3, str_repeat('c', 40));
+        $kari = $kari->refresh();
+        self::assertSame('matched', $kari->reconcile_status);
+        $sameExpressionCandidate = $this->classConstCandidate($import3, $file, 'MAX_BYTES', 'method:Demo\\Storage\\StoragePolicy::accepts');
+        self::assertSame($changedCandidate->start_line, $sameExpressionCandidate->start_line);
+        self::assertSame($changedCandidate->origin_expression_fingerprint, $sameExpressionCandidate->origin_expression_fingerprint);
+        self::assertReconciledLiteralLink($import3, $kari, $file, 'Demo\\Storage\\StoragePolicy::accepts', 'METHOD');
+
+        $v4 = $makeSource('200 * 1024 * 1024', 'unrelated comment changed');
+        $import4 = $this->runLiteralFixtureImport($project, $member, $file, $v4, str_repeat('d', 40));
+        $kari = $kari->refresh();
+        self::assertSame('matched', $kari->reconcile_status);
+        $unrelatedEditCandidate = $this->classConstCandidate($import4, $file, 'MAX_BYTES', 'method:Demo\\Storage\\StoragePolicy::accepts');
+        self::assertSame($sameExpressionCandidate->start_line, $unrelatedEditCandidate->start_line);
+        self::assertSame($sameExpressionCandidate->origin_expression_fingerprint, $unrelatedEditCandidate->origin_expression_fingerprint);
+        self::assertReconciledLiteralLink($import4, $kari, $file, 'Demo\\Storage\\StoragePolicy::accepts', 'METHOD');
+    }
+
+    public function test_calculation_class_constant_candidate_uses_the_declaration_expression_fingerprint(): void
+    {
+        $member = User::factory()->create();
+        $project = Project::factory()->create(['created_by' => $member->id]);
+        $project->members()->attach($member->id);
+        $file = 'app/ThresholdPolicy.php';
+        $before = <<<'PHP'
+<?php
+namespace Demo\Storage;
+final class StoragePolicy
+{
+    public const MAX_BYTES = 100 * 1024 * 1024;
+
+    public function accepts(int $bytes): bool
+    {
+        return $bytes <= self::MAX_BYTES * 2;
+    }
+}
+PHP;
+        $after = str_replace('100 * 1024 * 1024', '200 * 1024 * 1024', $before);
+
+        $import1 = $this->runLiteralFixtureImport($project, $member, $file, $before, str_repeat('e', 40));
+        $oldCandidate = $this->classConstCandidate(
+            $import1,
+            $file,
+            'MAX_BYTES',
+            'method:Demo\\Storage\\StoragePolicy::accepts',
+            'calc_direct',
+        );
+        self::assertMatchesRegularExpression('/^origin_expression_v1:[a-f0-9]{64}$/D', (string) $oldCandidate->origin_expression_fingerprint);
+        $this->actingAs($member);
+        $kari = $this->adoptCandidate($project, $oldCandidate, '計算候補の定数式変更');
+
+        $import2 = $this->runLiteralFixtureImport($project, $member, $file, $after, str_repeat('f', 40));
+        $kari = $kari->refresh();
+        self::assertSame('changed_matched', $kari->reconcile_status);
+        self::assertStringContainsString('計算結果は評価していません', (string) $kari->reconcile_note);
+        $newCandidate = $this->classConstCandidate(
+            $import2,
+            $file,
+            'MAX_BYTES',
+            'method:Demo\\Storage\\StoragePolicy::accepts',
+            'calc_direct',
+        );
+        self::assertNotSame($oldCandidate->origin_expression_fingerprint, $newCandidate->origin_expression_fingerprint);
+        self::assertReconciledLiteralLink($import2, $kari, $file, 'Demo\\Storage\\StoragePolicy::accepts', 'METHOD');
+    }
+
+    public function test_class_constant_reconciliation_holds_for_missing_and_unknown_expression_fingerprints(): void
+    {
+        $file = 'app/ThresholdPolicy.php';
+        $before = <<<'PHP'
+<?php
+namespace Demo\Storage;
+final class StoragePolicy
+{
+    public const MAX_BYTES = 100 * 1024 * 1024;
+
+    public function accepts(int $bytes): bool
+    {
+        return $bytes <= self::MAX_BYTES;
+    }
+}
+PHP;
+        $after = str_replace('100 * 1024 * 1024', '200 * 1024 * 1024', $before);
+
+        foreach ([null, 'origin_expression_v9:'.str_repeat('a', 64)] as $index => $legacyFingerprint) {
+            $member = User::factory()->create();
+            $project = Project::factory()->create(['created_by' => $member->id]);
+            $project->members()->attach($member->id);
+            $oldImport = $this->runLiteralFixtureImport($project, $member, $file, $before, str_repeat((string) (1 + $index), 40));
+            $oldCandidate = $this->classConstCandidate($oldImport, $file, 'MAX_BYTES', 'method:Demo\\Storage\\StoragePolicy::accepts');
+            $this->actingAs($member);
+            $kari = $this->adoptCandidate($project, $oldCandidate, '旧式指紋を保留');
+            $sourceCandidateId = $kari->source_candidate_id;
+            $oldCandidate->setAttribute('origin_expression_fingerprint', $legacyFingerprint);
+            $oldCandidate->save();
+
+            $newImport = $this->runLiteralFixtureImport($project, $member, $file, $after, str_repeat((string) (3 + $index), 40));
+            $kari = $kari->refresh();
+            self::assertSame('not_found_hold', $kari->reconcile_status);
+            self::assertStringContainsString('指紋', (string) $kari->reconcile_note);
+            self::assertSame($sourceCandidateId, $kari->source_candidate_id);
+            self::assertSame(
+                $oldCandidate->id,
+                AdoptionEvidence::candidate($kari, $oldImport, GraphRun::latestPublished($oldImport->id))?->id,
+            );
+            self::assertSame(0, KariLocation::query()->where('import_id', $newImport->id)->where('kari_id', $kari->id)->count());
+        }
+    }
+
+    public function test_class_constant_reconciliation_does_not_cross_scope_or_choose_multiple_uses(): void
+    {
+        $file = 'app/ThresholdPolicy.php';
+        $cases = [
+            'other_scope' => [
+                <<<'PHP'
+<?php
+namespace Demo\Storage;
+final class StoragePolicy
+{
+    public const MAX_BYTES = 100 * 1024 * 1024;
+
+    public function accepts(int $bytes): bool
+    {
+        return $bytes > self::MAX_BYTES;
+    }
+}
+PHP,
+                <<<'PHP'
+<?php
+namespace Demo\Storage;
+final class StoragePolicy
+{
+    public const MAX_BYTES = 100 * 1024 * 1024;
+    public function accepts(int $bytes): bool { return true; }
+}
+final class OtherStoragePolicy
+{
+    public const MAX_BYTES = 100 * 1024 * 1024;
+    public function accepts(int $bytes): bool
+    {
+        return $bytes > self::MAX_BYTES;
+    }
+}
+PHP,
+                'not_found_hold',
+            ],
+            'multiple_uses' => [
+                <<<'PHP'
+<?php
+namespace Demo\Storage;
+final class StoragePolicy
+{
+    public const MAX_BYTES = 100 * 1024 * 1024;
+
+    public function accepts(int $bytes): bool
+    {
+        return $bytes > self::MAX_BYTES;
+    }
+}
+PHP,
+                <<<'PHP'
+<?php
+namespace Demo\Storage;
+final class StoragePolicy
+{
+    public const MAX_BYTES = 100 * 1024 * 1024;
+
+    public function accepts(int $bytes, int $other): bool
+    {
+        if ($bytes > self::MAX_BYTES) {
+            return false;
+        }
+        return $other > self::MAX_BYTES;
+    }
+}
+PHP,
+                'ambiguous_hold',
+            ],
+        ];
+
+        foreach (array_values($cases) as $index => [$before, $after, $expectedStatus]) {
+            $member = User::factory()->create();
+            $project = Project::factory()->create(['created_by' => $member->id]);
+            $project->members()->attach($member->id);
+            $oldImport = $this->runLiteralFixtureImport($project, $member, $file, $before, str_repeat((string) (5 + $index), 40));
+            $oldCandidate = $this->classConstCandidate($oldImport, $file, 'MAX_BYTES', 'method:Demo\\Storage\\StoragePolicy::accepts');
+            $this->actingAs($member);
+            $kari = $this->adoptCandidate($project, $oldCandidate, 'scope一意性の照合');
+            $newImport = $this->runLiteralFixtureImport($project, $member, $file, $after, str_repeat((string) (7 + $index), 40));
+
+            $kari = $kari->refresh();
+            self::assertSame($expectedStatus, $kari->reconcile_status);
+            self::assertSame(0, KariLocation::query()->where('import_id', $newImport->id)->where('kari_id', $kari->id)->count());
+            self::assertSame(
+                $oldCandidate->id,
+                AdoptionEvidence::candidate($kari, $oldImport, GraphRun::latestPublished($oldImport->id))?->id,
+            );
+        }
+    }
+
     public function test_literal_guard_migration_preserves_existing_candidate_data_without_backfill(): void
     {
         $member = User::factory()->create();
@@ -265,6 +544,7 @@ function archive_allowed(int $days): bool
 PHP;
         $import = $this->runLiteralFixtureImport($project, $member, $file, $source, str_repeat('4', 40));
         $candidate = $this->literalCandidate($import, $file, '14');
+        self::assertTrue(Schema::hasColumn('graph_review_candidates', 'origin_expression_fingerprint'));
         $legacyValues = [
             'canonical_form' => $candidate->canonical_form,
             'comparison_expression' => $candidate->comparison_expression,
@@ -280,11 +560,13 @@ PHP;
         }
 
         $migration->up();
+        self::assertTrue(Schema::hasColumn('graph_review_candidates', 'origin_expression_fingerprint'));
         $candidateAfterUp = GraphReviewCandidate::query()->findOrFail($candidate->id);
         foreach ($legacyValues as $column => $value) {
             self::assertEquals($value, $candidateAfterUp->getAttribute($column));
         }
         self::assertNull($candidateAfterUp->literal_guard_fingerprint);
+        self::assertNull($candidateAfterUp->origin_expression_fingerprint);
     }
 
     public function test_missing_and_unknown_literal_guard_fingerprints_hold_without_backfill(): void

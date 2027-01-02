@@ -231,6 +231,14 @@ final readonly class ImportedGraphLinker
                         catalog: $configCatalog,
                     );
                     $fileCandidates = array_merge($compCandidates, $calcCandidates);
+                    $originExpressionFingerprintsByLocation = [];
+                    foreach ($fileCandidates as $candidate) {
+                        if ($candidate->originKind === 'class_const' && $candidate->originExpressionFingerprint === null) {
+                            $originExpressionFingerprintsByLocation = ComparisonCandidate::classConstantExpressionFingerprintsByLocation($rawSource);
+
+                            break;
+                        }
+                    }
                     $astContexts = $contextAnalyzer->analyzeSource($rawSource, $fileCandidates);
                     $literalFingerprints = ComparisonCandidate::literalControlFlowFingerprints($rawSource, $fileCandidates);
                     foreach ($fileCandidates as $candIdx => $cand) {
@@ -238,6 +246,7 @@ final readonly class ImportedGraphLinker
                         $literalGuardFingerprint = $cand->matchKind === 'literal_direct'
                             ? $this->literalGuardFingerprint($astCtx['canonical_form'], $literalFingerprints[$candIdx] ?? null)
                             : null;
+                        $originExpressionFingerprint = $this->originExpressionFingerprintForCandidate($cand, $originExpressionFingerprintsByLocation);
                         // 各出現ごとに G7 検証を通す（1 件の異常で他を道連れにせず、個別の g7_outcome を保存）
                         $g7Verified = false;
                         $g7Outcome = 'rejected';
@@ -324,6 +333,7 @@ final readonly class ImportedGraphLinker
                             'unresolved_relations_json' => $astCtx['unresolved_relations'],
                             'canonical_form' => $astCtx['canonical_form'],
                             'literal_guard_fingerprint' => $literalGuardFingerprint,
+                            'origin_expression_fingerprint' => $originExpressionFingerprint,
                             'g7_verified' => $g7Verified,
                             'g7_outcome' => $g7Outcome,
                             'g7_classification' => $g7Classification,
@@ -464,6 +474,7 @@ final readonly class ImportedGraphLinker
                 'unresolved_relations_json' => json_encode($cand['unresolved_relations_json'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 'canonical_form' => $cand['canonical_form'],
                 'literal_guard_fingerprint' => $cand['literal_guard_fingerprint'] ?? null,
+                'origin_expression_fingerprint' => $cand['origin_expression_fingerprint'] ?? null,
                 'is_candidate_only' => true,
                 'confirmed_kari' => false,
                 'g7_verified' => $cand['g7_verified'],
@@ -601,6 +612,7 @@ final readonly class ImportedGraphLinker
         $cacheByPath = [];
         $contextsByPath = [];
         $literalFingerprintsByPath = [];
+        $originExpressionFingerprintsByPath = [];
         $reconciledCodes = [];
         $reconciledEntries = [];
 
@@ -654,6 +666,17 @@ final readonly class ImportedGraphLinker
                         catalog: $configCatalog,
                     ),
                 );
+                $needsOriginExpressionFingerprints = false;
+                foreach ($cacheByPath[$path] as $candidate) {
+                    if ($candidate->originKind === 'class_const' && $candidate->originExpressionFingerprint === null) {
+                        $needsOriginExpressionFingerprints = true;
+
+                        break;
+                    }
+                }
+                $originExpressionFingerprintsByPath[$path] = $needsOriginExpressionFingerprints
+                    ? ComparisonCandidate::classConstantExpressionFingerprintsByLocation($files[$path])
+                    : [];
                 $contextsByPath[$path] = $contextAnalyzer->analyzeSource($files[$path], $cacheByPath[$path]);
                 $literalFingerprintsByPath[$path] = ComparisonCandidate::literalControlFlowFingerprints($files[$path], $cacheByPath[$path]);
             }
@@ -661,6 +684,7 @@ final readonly class ImportedGraphLinker
             $matches = [];
             $literalEvidenceAmbiguous = false;
             $literalEvidenceUnavailable = false;
+            $classConstExpressionEvidenceUnavailable = false;
             if ($prevCand->match_kind === 'literal_direct') {
                 $previousLiteralCandidates = $previousRun->reviewCandidates()
                     ->where('file_path', $path)
@@ -678,6 +702,45 @@ final readonly class ImportedGraphLinker
                 $matches = $literalResult['matches'];
                 $literalEvidenceAmbiguous = $literalResult['ambiguous'];
                 $literalEvidenceUnavailable = $literalResult['evidence_unavailable'];
+            } elseif ($prevCand->origin_kind === 'class_const') {
+                $previousExpressionFingerprint = $prevCand->getAttribute('origin_expression_fingerprint');
+                $previousScope = $prevCand->enclosing_scope;
+                $previousOriginFile = $prevCand->origin_file;
+                if (! $this->isSupportedOriginExpressionFingerprint($previousExpressionFingerprint)
+                    || ! is_string($previousScope) || $previousScope === ''
+                    || ! is_string($previousOriginFile) || $previousOriginFile === ''
+                    || ! is_string($prevCand->origin_symbol) || $prevCand->origin_symbol === ''
+                    || ! is_string($prevCand->constant_name) || $prevCand->constant_name === '') {
+                    $classConstExpressionEvidenceUnavailable = true;
+                } else {
+                    $identityMatches = [];
+                    foreach ($cacheByPath[$path] as $cand) {
+                        if ($cand->originKind === 'class_const'
+                            && $cand->originSymbol === $prevCand->origin_symbol
+                            && $cand->constantName === $prevCand->constant_name
+                            && $cand->enclosingScope === $previousScope
+                            && ($cand->originLocation['file'] ?? null) === $previousOriginFile
+                            && $cand->matchKind === $prevCand->match_kind
+                            && $cand->operator === $prevCand->operator
+                            && $cand->side === $prevCand->side) {
+                            $identityMatches[] = $cand;
+                        }
+                    }
+
+                    if (count($identityMatches) > 1) {
+                        $matches = $identityMatches;
+                    } elseif (count($identityMatches) === 1) {
+                        $currentExpressionFingerprint = $this->originExpressionFingerprintForCandidate(
+                            $identityMatches[0],
+                            $originExpressionFingerprintsByPath[$path] ?? [],
+                        );
+                        if ($this->isSupportedOriginExpressionFingerprint($currentExpressionFingerprint)) {
+                            $matches = $identityMatches;
+                        } else {
+                            $classConstExpressionEvidenceUnavailable = true;
+                        }
+                    }
+                }
             } else {
                 foreach ($cacheByPath[$path] as $cand) {
                     $sameOrigin = $prevCand->origin_symbol !== null && $prevCand->origin_symbol !== ''
@@ -698,10 +761,14 @@ final readonly class ImportedGraphLinker
                 $lines = $sourceLinesByPath[$path] ?? [];
                 $newSnippet = (string) ($lines[$m->startLine - 1] ?? '');
                 $newHash = hash('sha256', $newSnippet);
+                $originExpressionChanged = $prevCand->origin_kind === 'class_const'
+                    && $this->originExpressionFingerprintForCandidate($m, $originExpressionFingerprintsByPath[$path] ?? [])
+                        !== $prevCand->getAttribute('origin_expression_fingerprint');
                 $changed = ($newSnippet !== $prevCand->snippet)
                     || $m->originValue !== $prevCand->origin_value
                     || $m->startLine !== $prevCand->start_line
-                    || $m->comparisonExpression !== $prevCand->comparison_expression;
+                    || $m->comparisonExpression !== $prevCand->comparison_expression
+                    || $originExpressionChanged;
 
                 KariLocation::query()->create([
                     'import_id' => $import->id,
@@ -717,7 +784,9 @@ final readonly class ImportedGraphLinker
                 $kari->fill([
                     'reconcile_status' => $changed ? 'changed_matched' : 'matched',
                     'reconcile_note' => $changed
-                        ? "新版で対応箇所を照合し、条件または定数値の変更を検知しました（{$m->file}:{$m->startLine}）。開発者が反映内容を確認してください。"
+                        ? ($originExpressionChanged
+                            ? "新版で対応箇所を照合し、クラス定数の定義式の変更を検知しました（{$m->file}:{$m->startLine}）。計算結果は評価していません。開発者が反映内容を確認してください。"
+                            : "新版で対応箇所を照合し、条件または定数値の変更を検知しました（{$m->file}:{$m->startLine}）。開発者が反映内容を確認してください。")
                         : "新版で同じ対応箇所を照合しました（{$m->file}:{$m->startLine}・変更なし）。",
                     'reconcile_import_id' => $import->id,
                     'reconcile_commit_sha' => $import->commit_sha,
@@ -746,10 +815,12 @@ final readonly class ImportedGraphLinker
                     'reconcile_import_id' => $import->id,
                     'reconcile_commit_sha' => $import->commit_sha,
                 ])->save();
-            } elseif ($literalEvidenceUnavailable) {
+            } elseif ($literalEvidenceUnavailable || $classConstExpressionEvidenceUnavailable) {
                 $kari->fill([
                     'reconcile_status' => 'not_found_hold',
-                    'reconcile_note' => 'リテラル照合証拠（版付き指紋または構造情報）が欠落または未対応形式のため保留しました（旧版の位置を現行コードとはみなしません）。',
+                    'reconcile_note' => $prevCand->origin_kind === 'class_const'
+                        ? 'クラス定数式の版付き指紋が欠落または未対応形式のため保留しました（旧版の位置を現行コードとはみなしません）。'
+                        : 'リテラル照合証拠（版付き指紋または構造情報）が欠落または未対応形式のため保留しました（旧版の位置を現行コードとはみなしません）。',
                     'reconcile_import_id' => $import->id,
                     'reconcile_commit_sha' => $import->commit_sha,
                 ])->save();
@@ -909,6 +980,34 @@ final readonly class ImportedGraphLinker
         }
 
         return 'literal_guard_v1:'.hash('sha256', $contextCanonicalForm."\0".$literalFingerprint);
+    }
+
+    private function isSupportedOriginExpressionFingerprint(mixed $fingerprint): bool
+    {
+        return is_string($fingerprint)
+            && preg_match('/\Aorigin_expression_v1:[a-f0-9]{64}\z/D', $fingerprint) === 1;
+    }
+
+    /** @param array<string, string|null> $fingerprintsByLocation */
+    private function originExpressionFingerprintForCandidate(ComparisonCandidate $candidate, array $fingerprintsByLocation): ?string
+    {
+        if ($candidate->originKind !== 'class_const') {
+            return null;
+        }
+        if ($candidate->originExpressionFingerprint !== null) {
+            return $candidate->originExpressionFingerprint;
+        }
+        if ($candidate->originLocation === null) {
+            return null;
+        }
+
+        $startOffset = $candidate->originLocation['start_offset'] ?? null;
+        $endOffset = $candidate->originLocation['end_offset'] ?? null;
+        if (! is_int($startOffset) || ! is_int($endOffset) || $startOffset < 0 || $endOffset <= $startOffset) {
+            return null;
+        }
+
+        return $fingerprintsByLocation[$startOffset.':'.$endOffset] ?? null;
     }
 
     /**

@@ -9,15 +9,25 @@ use App\MosaicCode\Graph\SnapshotId;
 use InvalidArgumentException;
 use PhpParser\Error as PhpParserError;
 use PhpParser\Node;
+use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\BinaryOp;
+use PhpParser\Node\Expr\BinaryOp\Mul;
 use PhpParser\Node\Expr\UnaryMinus;
 use PhpParser\Node\Expr\UnaryPlus;
 use PhpParser\Node\Scalar\Float_;
 use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\String_;
+use PhpParser\Node\Stmt\Class_;
+use PhpParser\Node\Stmt\ClassConst;
+use PhpParser\Node\Stmt\Enum_;
 use PhpParser\Node\Stmt\If_;
+use PhpParser\Node\Stmt\Interface_;
+use PhpParser\Node\Stmt\Namespace_;
 use PhpParser\Node\Stmt\Return_;
+use PhpParser\Node\Stmt\Trait_;
 use PhpParser\NodeFinder;
+use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitorAbstract;
 use PhpParser\ParserFactory;
 
 /**
@@ -84,6 +94,7 @@ final readonly class ComparisonCandidate
         string $contentSha256,
         public string $uncertaintyReason,
         public ?string $constantName = null,
+        public ?string $originExpressionFingerprint = null,
     ) {
         $this->file = GraphInput::relativePath($file, 'file');
         $this->operator = GraphInput::nonBlankString($operator, 'operator');
@@ -106,6 +117,10 @@ final readonly class ComparisonCandidate
 
         $this->side = $side;
         $this->contentSha256 = GraphInput::sha256Hex($contentSha256, 'contentSha256');
+        if ($originExpressionFingerprint !== null
+            && preg_match('/\Aorigin_expression_v1:[a-f0-9]{64}\z/D', $originExpressionFingerprint) !== 1) {
+            throw new InvalidArgumentException('Invalid originExpressionFingerprint.');
+        }
         $this->isCandidateOnly = true;
         $this->confirmedKari = false;
         $this->evidenceStatus = 'insufficient';
@@ -137,6 +152,154 @@ final readonly class ComparisonCandidate
             $this->operator,
             $this->side,
         );
+    }
+
+    public static function classConstantExpressionFingerprint(Expr $expression): ?string
+    {
+        $canonical = self::canonicalNumericOriginExpression($expression);
+        if ($canonical === null) {
+            return null;
+        }
+
+        return 'origin_expression_v1:'.hash(
+            'sha256',
+            json_encode($canonical, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+        );
+    }
+
+    /** @return array<string, string|null> */
+    public static function classConstantExpressionFingerprintsByLocation(string $source): array
+    {
+        try {
+            $ast = (new ParserFactory)->createForNewestSupportedVersion()->parse($source);
+        } catch (PhpParserError) {
+            return [];
+        }
+        if ($ast === null) {
+            return [];
+        }
+
+        $visitor = new class extends NodeVisitorAbstract
+        {
+            private string $namespace = '';
+
+            /** @var list<?string> */
+            private array $typeStack = [];
+
+            /** @var array<string, list<array{location: string, fingerprint: ?string}>> */
+            private array $byDeclaration = [];
+
+            /** @var array<string, string|null> */
+            public array $fingerprintsByLocation = [];
+
+            public function enterNode(Node $node): ?int
+            {
+                if ($node instanceof Namespace_) {
+                    $this->namespace = $node->name?->toString() ?? '';
+
+                    return null;
+                }
+
+                if ($node instanceof Class_ || $node instanceof Interface_ || $node instanceof Trait_ || $node instanceof Enum_) {
+                    $shortName = $node->name?->toString();
+                    $this->typeStack[] = $shortName === null
+                        ? null
+                        : ($this->namespace !== '' ? $this->namespace.'\\'.$shortName : $shortName);
+
+                    return null;
+                }
+
+                if ($node instanceof ClassConst && $this->typeStack !== []) {
+                    $classFqn = $this->typeStack[count($this->typeStack) - 1];
+                    if ($classFqn !== null) {
+                        foreach ($node->consts as $constant) {
+                            $start = $constant->getStartFilePos();
+                            $end = $constant->getEndFilePos();
+                            if ($start < 0 || $end < $start) {
+                                continue;
+                            }
+
+                            $declarationKey = $classFqn.'::'.$constant->name->toString();
+                            $this->byDeclaration[$declarationKey][] = [
+                                'location' => $start.':'.($end + 1),
+                                'fingerprint' => ComparisonCandidate::classConstantExpressionFingerprint($constant->value),
+                            ];
+                        }
+                    }
+                }
+
+                return null;
+            }
+
+            public function leaveNode(Node $node): ?int
+            {
+                if ($node instanceof Namespace_) {
+                    $this->namespace = '';
+                } elseif ($node instanceof Class_ || $node instanceof Interface_ || $node instanceof Trait_ || $node instanceof Enum_) {
+                    array_pop($this->typeStack);
+                }
+
+                return null;
+            }
+
+            public function finish(): void
+            {
+                foreach ($this->byDeclaration as $declarations) {
+                    $fingerprint = count($declarations) === 1 ? $declarations[0]['fingerprint'] : null;
+                    foreach ($declarations as $declaration) {
+                        $this->fingerprintsByLocation[$declaration['location']] = $fingerprint;
+                    }
+                }
+            }
+        };
+
+        $traverser = new NodeTraverser;
+        $traverser->addVisitor($visitor);
+        $traverser->traverse($ast);
+        $visitor->finish();
+
+        return $visitor->fingerprintsByLocation;
+    }
+
+    /** @return array<string, mixed>|null */
+    private static function canonicalNumericOriginExpression(Expr $expression): ?array
+    {
+        if ($expression instanceof Int_) {
+            return ['kind' => 'int', 'value' => (string) $expression->value];
+        }
+
+        if ($expression instanceof Float_) {
+            if (! is_finite($expression->value)) {
+                return null;
+            }
+
+            return [
+                'kind' => 'float',
+                'value' => json_encode($expression->value, JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR),
+            ];
+        }
+
+        if ($expression instanceof UnaryMinus || $expression instanceof UnaryPlus) {
+            if (! $expression->expr instanceof Int_ && ! $expression->expr instanceof Float_) {
+                return null;
+            }
+
+            $operand = self::canonicalNumericOriginExpression($expression->expr);
+
+            return $operand !== null ? ['node' => $expression->getType(), 'operand' => $operand] : null;
+        }
+
+        if ($expression instanceof Mul) {
+            $left = self::canonicalNumericOriginExpression($expression->left);
+            $right = self::canonicalNumericOriginExpression($expression->right);
+            if ($left === null || $right === null) {
+                return null;
+            }
+
+            return ['node' => $expression->getType(), 'left' => $left, 'right' => $right];
+        }
+
+        return null;
     }
 
     /**
