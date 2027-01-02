@@ -187,7 +187,7 @@ final readonly class ImportedGraphLinker
                     continue;
                 }
                 $knownByFileLine[$loc->file_path][$loc->line] = $code;
-                if (preg_match('/\bconst\s+([A-Za-z_][A-Za-z0-9_]*)\s*=/', (string) $loc->snippet, $cm) === 1) {
+                if (preg_match('/^\s*(?:(?:final|public|protected|private)\s+)*const\s+(?:[A-Za-z0-9_\\\\|&?()]+\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/', (string) $loc->snippet, $cm) === 1) {
                     $knownConstByFile[$loc->file_path][$cm[1]] = $code;
                 }
             }
@@ -261,7 +261,11 @@ final readonly class ImportedGraphLinker
 
                         $viaStartLine = $cand->viaLocation['start_line'] ?? null;
                         $reconciledCode = $this->findReconciledAdoptedCode($cand, $reconciledEntries, $import);
-                        if (isset($knownByFileLine[$cand->file][$cand->startLine])) {
+                        if ($g7Verified && $reconciledCode !== null) {
+                            $overlapsCode = $reconciledCode;
+                            $overlapReason = 'adopted_reconciled';
+                            $countsAsNew = false;
+                        } elseif (isset($knownByFileLine[$cand->file][$cand->startLine])) {
                             $overlapsCode = $knownByFileLine[$cand->file][$cand->startLine];
                             $overlapReason = 'same_line_kari_overlap';
                             $countsAsNew = false;

@@ -231,6 +231,10 @@ final class ProjectStructureMapQuery
                     'graph_kari_links.basis',
                     'graph_kari_links.reason',
                 ]);
+            $kariIdByCode = DB::table('karis')
+                ->where('project_id', $project->id)
+                ->pluck('id', 'code')
+                ->all();
 
             $karis = [];
             $inScopeCount = 0;
@@ -474,6 +478,9 @@ final class ProjectStructureMapQuery
                         'g7_classification' => $c->g7_classification,
                         'g7_request_binding' => $c->g7_request_binding,
                         'overlaps_kari_code' => $c->overlaps_kari_code,
+                        'overlapping_kari_id' => $c->overlaps_kari_code !== null && isset($kariIdByCode[(string) $c->overlaps_kari_code])
+                            ? (int) $kariIdByCode[(string) $c->overlaps_kari_code]
+                            : null,
                         'overlap_reason' => $c->overlap_reason,
                         'adopted_kari_id' => isset($adoptedKariIdByCand[(int) $c->id])
                             ? (int) $adoptedKariIdByCand[(int) $c->id]

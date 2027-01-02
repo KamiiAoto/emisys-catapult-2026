@@ -418,6 +418,7 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
   - **未解析と 0 件の区別**：`candidate_scan.status` が `"not_analyzed"` のとき `candidates` と `counts.candidate_*` は `null`。解析済みで 0 件のときだけ `[]` / `0` を返す。
   - **出現単位の識別**：既知 KARI は `location_id` で一意に区別する（同一 `code` が複数箇所にあっても別出現として保持）。G3 候補は `start_offset` / `end_offset` / `operator` / `side` ごとに元位置を保持する。
   - **G7 検証済み候補の扱い**：`g7_verified = true` の候補のみ `candidates` に含め、未通過分は `counts.g7_rejected_count` に分離計上する。`counts_as_new = true` は「既存 KARI の目印直後の 1 行と照合して未リンクの比較候補」を意味し、新規仮置き確定ではない（例：C4 の `CLOSE_HOUR` は `Q-002` の説明「9 時〜18 時」に含まれる関連定数であり、新規仮置きの実例ではない）。
+  - `candidates[]` の `overlapping_kari_id` は、`overlaps_kari_code` に対応する同一案件の KARI ID。該当する KARI を同一案件から取得できない場合は `null`。
   - **ノード型**：`FILE` / `CLASS` / `FUNCTION` / `METHOD`。`FUNCTION` の `displayName` は `<関数名>()`。複数クラス・トップレベル関数のみのファイルも全ノードを返す。
   - **G8 逆方向影響可能性（`backward_impact`）**：各 `nodes[]` と `karis[]` に、既存 `App\MosaicCode\Graph\Traversal\GraphExplorer` を保存済みグラフへ適用した逆方向 `CALLS` 到達性結果を付与する。`call_direction: "caller_to_callee"`（呼出方向：呼出元 → 呼出先）と `impact_direction: "callee_to_caller"`（影響方向：被呼出側変更 → 呼出元）を明示的に分離する。
   - **`Q-004` → `Q-005`（C4 例）**：`CancellationPolicy::fee()` が `$this->canCancel()` を呼ぶため、`CALLS` 辺は `fee() → canCancel()`。`Q-004`（`canCancel()`）の `backward_impact.impacted_karis` には `Q-005`（`fee()`, `depth: 1`）が含まれる。
@@ -456,14 +457,16 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 開発者が G7 検証済み（`g7_verified: true` かつ `g7_outcome: "candidate"`）の目印なし候補を明示的に採用し、既存の仮置き管理・質問作成経路（`C-xxx` / `source_type: "candidate_adopted"`）へ引き渡す。**自動採用・自動送付は行わない。**
 
 - 権限：プロジェクトのメンバーのみ（`ProjectPolicy::update`）。
-- 送る：`{ "description": "仮置きの説明（必須）", "reason": "採用理由（任意）" }`
+- 送る：通常候補は `{ "description": "仮置きの説明（必須）", "reason": "採用理由（任意）" }`。5-9 の `overlap_reason` が `same_line_kari_overlap` / `same_via_line_kari_overlap` / `same_constant_kari_overlap` の候補は、別の未決事項として採用する場合に限り `confirm_distinct: true`、5-9 の `overlapping_kari_id`、空白でない `reason` を加える。
 - 状態コード：
   - `201`：新規採用（`C-xxx` を採番し、`karis`・`kari_locations`・`graph_kari_links`・履歴を作成。元の `graph_review_candidates` は `overlaps_kari_code` を付与し二重計上を防止）
   - `200`：同一候補の再採用、または再取込み後の別 ID が同一案件・対象版で一意に `adopted_reconciled` と確認できた場合。既存の仮置きを返し、説明・履歴・採用時の証跡を変更しない
+  - `403`：プロジェクトを更新できない
   - `409`（`reason: "version_mismatch"`）：最新成功取込みの公開対象グラフ以外の候補
+  - `409`（`reason: "existing_kari_overlap"`）：目印付きKARIとの重複で、別の未決事項である確認・対象ID・理由が不足または不一致、もしくは同一案件の目印付きKARI（`source_type: "marker"`）と現行取込みの `kari_locations` を取得できない場合（目印コメントが消えて `marker_present: false` になっても、現行取込みの `kari_locations` が存在すれば正当な確認付き採用は `201`）。例：`{ "message": "候補は既存の目印付き仮置きと重複しています。別の未決事項として採用する場合は対象と理由を確認してください。", "reason": "existing_kari_overlap", "overlapping_kari_id": 2, "overlapping_kari_code": "Q-002", "overlap_reason": "same_constant_kari_overlap" }`。対象を取得できない場合のID・コードは `null` とし、他案件の情報は返さない
   - `422`：別プロジェクト候補、G7 未検証候補、または `adopted_reconciled` の対応証跡が不足・不一致・複数の場合
 - 6-1（`karis/index`）に `source_type`・`source_candidate_id`・`source_commit_sha`、6-2（`karis/show`）に `source_*`・`reconcile_status` / `reconcile_note` / `reconcile_import_id` / `reconcile_commit_sha`・`impact_guide`（読取り専用、`auto_code_modified: false`）を追加。
-- 5-9（`structure-map`）の各 `candidates[]` に `adopted_kari_id`（未採用は `null`）を追加。
+- 5-9（`structure-map`）の各 `candidates[]` に `adopted_kari_id`（未採用は `null`）と `overlapping_kari_id`（同一案件の重複対象。取得できないときは `null`）を追加。
 
 同一の C-001 を追跡する応答例（試験用の値）。[初回採用 30](../src/resources/api-examples/karis/adopt.json) → [60 に変更](../src/resources/api-examples/karis/reconcile1.json) → [60 のまま](../src/resources/api-examples/karis/reconcile2.json) → [90 に変更](../src/resources/api-examples/karis/reconcile3.json)。採用時の `source_candidate_id`・`source_import_id`・`source_commit_sha` は固定。現行版の候補を確認できないとき、候補由来の `impact_guide` は `null`。過去の位置は履歴として扱う。
 
