@@ -499,7 +499,9 @@ final class ProjectStructureMapQuery
                         'calls' => $c->node_id !== null ? array_values(array_unique($callsDbId[(int) $c->node_id] ?? [])) : [],
                     ];
                     $rolePrediction = $roleClassifier->predict($candEntry, $usageRelations, $visiblePrecedents);
-                    $withoutPretrainedPred = $roleClassifier->predict($candEntry, $usageRelations, $humanOnlyPrecedents);
+                    $withoutPretrainedPred = $includePretrained
+                        ? $roleClassifier->predict($candEntry, $usageRelations, $humanOnlyPrecedents)
+                        : $rolePrediction;
                     $withPretrainedPred = $includePretrained
                         ? $rolePrediction
                         : $roleClassifier->predict($candEntry, $usageRelations, $allVisiblePrecedents);

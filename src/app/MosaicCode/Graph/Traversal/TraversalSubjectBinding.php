@@ -19,6 +19,7 @@ use App\MosaicCode\Graph\StructureNode;
 use App\MosaicCode\Graph\StructureType;
 use App\MosaicCode\Graph\TypedEdge;
 use InvalidArgumentException;
+use WeakMap;
 
 /**
  * Cryptographic subject binding tying a TraversalResult to the exact canonical graph,
@@ -128,6 +129,15 @@ final readonly class TraversalSubjectBinding
 
     private static function digestCanonicalGraph(GraphResult $graph): string
     {
+        // Per-instance cache keyed strictly by GraphResult object identity.
+        // Safe because GraphResult and its nested value objects are final readonly and deeply immutable.
+        /** @var WeakMap<GraphResult, string>|null $cache */
+        static $cache = null;
+        $cache ??= new WeakMap;
+        if (isset($cache[$graph])) {
+            return $cache[$graph];
+        }
+
         $encodedNodes = array_map(
             static fn (StructureNode $n): array => [
                 'nodeId' => bin2hex($n->reference->nodeId),
@@ -167,13 +177,17 @@ final readonly class TraversalSubjectBinding
             return strcmp(json_encode($a, JSON_THROW_ON_ERROR), json_encode($b, JSON_THROW_ON_ERROR));
         });
 
-        return hash('sha256', json_encode([
+        $digest = hash('sha256', json_encode([
             'kind' => 'traversal_canonical_graph_v2',
             'snapshot' => self::encodeSnapshot($graph->snapshot),
             'coverage' => $graph->coverage->name,
             'nodes' => $encodedNodes,
             'edges' => $encodedEdges,
         ], JSON_THROW_ON_ERROR));
+
+        $cache[$graph] = $digest;
+
+        return $digest;
     }
 
     private static function digestEvidence(TraversalInput $input): string
