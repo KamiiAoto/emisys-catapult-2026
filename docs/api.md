@@ -13,9 +13,9 @@
 - JSON の形を変えるときは、このファイル・例の JSON・Resource・テストを同じ PR で直す。
 - テストは `assertMatchesApiExample('<リソース>/<名前>', $response)` で、キーと型だけを比べる（値は比べない）。この仕組みは PR #57 で用意している。入るまでは [architecture.md](architecture.md) の2章のとおり、各テストで `assertJsonStructure` などを使う。
 - 例の `null` は「`null` だけ」の意味になる（PR #57 の形チェックの決まり）。そのため、例は次の形で書いた。
-  - 文字の項目は、値が無いときも `null` にせず、空文字 `""` で返す（1章）。`null` になるのは、日時と、指す先が無いときの ID と、入れ子のオブジェクトと、仮置きの履歴の最初の行の `from_status`（前の状態が無い）だけ。
+  - 文字の項目は、値が無いときも `null` にせず、空文字 `""` で返す（1章）。`null` になるのは、日時と、指す先が無いときの ID と、入れ子のオブジェクトと、1章の「値が無いとき」に挙げた項目。
   - 1件を返す API で `null` になる項目があるものは、状態ごとに例のファイルを分けた（`show-draft`・`show-sent` など）。テストでは `assertMatchesApiExample(['questions/show', 'questions/show-sent', 'questions/show-draft'], $response)` のように、ありうる形を全部渡す。
-  - 一覧の例には、`null` の要素と、値が入った要素を並べた。
+  - 一覧の例には、`null` の要素と、値が入った要素を並べた。仮置きの一覧の例（`karis/index.json`）は目印の仮置きだけで、候補採用の行は無い。
   - 空になりうる配列（`warnings`・`options` など）も、形を確かめる例には1件以上入れた（例が `[]` だと、レスポンスも `[]` のときしか通らないため）。`imports/store.json` の `warnings` だけは `[]` のまま（受け付けた直後は必ず空。形は `imports/show.json` にある）。
 
 | 例のファイル | 使う API |
@@ -38,6 +38,8 @@
 | [`karis/show.json`](../src/resources/api-examples/karis/show.json) | 6-2 詳細・6-3 理由を直す・6-4 修正済みにする・取り消す（場所あり・回答あり） |
 | [`karis/show-unanswered.json`](../src/resources/api-examples/karis/show-unanswered.json) | 6-2 詳細（場所あり・未回答） |
 | [`karis/show-no-location.json`](../src/resources/api-examples/karis/show-no-location.json) | 6-2〜6-4 詳細（場所記録なし、`impact_guide: null`） |
+| [`karis/adopt.json`](../src/resources/api-examples/karis/adopt.json) | 5-12 候補を採用した直後・6-2 詳細（候補採用・未照合） |
+| [`karis/reconcile1.json`](../src/resources/api-examples/karis/reconcile1.json)・[`reconcile2.json`](../src/resources/api-examples/karis/reconcile2.json)・[`reconcile3.json`](../src/resources/api-examples/karis/reconcile3.json) | 6-2 詳細（候補採用・再取込みで照合した後） |
 | [`karis/graph.json`](../src/resources/api-examples/karis/graph.json) | 6-5 コード構造グラフ（生成済み・照合済み `linked`） |
 | [`karis/graph-ambiguous.json`](../src/resources/api-examples/karis/graph-ambiguous.json) | 6-5 コード構造グラフ（生成済み・複数候補 `ambiguous`） |
 | [`karis/graph-unmatched.json`](../src/resources/api-examples/karis/graph-unmatched.json) | 6-5 コード構造グラフ（生成済み・照合失敗 `unmatched`／対象外 `out_of_scope`） |
@@ -75,7 +77,7 @@
 | 送る・返す形 | JSON。リクエストに `Accept: application/json` を付ける |
 | 項目名 | スネークケース（`created_at`）。DB に同じ意味の列があるものは、列名と同じにする |
 | 日時 | ISO 8601・日本時間（`2026-12-08T10:00:00+09:00`）。Laravel の既定（`2026-12-08T01:00:00.000000Z`）と形が違うので、Resource で `->toIso8601String()` を使い、`config/app.php` の `timezone` を `Asia/Tokyo` にする |
-| 値が無いとき | 文字の項目は空文字 `""`。日時と、入れ子のオブジェクトは `null`。ID は、指す先が無いときは `null`（例：G5 #121 のグラフで、候補が複数あるときの `center`）。件数は、途中や失敗で数え終わっていないときも `0`（5-7 の `marker_count` など）。文字の項目で `null` になるのは、仮置きの履歴の最初の行の `from_status`（前の状態が無い）だけ（6-2） |
+| 値が無いとき | 文字の項目は空文字 `""`。日時と、入れ子のオブジェクトは `null`。ID は、指す先が無いときは `null`（例：G5 #121 のグラフで、候補が複数あるときの `center`）。件数は、途中や失敗で数え終わっていないときも `0`（5-7 の `marker_count` など）。ただし、次の項目は `null` になる：仮置きの履歴の最初の行の `from_status`（前の状態が無い）、仮置きの `source_commit_sha`・`reconcile_*`・`impact_guide` の中（6-1・6-2）、質問の `decision_spec` の中の `provisional_value`・`context_hash`（7-1・7-5）、5-9 の構造マップ・5-10 の A1 入力・5-11 の参考事例の一部（5-9 と 5-10 では、件数・行番号・配列も `null` になることがある。5-11 では、訂正履歴の配列 `role_correction_history` が、役割を一度も訂正していないと `null`。例の JSON を見る） |
 | 並び順 | 一覧は、決まりが無ければ新しい順（作った日時の降順）。違うものは各 API に書く |
 | ID | 整数（指す先が無いときは `null`。上の「値が無いとき」） |
 | 返す形 | 1件でも一覧でも `{ "data": ... }` で包む（Laravel の API Resource の形）。一覧に添える情報は `meta` に入れる（6-1）。一覧はページ分けしない（数十件の想定） |
@@ -89,7 +91,7 @@
 | 401 | ログインしていない | `{ "message": "Unauthenticated." }` |
 | 403 | メンバーでないプロジェクトを触った | `{ "message": "This action is unauthorized." }` |
 | 404 | 無い ID・無い回答用のリンク | Laravel の既定の文 |
-| 409 | 今の状態ではできない（下の表） | `{ "message": "この質問は、もう送ってあります。" }` など。7-1・7-3・7-4 の一部は `reason` 付き（`{ "message": "...", "reason": "draft_changed" }`。下の表） |
+| 409 | 今の状態ではできない（下の表） | `{ "message": "この質問は、もう送ってあります。" }` など。5-12 と、7-1・7-3・7-4 の一部は `reason` 付き（`{ "message": "...", "reason": "draft_changed" }`。下の表） |
 | 410 | お客様が、もう答えられない質問に回答した（期限切れ・回答済み・取り下げ） | `{ "message": "...", "reason": "expired" }`（8-2） |
 | 419 | CSRF のトークンが合わない・セッションが切れた | Laravel の既定。画面は `GET /sanctum/csrf-cookie` を取り直して1回だけやり直す |
 | 422 | 入力が足りない・形が違う | Laravel の既定の形（下） |
@@ -106,6 +108,7 @@
 |---|---|---|
 | 5-5 取込み | 同じプロジェクトの取込みが `processing` の間に、もう一度取り込んだ | — |
 | 5-8 回答リンクを作り直す | 画面が見ていたリンクが、今のリンクと違う（ほかのメンバーが先に作り直した） | — |
+| 5-12 候補を採用する | 最新の成功した取込みの、今のグラフの候補ではない（取り込み直した後に、前の画面の候補を採用しようとした、など） | `version_mismatch` |
 | 6-4 修正済みにする・取り消す | `fixed` にするとき、仮置きが `answered` ではない。`answered` に戻すとき、仮置きが `fixed` ではない | — |
 | 7-1 AI で作る・7-2 手で書く | 仮置きが `unasked` ではない（もう質問を送った・回答が来た）。7-2 は、同じ仮置きに下書きがもうあるときも | — |
 | 7-1 AI で作る | 画面が見ていた下書きと、今の下書きが違う（下書きがあるかどうかが違う、も含む）。AI は呼ばない | `draft_changed` |
@@ -137,7 +140,7 @@
 
 | 値 | 画面に出す言葉 | 意味 | 次に進むきっかけ |
 |---|---|---|---|
-| `unasked` | 未質問 | 目印はあるが、まだお客様に聞いていない | 質問を送る（7-4） |
+| `unasked` | 未質問 | 仮置きはある（目印がある、または目印なし候補を採用した）が、まだお客様に聞いていない | 質問を送る（7-4） |
 | `asked` | 回答待ち | 質問を送り、回答を待っている | お客様が回答する（8-2） |
 | `answered` | 回答済み・未修正 | 回答は来たが、コードはまだ仮のまま | 開発者が直して「修正済み」にする（6-4）。取込みで直ったと分かれば、サーバが「修正済み」にする（5-5。X2 #44） |
 | `fixed` | 修正済み | 回答どおりにコードを直した | （終わり）。押し間違い・直っていなかったときは、開発者が取り消す（6-4） |
@@ -147,6 +150,7 @@
 | 今の状態 | 出来事 | 次の状態 | `cause` |
 |---|---|---|---|
 | （無し） | 取込みで新しい番号が見つかった | `unasked` | `import` |
+| （無し） | 開発者が目印なし候補を採用した（5-12） | `unasked` | `manual` |
 | `unasked` | 質問を送った（7-4） | `asked` | `question_sent` |
 | `asked` | お客様が回答した（8-2） | `answered` | `answered` |
 | `asked` | 質問を取り下げた（7-6） | `unasked` | `question_withdrawn` |
@@ -154,9 +158,9 @@
 | `answered` | 取込みで、回答の後に仮置きの行が書き換えられ、目印も消えたと分かった（5-5。X2 #44。下の決まり） | `fixed` | `import` |
 | `fixed` | 開発者が「修正済み」を取り消した（6-4） | `answered` | `manual` |
 
-- `cause` は DB 設計（PR #66 §6）の5つ：`import`（取込みで作った・取込みで直ったと分かった）・`question_sent`（送った）・`question_withdrawn`（取り下げた）・`answered`（お客様が回答した）・`manual`（開発者の操作＝修正済みにする・取り消す）。取り下げを `manual` と分けるのは、履歴で取り下げを見分けるため（2026-12-08 の決定）。
+- `cause` は DB 設計（PR #66 §6）の5つ：`import`（取込みで作った・取込みで直ったと分かった）・`question_sent`（送った）・`question_withdrawn`（取り下げた）・`answered`（お客様が回答した）・`manual`（開発者の操作＝修正済みにする・取り消す・候補を採用する）。取り下げを `manual` と分けるのは、履歴で取り下げを見分けるため（2026-12-08 の決定）。
 
-- 取込みで「修正済み」にする決まり（X2 #44。`docs/db.md` §4 の 9）：回答済みの仮置きだけを見る。回答した時より前の最後の取込みのコミットから、今回の取込みのコミットまでの git の差分（GitHub の compare）で、仮置きの行が消された・書き換えられていて、今回の取込みで目印ごと消えた（目印だけ消えた・要確認ではない）ときにする。`changed_by` は空で、`note` に理由が入る。今回の取込みで目印が残っている仮置きの分は、GitHub に聞かない。差分が分からないとき（GitHub に聞けなかった・ファイルの中身の差分が返らなかった・基準のコミットが今の履歴に無い〈force push の後など〉・1 回の取込みで聞く回数の上限を超えた）は、自動では変えない。違っていたら、開発者が 6-4 で取り消す。
+- 取込みで「修正済み」にする決まり（X2 #44。`docs/db.md` §4 の 9）：回答済みの仮置きだけを見る（候補採用の仮置きは、目印の記録が無いので、取込みでは「修正済み」にならない。GitHub に差分を聞く回数には入る）。回答した時より前の最後の取込みのコミットから、今回の取込みのコミットまでの git の差分（GitHub の compare）で、仮置きの行が消された・書き換えられていて、今回の取込みで目印ごと消えた（目印だけ消えた・要確認ではない）ときにする。`changed_by` は空で、`note` に理由が入る。今回の取込みで目印が残っている仮置きの分は、GitHub に聞かない。差分が分からないとき（GitHub に聞けなかった・ファイルの中身の差分が返らなかった・基準のコミットが今の履歴に無い〈force push の後など〉・1 回の取込みで聞く回数の上限を超えた）は、自動では変えない。違っていたら、開発者が 6-4 で取り消す。
 - 質問は1往復で終わる（2026-12-07 の決定）。回答が来た仮置きに、もう一度質問を作ることは MVP ではできない。
 - 1つの仮置きに、終わっていない質問（`draft`・`sent`）は1つまで。
 
@@ -178,6 +182,7 @@
 
 K3 で決めたこと（#31）：
 
+- 候補採用の仮置き（`source_type` が `candidate_adopted`。5-12）には、もともと目印が無いので、`marker_removed`・`marker_only_removed`・`snippet_changed` は付けない。再取込みの結果は `reconcile_status`（6-2）で見る。
 - 「最新」はプロジェクトの最後に成功した取込み。「前回」は、最新より前で、この仮置きの場所が最後に記録された取込み（`docs/marker.md` 6 章）。
 - `marker_removed` は、前回の記録があるときだけ付ける。一度も場所の記録が無い仮置き（警告にだけ出てきた番号）には付けない。
 - `snippet_changed` は、最新の場所の抜粋のハッシュが、前回のどれとも違うときに付ける。前回 2 か所（`duplicate_code`）で今回 1 か所に戻り、残った方が前回のどちらかと同じなら付けない。
@@ -385,7 +390,7 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 返る（200）：例＝[`imports/show.json`](../src/resources/api-examples/imports/show.json)。途中・失敗も同じ形（[`imports/store.json`](../src/resources/api-examples/imports/store.json)）。
 
 - `source_type`：`git`（GitHub の URL から。GitHub API で読んだときも `git`＝DB 設計の `imports.source_type` の値）か `zip`。`source`：URL かファイル名。`commit_sha`：GitHub から読んだコミット。GitHub からコードを読み終えた（zip を受け取って展開した）後に取込みが失敗しても残る（どのコミットで失敗したかが分かるように。K2 #113）。`zip` のときと、GitHub からコードを読み終える（zip を受け取って展開する）前に失敗したとき、時間切れで失敗にしたときは `""`。
-- `marker_count`：その回に見つかった目印の数。`new_kari_count`：その回に初めて見つかった番号（新しく作った仮置き）の数。`fixed_kari_count`：その回に、取込みで「修正済み」になった仮置きの数（後で取り消しても減らない）。途中・失敗は 0。
+- `marker_count`：その回に見つかった目印の数。`new_kari_count`：その回に初めて見つかった番号（新しく作った仮置き）の数。その回の候補を採用した仮置き（5-12）も数えるので、後から増えることがある。`fixed_kari_count`：その回に、取込みで「修正済み」になった仮置きの数（後で取り消しても減らない）。途中・失敗は 0。
 - `warnings`：読み取りの警告（DB の `imports.warnings`）。形は `docs/marker.md`（PR #54）の「警告」と同じ（`type`・`file`・`line`。`code` は、番号が読めた警告にだけ付く）。並びもそのまま（`file` の順・同じファイルの中は `line` の順）。K1 の `invalid_format`・`no_snippet`・`duplicate_code`・`unreadable_file`・`unsupported_file` と、K2 が足す `removal_unclear`（`code`・`file`・`line` 付き）が入る（DB 設計 §4 の 6）。`unsupported_file` は、1 つのファイルで同じ番号につき 1 つだけ入る。この警告だけでは仮置きを作らない（#212）。画面は、プロジェクトの画面に「書式に合わない目印があります」のように出す。
 - `error_message`：失敗した理由（画面にそのまま出す文。DB の `imports.error_message`）。失敗でなければ `""`。
 
@@ -456,13 +461,13 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 開発者が G7 検証済み（`g7_verified: true` かつ `g7_outcome: "candidate"`）の目印なし候補を明示的に採用し、既存の仮置き管理・質問作成経路（`C-xxx` / `source_type: "candidate_adopted"`）へ引き渡す。**自動採用・自動送付は行わない。**
 
 - 権限：プロジェクトのメンバーのみ（`ProjectPolicy::update`）。
-- 送る：`{ "description": "仮置きの説明（必須）", "reason": "採用理由（任意）" }`
+- 送る：`{ "description": "仮置きの説明（必須）", "reason": "採用理由（任意）" }`（どちらも 2,000 字まで。超えると 422）
 - 状態コード：
   - `201`：新規採用（`C-xxx` を採番し、`karis`・`kari_locations`・`graph_kari_links`・履歴を作成。元の `graph_review_candidates` は `overlaps_kari_code` を付与し二重計上を防止）
   - `200`：同一候補の再採用、または再取込み後の別 ID が同一案件・対象版で一意に `adopted_reconciled` と確認できた場合。既存の仮置きを返し、説明・履歴・採用時の証跡を変更しない
   - `409`（`reason: "version_mismatch"`）：最新成功取込みの公開対象グラフ以外の候補
   - `422`：別プロジェクト候補、G7 未検証候補、または `adopted_reconciled` の対応証跡が不足・不一致・複数の場合
-- 6-1（`karis/index`）に `source_type`・`source_candidate_id`・`source_commit_sha`、6-2（`karis/show`）に `source_*`・`reconcile_status` / `reconcile_note` / `reconcile_import_id` / `reconcile_commit_sha`・`impact_guide`（読取り専用、`auto_code_modified: false`）を追加。
+- 6-1（`karis/index`）に `source_type`・`source_candidate_id`・`source_commit_sha`、6-2（`karis/show`）に `source_*`・`reconcile_status` / `reconcile_note` / `reconcile_import_id` / `reconcile_commit_sha`・`impact_guide`（読取り専用、`auto_code_modified: false`）を追加。それぞれの意味は 6-1・6-2 に書く。
 - 5-9（`structure-map`）の各 `candidates[]` に `adopted_kari_id`（未採用は `null`）を追加。
 
 同一の C-001 を追跡する応答例（試験用の値）。[初回採用 30](../src/resources/api-examples/karis/adopt.json) → [60 に変更](../src/resources/api-examples/karis/reconcile1.json) → [60 のまま](../src/resources/api-examples/karis/reconcile2.json) → [90 に変更](../src/resources/api-examples/karis/reconcile3.json)。採用時の `source_candidate_id`・`source_import_id`・`source_commit_sha` は固定。現行版の候補を確認できないとき、候補由来の `impact_guide` は `null`。過去の位置は履歴として扱う。
@@ -473,7 +478,10 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 
 1つの番号（`Q-001`）の目印は、コードの中に1か所だけ（2026-12-07 の決定）。場所は取込みのたびに記録されるので、API は「その仮置きが最後に見つかった取込みの記録」を `locations` で返す。ふつうは1件。同じ番号が2か所以上にあるとき（警告 `duplicate_code`）だけ、2件以上になる。
 
-仮置きは、取込みのときに新しい番号が見つかったら、サーバが自動で作る。画面から仮置きを作る API は無い（2026-12-08 の決定）。
+仮置きの作られ方は2つある。どちらで作ったかは `source_type` に入る（6-1）。
+
+- 目印：取込みのときに新しい番号（`Q-001`）が見つかったら、サーバが自動で作る。目印の番号を画面から作る API は無い（2026-12-08 の決定）。
+- 候補採用：コード構造マップの目印なし候補を、開発者が画面で採用する（5-12）。番号は `C-001` から、サーバが付ける。
 
 ### 6-1. 仮置きの一覧　`GET /api/projects/{project}/karis`
 
@@ -485,23 +493,54 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 | `warning` | `?warning=1` | 警告が1つ以上あるものだけ |
 | `q` | `?q=Q-001` | 番号か説明に、その文字を含むものだけ |
 
-並び順は番号の順（`Q-001`・`Q-002`…）。
+並び順は番号の文字の順。候補採用の `C-001`・`C-002`… が先で、目印の `Q-001`・`Q-002`… が後。
 
 返る（200）：例＝[`karis/index.json`](../src/resources/api-examples/karis/index.json)（サンプルの 10 個）。
 
-- `description`：目印のコメントに書かれた説明（`// KARI(Q-001): 予約できる時間の単位が…` の `:` の後ろ）。取込みのたびに最新に書き換わる。無ければ `""`。
+- `source_type`：仮置きの作られ方。`marker`（目印）か `candidate_adopted`（候補採用）。後から変わらない。取込みの `source_type`（5-7）とは別の物。
+- `source_candidate_id`・`source_commit_sha`：採用した候補の ID と、そのときのコミット。採用したときのまま変わらない。`marker` なら `null`。
+- `description`：目印のコメントに書かれた説明（`// KARI(Q-001): 予約できる時間の単位が…` の `:` の後ろ）。取込みのたびに最新に書き換わる。無ければ `""`。候補採用では、採用するときに入れた説明（5-12）で、取込みでは変わらない。
 - `locations`：場所の記録（`file_path`・`line`・すぐ下の1行の `snippet`）。`line` は、目印の行ではなく、すぐ下のコードの行。`import_id` が最新の取込みより古ければ、今は見つかっていない（前に見つかった場所）。`marker_present` が `false` なら、目印は消えたがコードは同じ場所にある。抜粋のハッシュは、サーバの中で判定に使うだけなので返さない。
+  - 候補採用には目印が無いので、`marker_present` はいつも `false`（消えたという意味ではない）。`line` は候補の式がある行で、`snippet` はその行（「すぐ下の1行」ではない）。最新の取込みで対応を確認できなかったときと、まだ照合していないとき（グラフを作っている途中・作れなかった）は、`import_id` が古いまま残る。そのため、候補採用では、`import_id` が古いだけで「今は見つかっていない」とは決められない。どちらかは 6-2 の `reconcile_import_id` で見分ける（`null` か、最新の成功した取込みより古ければ、まだ照合していない）。
 - 長すぎる値は、保存するときに切り詰める（DB 設計 §4 の 3。K2 #113）：`description`・`snippet` は 65,535 バイト（UTF-8 の文字の途中では切らない）、`file_path` は 1,024 字。
 - `latest_question`：一番新しい質問の `id` と状態。まだ質問を作っていなければ `null`。
-- `meta.next_code`：次に使える番号。画面に「次は Q-011」と出す（番号はアプリが発行しない。開発者か AI が、この番号でコードに目印を書く。2026-12-08 の決定）。
+- `first_seen_at`：初めて見つけた取込みの日時。候補採用では、採用した候補があった取込みの日時（採用した日時は 6-2 の `adopted_at`）。
+- `meta.next_code`：次に使える目印の番号（`C-001` などは数えない。`Q-999` があれば、途中の番号が空いていても `""`）。画面に「次は Q-011」と出す（番号はアプリが発行しない。開発者か AI が、この番号でコードに目印を書く。2026-12-08 の決定）。
 
 ### 6-2. 仮置きの詳細　`GET /api/karis/{kari}`
 
-返る（200）：6-1 の1件分から `latest_question` を除き、`project_id`・`reason`・`alternatives`・`questions`・`history` を足した形。例＝[`karis/show.json`](../src/resources/api-examples/karis/show.json)
+返る（200）：6-1 の1件分から `latest_question` を除き、`project_id`・`reason`・`alternatives`・`questions`・`history`・`source_import_id`・`adopted_at`・`reconcile_status`・`reconcile_note`・`reconcile_import_id`・`reconcile_commit_sha`・`impact_guide` を足した形。例＝[`karis/show.json`](../src/resources/api-examples/karis/show.json)（目印）・[`karis/reconcile1.json`](../src/resources/api-examples/karis/reconcile1.json)（候補採用）
 
-- `reason`：そう仮に決めた理由。`alternatives`：ほかの候補。どちらも文章（文字）で、画面で入力する（6-3）。まだ入れていなければ `""`。AI が質問を作るときの材料になる（7-1）。
+- `reason`：そう仮に決めた理由。`alternatives`：ほかの候補。どちらも文章（文字）で、画面で入力する（6-3）。まだ入れていなければ `""`。候補採用では、採用したときの `reason`（5-12）が最初に入る。外部の AI には送らない（7-1）。直すと、AI の案の下書きは古い扱い（`ai_stale`）になる（6-3）。
 - `questions`：この仮置きについて作った質問（新しい順）。`answered` は回答が来たか。中身は 7-5 で見る。
 - `history`：状態の変わり方（新しい順）。`cause` は2章の表のとおり。開発者が画面で変えたとき（`manual`・`question_sent`・`question_withdrawn`）だけ `changed_by` が入り、`import`・`answered` は `null`。最初の行は `from_status` が `null`。
+- `source_import_id`・`adopted_at`：採用した候補があった取込みと、採用した日時。`marker` なら `null`。
+
+**再取込みの照合（`reconcile_*`）**：候補採用の仮置きを、取込みのたびに、直前に成功した取込みの場所と照らした結果。`marker` の仮置きと、採用してからまだ照合していない仮置きは、4つとも `null`。
+
+| `reconcile_status` | 付くとき |
+|---|---|
+| `matched` | 対応する箇所が1つだけ見つかり、前と同じ |
+| `changed_matched` | 対応する箇所が1つだけ見つかったが、前と違うところがある |
+| `ambiguous_hold` | 対応しそうな箇所が2つ以上あり、1つに決められない |
+| `not_found_hold` | 対応する箇所を確認できない（見つからない、または、直前に成功した取込みで対応を確認できていない） |
+
+- どこまでを「同じ」とするか、保留の後にどう戻すかなどの細かい条件は、#311〜#313 で直す予定なので、ここには書かない。
+- `reconcile_note`：結果の説明。画面にそのまま出す文。
+- `reconcile_import_id`・`reconcile_commit_sha`：最後に照合した取込みと、そのコミット。最新の成功した取込みより古ければ、最新のコードとはまだ照合していない（グラフを作っている途中か、作れなかった）。
+
+**直すときに見る場所の案内（`impact_guide`）**：読み取り専用。読むたびに作り、コードは変えない。
+
+- 全体が `null` になるとき：`marker` は、場所の記録が無いときだけ。候補採用は、最新の成功した取込みで、対応する候補を確認できないとき（`reconcile_status` が `ambiguous_hold`・`not_found_hold` のとき、グラフがまだ無いか作れなかったときなど。`matched`・`changed_matched` でも `null` のことがある）。
+- `origin_symbol`・`origin_value`・`origin_location`：値の元の名前（`self::OPEN_HOUR` のような定数・設定のキー。式に直接書いた値なら、その値。数を変数に入れてから計算に使っているなら、`$yenPerHour` のような変数名）・今の値（文字）・場所（`ファイル:行`）。`marker` の仮置きでは、3つとも `null`。候補採用で `origin_value` が `null` になるのは、主に次の2つ。①定数や設定は見つかったが、中身が数や文字でない式（`env(...)` や `60 * 24` など）のとき（`origin_location` は、その定数や設定を書いた行）。②定数や設定が見つからないとき（`origin_location` は、値を使っている行。変数に入れてから使っているなら、変数に入れた行）。
+- `use_location`：その値を使っている場所（`ファイル:行`）。`locations` の先頭の1件。
+- `comparison_expression`：候補採用なら、その値を使っている比較か計算の式。`marker` なら、`locations` の `snippet` と同じ1行。
+- `enclosing_node`：その場所を含む関数などの名前。コード構造グラフのノードに結び付けられていなければ `null`。当てはまるノードが複数あるとき（6-5 の `ambiguous`）は、そのうちの1つ（全部は 6-5 で見る）。
+- `related_callers`・`related_callees`：それを直接呼んでいる物・それが直接呼んでいる物の名前。無ければ `[]`。
+- `answer_summary`：一番新しい回答（選んだ選択肢の文と自由記述を、空白でつないだ物。短くはしない）。回答が無ければ `null`。
+- `auto_code_modified` はいつも `false`。`note` はいつも同じ案内の文。
+
+`fixed` になっても、`reconcile_*` と `impact_guide` の返し方は変わらない（`fixed` を理由に `null` にはしない）。`marker` の `impact_guide` は、最後に見つかった場所の記録から作るので、直す前のコードを指すことがある。候補採用は、`fixed` の後も取込みのたびに照合が続く（仮置きの `status` は変わらない）。取込みで自動で `fixed` になることは無いので、6-4 で変える。
 
 ### 6-3. 理由とほかの候補を直す　`PATCH /api/karis/{kari}`
 
@@ -513,7 +552,7 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
 }
 ```
 
-返る（200）：6-2 の形。番号（`code`）と説明（`description`）は、コードの目印から読み取る物なので、この API では直せない。
+返る（200）：6-2 の形。番号（`code`）と説明（`description`）は、この API では直せない（目印の仮置きは、コードから読み取る物。候補採用の仮置きは、採用したときに決まる）。
 
 - AI の案の下書きがある仮置きで理由・ほかの候補を直すと、その下書きの `ai_stale` が `true` になる（7-5）。
 
@@ -631,7 +670,7 @@ AI で作れなかったとき（503）：例＝[`questions/generate-failed.json
   - `not_configured`：AI の設定（`AI_PROVIDER`・`AI_MODEL`・`AI_API_KEY`）がそろっていない。外へは送らない。
   - `invalid_input`：送る説明かコードの 1 行が空・見えない文字だけ・コードが 2 行以上、または場所を 1 つに選べない。外へは送らない。`ai_requests.input_hash` は空にする。
     - 送る 1 行は、その仮置きが最後に見つかった取込み（`succeeded` だけ）の場所から取る。取り込み直して見つからなくなった仮置きは、前に見つかった取込みの 1 行になる。
-    - その取込みに場所が 2 か所以上あるとき・目印だけが消えているとき・場所が無いときは、選べないとする（どれか 1 つを選ぶことはしない）。このときは、AI の設定が無くても `not_configured` ではなくこの値になる。
+    - その取込みに場所が 2 か所以上あるとき・目印だけが消えているとき（候補採用は当たらない）・場所が無いときは、選べないとする（どれか 1 つを選ぶことはしない）。このときは、AI の設定が無くても `not_configured` ではなくこの値になる。
   - `budget_exceeded`：次の 3 つのどれかの回数が上限に達した。プロジェクトごとの月（`AI_MONTHLY_LIMIT`。既定 100）、利用者ごとの 1 日（`AI_DAILY_LIMIT_PER_USER`。既定 20）、アプリ全体の 1 日（`AI_DAILY_LIMIT`。既定 90）。月も日も日本時間で区切る。1 日の分は、AI に送った回数をキャッシュで数える（失敗した返事も 1 回。送らずに終わった分は数えない）。月の分で数えるのは `ai_requests` のうち `not_configured`・`invalid_input`・`budget_exceeded` 以外の行と、AI の返事を待っている頼み。外へは送らない。
   - `timeout`：`AI_TIMEOUT_SECONDS`（既定 30 秒）待っても返事が来ない。
   - `provider_error`：AI の API につながらない・エラーを返した・返事に本文がない。理由（「HTTP 401」などの番号）は、`ai_requests` ではなくアプリのログに warning で残す（#194）。401 はキー、404 はモデル名、429 は使いすぎ。
@@ -699,7 +738,7 @@ AI を使わずに下書きを作る。
 3. 仮置きが `unasked` でない → 409（`reason` なし。下書きがある間は `unasked` のままのはずだが、念のため確かめる）
 4. `draft_version` が今の下書きの値と違う → 409（`reason` が `draft_changed`）
 5. `body` が空 → 422
-6. `ai_stale` が `true` で、`accept_stale` が `true` でない → 409（`reason` が `ai_stale`）
+6. `requires_regeneration` が `true`、または `ai_stale` が `true` で、`accept_stale` が `true` でない → 409（`reason` が `ai_stale`）
 
 取込み（K2・#113）も、反映するときに、そのプロジェクトの仮置きの行を最初にロックする。場所の行を足すことと、取込みを `succeeded` にすることは同じトランザクションで行い、指紋は `succeeded` の取込みの場所だけから作る。そのため、比べてから送るまでの間に、取込みが仮置きの情報を変えることはない（7-1 の 5〜7 も同じ）。取込みは質問の行をロックしないので、仮置き→質問の順とぶつからない。
 
@@ -728,6 +767,15 @@ AI を使わずに下書きを作る。
   - 入れない物：`dev_note`（お客様に見せない・7-1 でも残すため）。手で書いた下書きの、仮置きの情報（`ai_stale` がいつも `false` なので、比べる意味がないため）。
   - 番号ではないので、大小は比べない。前と同じ中身に戻れば、前と同じ値に戻る。DB に列は足さない（返すたびに中身から作る）。
   - 画面は、仮置きの情報を直した（6-3）後と、取り込み直した後に、7-5 を呼び直す（AI の案の下書きは、値が変わるため）。
+- **PR-D 拡張（`AI_PROMPT_MODE=structured` 時のみオプトイン。既定は `v1`）**：
+  - 最新成功取込み・公開runの採用証跡が一意で、業務対象と決定事項を特定できる中立文は、文書なしでも質問対象にできる。採用判断は `decision_spec.adopted` とし、根拠状態は `insufficient_evidence` のまま。曖昧・旧版・照合不能は開発者確認。[抑止例](../src/resources/api-examples/questions/generate-suppressed.json)
+  - 構造化案の版には値・根拠・取込み・公開run等の指紋を含む。生成中の変更は409。根拠変更や後続の質問抑止で `requires_regeneration: true` の場合は7-4で `accept_stale` を指定しても409。理由だけの変更とv1は従来の再確認を維持。
+  - 外部利用枠は両方式共通で既定月100回/案件、日20回/人・90回/全体（日本時間）。直接生成・事前抑止は消費なし。v3.1は固定語彙による業務条件と確認方法を送る。実案件の外部送信・課金・本番運用は未承認。
+  - 7-1 `POST /api/karis/{kari}/questions/generate` は任意の `decision_overrides`（`subject` / `decision_item` / `unit` / `scope`）を受け付ける。
+  - `AI_PROMPT_MODE=v1`（既定）の外部送信範囲（`description`・`snippet` の 2 項目）および月次上限は変更しない。
+  - `AI_PROMPT_MODE=structured` では Decision Spec を構築し、単純な未決事項（単位あり）は直接生成（`generation_source: "decision_direct_template"`・`external_ai_called: false`・月次上限非消費）、複雑・相反・単位不明（`unit === ""`）は軽量 AI `v3.1`（`ai_v3_1`）、上記例外以外の根拠不足（`insufficient_evidence`）・正式合意済み（`formal_agreed`）・技術パラメータ（`technical_non_spec`）は顧客質問を作らず `200` / `ai_status: "no_question"`（開発者確認）を返す。
+  - 既存の AI 下書きがある仮置きに対して後続で `no_question` が返った場合、再確認前の送信を `ai_stale: true`（7-4 で `409 ai_stale`）として抑止する。手書き下書き（`manual`）の `ai_stale` は常に `false` のまま維持する。
+  - 7-5 の応答に `generation_source`（`manual` / `decision_direct_template` / `ai_v1` / `ai_v2` / `ai_v3_1`）・`external_ai_called`・`generation_provider`・`generation_prompt_version`・`decision_spec` を追加（API 契約拡張）。
 - 回答リンクは返さない（5-3 で見る）。
 
 ### 7-6. 質問を取り下げる　`POST /api/questions/{question}/close`
@@ -853,6 +901,7 @@ AI を使わずに下書きを作る。
 | 2026-12-20 | PR #162 の担当D（ryo-tanaka-phys）の Approve に書かれた補足を入れた。7-5 と 9章の「上下が入れ替わっただけで指紋が変わる」に、変わる条件を書いた。変わるのは、入れ替わった 2 か所のコードの 1 行（`snippet`）が違うとき（補足のとおり）と、入れ替わりでいちばん上の目印が変わり、その説明が前と違うとき（仮置きの説明は、取り込みのたびにいちばん上の目印の説明で上書きされるため）の 2 つ。API の形は変えない |
 | 2026-12-21 | A1 #178 で、7-1 の `ai_status` の 6 つの値を決め、それぞれになる場合を書いた（未決を外した）。9章の「失敗の理由の値」を外した |
 | 2026-12-21 | A2 #134 で、7-1 の外部の AI に送るコードの 1 行の選び方を決めた。1 つに選べないときは、AI を呼ばずに `invalid_input` で記録して 503 を返す。9章の行は、指紋の話だけにした。API の形は変えない |
+| 2026-12-24 | PR-D（Decision Spec・軽量生成 v3.1）として、7-1 の `decision_overrides`・`no_question` 応答と、7-5 の `generation_source` / `external_ai_called` / `generation_provider` / `generation_prompt_version` / `decision_spec` を追記（`AI_PROMPT_MODE=v1` が既定、`structured` は明示オプトイン） |
 | 2026-12-23 | PR #218 のレビュー対応として、5-9（`GET /api/projects/{project}/structure-map`）と例 JSON（`projects/structure-map.json`・`projects/structure-map-not-imported.json`）を追加。`location_id` 区別、`FUNCTION` 表示、G8 逆方向 `CALLS` 影響可能性（`call_direction` / `impact_direction` 分離）、未リンク比較候補の位置づけ（新規仮置き確定ではない）を実装と同期 |
 | 2026-12-24 | #231（#219 のサブ Issue）で、お客様用の回答リンクを、質問ごとからプロジェクトに 1 つへ変えた。5-3 に `answer_url` を、5-8 に作り直す API を足し、8-1 は答えられる質問の一覧、8-2 は `POST /api/answer/{token}/questions/{question}` にした。12/07 の「回答したらリンクは使えない」と 12/08 の「リンクは送ったときの返事でだけ見せる」を変えた。質問の期限（14 日）と、1 つの質問に 1 回だけ答えられることは変えていない |
 | 2026-12-24 | #233（#219 のサブ Issue）で、回答ページを付箋のボードにした。8-1 に `gone_questions` を足した（画面に出していた質問が一覧から消えたとき、付箋に理由を出すため）。8-2 の両方空の 422 の文を、画面の欄の名前（「その他・補足」・「ご回答」）に合わせた |
@@ -865,3 +914,4 @@ AI を使わずに下書きを作る。
 | 2026-12-29 | #232（#219 のサブ Issue）で、7-4 の返事から `answer_url` を外した（回答リンクは 5-3 で見る）。リンクがまだ無いプロジェクトのリンクは、5-3 を呼んだときだけ作る。5-8 は、画面が見ていたリンク（`answer_url`）を送る形にし、今のリンクと違えば 409 にした |
 | 2026-12-29 | 5-5〜5-7 の取込みの結果に、`fixed_kari_count`（その回に「修正済み」になった仮置きの数）を足した |
 | 2026-12-29 | #287（#219 のサブ Issue）で、回答ページを、付箋のボードから、期限ごとの一覧で答える形に変えた（8 章の画面の説明）。API は変えていない |
+| 2027-01-02 | #228 で入った候補採用の仮置きに、6章を合わせた。6-1・6-2 に `source_*`・`adopted_at`・`reconcile_*`・`impact_guide` の意味と `null` になるときを書き、仮置きの作られ方・並び順・2章の状態と警告・1章の「値が無いとき」と 409 の表・5-7 と 7-1 を直した。API は変えていない |

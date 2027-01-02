@@ -41,6 +41,7 @@ const emit = defineEmits(['saved', 'found', 'sent', 'send-failed', 'regenerate',
 
 // 入力欄。選択肢は、並べた順にサーバが A・B・C… を振る（7-2）
 const form = reactive({ body: '', dev_note: '', options: [] });
+const decisionEdit = reactive({ subject: '', decision_item: '', unit: '', scope: '' });
 let nextKey = 0;
 // 入力欄に最後に入れた、サーバのメモ。今の欄と同じなら、この画面ではメモを直していない
 let loadedNote = '';
@@ -50,6 +51,38 @@ function toForm(question) {
     loadedNote = question?.dev_note ?? '';
     form.dev_note = loadedNote;
     form.options = (question?.options ?? []).map((option) => ({ key: nextKey++, body: option.body }));
+    const ds = question?.decision_spec;
+    decisionEdit.subject = ds?.subject ?? '';
+    decisionEdit.decision_item = ds?.decision_item ?? '';
+    decisionEdit.unit = ds?.unit ?? '';
+    decisionEdit.scope = Array.isArray(ds?.scope) ? ds.scope.join(', ') : '';
+}
+
+const sourceMeta = computed(() => {
+    const src = props.question?.generation_source ?? 'manual';
+    if (src === 'decision_direct_template') {
+        return { label: '直接生成（AI不使用・利用枠0）', cls: 'bg-teal-50 text-teal-900 ring-teal-300' };
+    }
+    if (src === 'ai_v3_1') {
+        return { label: `AI生成（v3.1・${props.question?.generation_provider || 'external'}）`, cls: 'bg-indigo-50 text-indigo-900 ring-indigo-300' };
+    }
+    if (src === 'ai_v2' || src === 'ai_v1') {
+        return { label: `AI生成（${src}・${props.question?.generation_provider || 'external'}）`, cls: 'bg-indigo-50 text-indigo-900 ring-indigo-300' };
+    }
+    return { label: '手書き下書き', cls: 'bg-gray-100 text-gray-800 ring-gray-300' };
+});
+
+function emitRegenerateWithDecision() {
+    const scope = decisionEdit.scope
+        .split(/[,、]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    emit('regenerate', {
+        subject: decisionEdit.subject.trim(),
+        decision_item: decisionEdit.decision_item.trim(),
+        unit: decisionEdit.unit.trim(),
+        scope,
+    });
 }
 
 function noteChanged() {
@@ -441,6 +474,10 @@ async function send() {
             // 保存を待つ間にほかの画面へ移っていたら、窓を出さずに、追加するのをやめる（移った先の画面に、前の仮置きの窓を出さないため）。
             // 下書きは保存してあり、戻ると「仮置きの情報が変わりました」が出る
             let acceptStale = false;
+            if (question.requires_regeneration) {
+                errorText.value = '最新の根拠で質問案を作り直してください。';
+                return;
+            }
             if (question.ai_stale) {
                 if (tellIfLeft('仮置きの情報が変わったため、質問を回答ページに追加していません。')) {
                     return;
@@ -492,6 +529,85 @@ const inputClass = 'mt-1.5 block w-full rounded border-0 px-3 py-2 text-sm ring-
         novalidate
         @submit.prevent="saveDraft"
     >
+        <div
+            v-if="question"
+            class="flex flex-wrap items-center gap-2 text-xs"
+        >
+            <span
+                class="rounded px-2 py-0.5 font-semibold ring-1"
+                :class="sourceMeta.cls"
+            >
+                出典: {{ sourceMeta.label }}
+            </span>
+            <span
+                v-if="question.external_ai_called === false"
+                class="text-gray-600"
+            >
+                外部AI呼出し: なし
+            </span>
+        </div>
+
+        <div
+            v-if="question?.decision_spec"
+            class="space-y-2 rounded bg-teal-50/70 p-3 text-xs ring-1 ring-teal-200"
+        >
+            <p class="font-semibold text-teal-950">
+                決定事項（開発者確認・修正可）
+            </p>
+            <p>{{ question.decision_spec.route_reason }}</p>
+            <div class="grid gap-2 sm:grid-cols-2">
+                <label class="block">
+                    <span class="font-medium text-gray-700">質問対象</span>
+                    <input
+                        v-model="decisionEdit.subject"
+                        type="text"
+                        class="mt-0.5 block w-full rounded border-0 bg-white px-2 py-1 text-xs ring-1 ring-inset ring-teal-300"
+                        :disabled="locked"
+                    >
+                </label>
+                <label class="block">
+                    <span class="font-medium text-gray-700">決める値・条件</span>
+                    <input
+                        v-model="decisionEdit.decision_item"
+                        type="text"
+                        class="mt-0.5 block w-full rounded border-0 bg-white px-2 py-1 text-xs ring-1 ring-inset ring-teal-300"
+                        :disabled="locked"
+                    >
+                </label>
+                <label class="block">
+                    <span class="font-medium text-gray-700">単位</span>
+                    <input
+                        v-model="decisionEdit.unit"
+                        type="text"
+                        class="mt-0.5 block w-full rounded border-0 bg-white px-2 py-1 text-xs ring-1 ring-inset ring-teal-300"
+                        :disabled="locked"
+                    >
+                </label>
+                <label class="block">
+                    <span class="font-medium text-gray-700">対象範囲（カンマ区切り）</span>
+                    <input
+                        v-model="decisionEdit.scope"
+                        type="text"
+                        class="mt-0.5 block w-full rounded border-0 bg-white px-2 py-1 text-xs ring-1 ring-inset ring-teal-300"
+                        :disabled="locked"
+                    >
+                </label>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] text-gray-600">
+                    反映先（非送信）: <code>{{ question.decision_spec.internal_binding?.file }}:{{ question.decision_spec.internal_binding?.start_line }}</code>
+                </span>
+                <BaseButton
+                    variant="secondary"
+                    :loading="generating"
+                    :disabled="locked"
+                    @click="emitRegenerateWithDecision"
+                >
+                    決定事項を反映して再生成
+                </BaseButton>
+            </div>
+        </div>
+
         <div
             v-if="question?.ai_stale"
             class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-300"

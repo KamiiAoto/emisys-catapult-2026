@@ -21,11 +21,23 @@ final readonly class KariInput
         public ?QuestionGenerationInput $toAi,
     ) {}
 
-    public static function read(Kari $kari): self
+    public static function read(Kari $kari, bool $structured = false): self
     {
         $locations = KariInputHash::locations($kari);
 
-        return new self(KariInputHash::from($kari, $locations), self::toAi($kari, $locations));
+        $hash = KariInputHash::from($kari, $locations);
+        $input = self::toAi($kari, $locations);
+        if ($structured && $input === null && $kari->source_type === Kari::SOURCE_CANDIDATE_ADOPTED) {
+            // 採用証跡を一意に復元できない。構造化生成器の開発者確認へ渡す。
+            return new self($hash, new QuestionGenerationInput($kari->description ?? '', ''));
+        }
+        if ($structured && $input !== null) {
+            $resolved = KariStructuredInputResolver::resolve($kari, $input);
+            $input = new QuestionGenerationInput($input->description, $input->snippet, $resolved);
+            $hash = hash('sha256', $hash.($resolved['context_hash'] ?? 'unresolved'));
+        }
+
+        return new self($hash, $input);
     }
 
     /**
