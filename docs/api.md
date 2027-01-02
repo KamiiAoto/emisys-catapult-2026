@@ -699,7 +699,7 @@ AI を使わずに下書きを作る。
 3. 仮置きが `unasked` でない → 409（`reason` なし。下書きがある間は `unasked` のままのはずだが、念のため確かめる）
 4. `draft_version` が今の下書きの値と違う → 409（`reason` が `draft_changed`）
 5. `body` が空 → 422
-6. `ai_stale` が `true` で、`accept_stale` が `true` でない → 409（`reason` が `ai_stale`）
+6. `requires_regeneration` が `true`、または `ai_stale` が `true` で、`accept_stale` が `true` でない → 409（`reason` が `ai_stale`）
 
 取込み（K2・#113）も、反映するときに、そのプロジェクトの仮置きの行を最初にロックする。場所の行を足すことと、取込みを `succeeded` にすることは同じトランザクションで行い、指紋は `succeeded` の取込みの場所だけから作る。そのため、比べてから送るまでの間に、取込みが仮置きの情報を変えることはない（7-1 の 5〜7 も同じ）。取込みは質問の行をロックしないので、仮置き→質問の順とぶつからない。
 
@@ -728,6 +728,15 @@ AI を使わずに下書きを作る。
   - 入れない物：`dev_note`（お客様に見せない・7-1 でも残すため）。手で書いた下書きの、仮置きの情報（`ai_stale` がいつも `false` なので、比べる意味がないため）。
   - 番号ではないので、大小は比べない。前と同じ中身に戻れば、前と同じ値に戻る。DB に列は足さない（返すたびに中身から作る）。
   - 画面は、仮置きの情報を直した（6-3）後と、取り込み直した後に、7-5 を呼び直す（AI の案の下書きは、値が変わるため）。
+- **PR-D 拡張（`AI_PROMPT_MODE=structured` 時のみオプトイン。既定は `v1`）**：
+  - 最新成功取込み・公開runの採用証跡が一意で、業務対象と決定事項を特定できる中立文は、文書なしでも質問対象にできる。採用判断は `decision_spec.adopted` とし、根拠状態は `insufficient_evidence` のまま。曖昧・旧版・照合不能は開発者確認。[抑止例](../src/resources/api-examples/questions/generate-suppressed.json)
+  - 構造化案の版には値・根拠・取込み・公開run等の指紋を含む。生成中の変更は409。根拠変更や後続の質問抑止で `requires_regeneration: true` の場合は7-4で `accept_stale` を指定しても409。理由だけの変更とv1は従来の再確認を維持。
+  - 外部利用枠は両方式共通で既定月100回/案件、日20回/人・90回/全体（日本時間）。直接生成・事前抑止は消費なし。v3.1は固定語彙による業務条件と確認方法を送る。実案件の外部送信・課金・本番運用は未承認。
+  - 7-1 `POST /api/karis/{kari}/questions/generate` は任意の `decision_overrides`（`subject` / `decision_item` / `unit` / `scope`）を受け付ける。
+  - `AI_PROMPT_MODE=v1`（既定）の外部送信範囲（`description`・`snippet` の 2 項目）および月次上限は変更しない。
+  - `AI_PROMPT_MODE=structured` では Decision Spec を構築し、単純な未決事項（単位あり）は直接生成（`generation_source: "decision_direct_template"`・`external_ai_called: false`・月次上限非消費）、複雑・相反・単位不明（`unit === ""`）は軽量 AI `v3.1`（`ai_v3_1`）、上記例外以外の根拠不足（`insufficient_evidence`）・正式合意済み（`formal_agreed`）・技術パラメータ（`technical_non_spec`）は顧客質問を作らず `200` / `ai_status: "no_question"`（開発者確認）を返す。
+  - 既存の AI 下書きがある仮置きに対して後続で `no_question` が返った場合、再確認前の送信を `ai_stale: true`（7-4 で `409 ai_stale`）として抑止する。手書き下書き（`manual`）の `ai_stale` は常に `false` のまま維持する。
+  - 7-5 の応答に `generation_source`（`manual` / `decision_direct_template` / `ai_v1` / `ai_v2` / `ai_v3_1`）・`external_ai_called`・`generation_provider`・`generation_prompt_version`・`decision_spec` を追加（API 契約拡張）。
 - 回答リンクは返さない（5-3 で見る）。
 
 ### 7-6. 質問を取り下げる　`POST /api/questions/{question}/close`
@@ -853,6 +862,7 @@ AI を使わずに下書きを作る。
 | 2026-12-20 | PR #162 の担当D（ryo-tanaka-phys）の Approve に書かれた補足を入れた。7-5 と 9章の「上下が入れ替わっただけで指紋が変わる」に、変わる条件を書いた。変わるのは、入れ替わった 2 か所のコードの 1 行（`snippet`）が違うとき（補足のとおり）と、入れ替わりでいちばん上の目印が変わり、その説明が前と違うとき（仮置きの説明は、取り込みのたびにいちばん上の目印の説明で上書きされるため）の 2 つ。API の形は変えない |
 | 2026-12-21 | A1 #178 で、7-1 の `ai_status` の 6 つの値を決め、それぞれになる場合を書いた（未決を外した）。9章の「失敗の理由の値」を外した |
 | 2026-12-21 | A2 #134 で、7-1 の外部の AI に送るコードの 1 行の選び方を決めた。1 つに選べないときは、AI を呼ばずに `invalid_input` で記録して 503 を返す。9章の行は、指紋の話だけにした。API の形は変えない |
+| 2026-12-24 | PR-D（Decision Spec・軽量生成 v3.1）として、7-1 の `decision_overrides`・`no_question` 応答と、7-5 の `generation_source` / `external_ai_called` / `generation_provider` / `generation_prompt_version` / `decision_spec` を追記（`AI_PROMPT_MODE=v1` が既定、`structured` は明示オプトイン） |
 | 2026-12-23 | PR #218 のレビュー対応として、5-9（`GET /api/projects/{project}/structure-map`）と例 JSON（`projects/structure-map.json`・`projects/structure-map-not-imported.json`）を追加。`location_id` 区別、`FUNCTION` 表示、G8 逆方向 `CALLS` 影響可能性（`call_direction` / `impact_direction` 分離）、未リンク比較候補の位置づけ（新規仮置き確定ではない）を実装と同期 |
 | 2026-12-24 | #231（#219 のサブ Issue）で、お客様用の回答リンクを、質問ごとからプロジェクトに 1 つへ変えた。5-3 に `answer_url` を、5-8 に作り直す API を足し、8-1 は答えられる質問の一覧、8-2 は `POST /api/answer/{token}/questions/{question}` にした。12/07 の「回答したらリンクは使えない」と 12/08 の「リンクは送ったときの返事でだけ見せる」を変えた。質問の期限（14 日）と、1 つの質問に 1 回だけ答えられることは変えていない |
 | 2026-12-24 | #233（#219 のサブ Issue）で、回答ページを付箋のボードにした。8-1 に `gone_questions` を足した（画面に出していた質問が一覧から消えたとき、付箋に理由を出すため）。8-2 の両方空の 422 の文を、画面の欄の名前（「その他・補足」・「ご回答」）に合わせた |
