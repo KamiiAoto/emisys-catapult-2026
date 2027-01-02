@@ -58,7 +58,7 @@ class KariDetailResource extends JsonResource
                 'body' => $question->body ?? '',
                 'created_at' => $question->created_at?->toIso8601String(),
             ])->all(),
-            // 新しい順。最初の行は from_status が null（文字の項目で null になるのはここだけ。API 仕様 1 章）
+            // 新しい順。最初の行は from_status が null（null になる項目は API 仕様 1 章）
             'history' => $kari->statusHistories->map(fn (KariStatusHistory $history) => [
                 'id' => $history->id,
                 'from_status' => $history->from_status?->value,
