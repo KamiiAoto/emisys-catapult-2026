@@ -9,9 +9,12 @@ use App\MosaicCode\Graph\SnapshotId;
 use InvalidArgumentException;
 use PhpParser\Error as PhpParserError;
 use PhpParser\Node;
+use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\BinaryOp;
 use PhpParser\Node\Expr\BinaryOp\Mul;
+use PhpParser\Node\Expr\New_;
+use PhpParser\Node\Expr\Throw_;
 use PhpParser\Node\Expr\UnaryMinus;
 use PhpParser\Node\Expr\UnaryPlus;
 use PhpParser\Node\Scalar\Float_;
@@ -19,8 +22,9 @@ use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassConst;
+use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Enum_;
-use PhpParser\Node\Stmt\If_;
+use PhpParser\Node\Stmt\Function_;
 use PhpParser\Node\Stmt\Interface_;
 use PhpParser\Node\Stmt\Namespace_;
 use PhpParser\Node\Stmt\Return_;
@@ -118,7 +122,7 @@ final readonly class ComparisonCandidate
         $this->side = $side;
         $this->contentSha256 = GraphInput::sha256Hex($contentSha256, 'contentSha256');
         if ($originExpressionFingerprint !== null
-            && preg_match('/\Aorigin_expression_v1:[a-f0-9]{64}\z/D', $originExpressionFingerprint) !== 1) {
+            && preg_match('/\Aorigin_expression_v(?:1|2):[a-f0-9]{64}\z/D', $originExpressionFingerprint) !== 1) {
             throw new InvalidArgumentException('Invalid originExpressionFingerprint.');
         }
         $this->isCandidateOnly = true;
@@ -154,16 +158,19 @@ final readonly class ComparisonCandidate
         );
     }
 
-    public static function classConstantExpressionFingerprint(Expr $expression): ?string
+    public static function classConstantExpressionFingerprint(Expr $expression): string
     {
         $canonical = self::canonicalNumericOriginExpression($expression);
-        if ($canonical === null) {
-            return null;
+        if ($canonical !== null) {
+            return 'origin_expression_v1:'.hash(
+                'sha256',
+                json_encode($canonical, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+            );
         }
 
-        return 'origin_expression_v1:'.hash(
+        return 'origin_expression_v2:'.hash(
             'sha256',
-            json_encode($canonical, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+            json_encode(self::canonicalExpressionValue($expression, -1, []), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
         );
     }
 
@@ -331,7 +338,6 @@ final readonly class ComparisonCandidate
 
         $finder = new NodeFinder;
         $comparisons = $finder->findInstanceOf($statements, BinaryOp::class);
-        $ifs = $finder->findInstanceOf($statements, If_::class);
         foreach ($literalCandidates as $index => $candidate) {
             if ($candidate->literalComparisonShape() === null) {
                 continue;
@@ -357,22 +363,24 @@ final readonly class ComparisonCandidate
             }
 
             $match = $matchingComparisons[0];
-            $matchingIfs = [];
-            foreach ($ifs as $if) {
-                foreach ($finder->findInstanceOf($if->cond, BinaryOp::class) as $conditionComparison) {
-                    if ($conditionComparison === $match['comparison']) {
-                        $matchingIfs[] = $if;
-
-                        break;
-                    }
+            $scopeNode = null;
+            $scopeSpan = -1;
+            $scopeNodes = array_merge(
+                $finder->findInstanceOf($statements, Function_::class),
+                $finder->findInstanceOf($statements, ClassMethod::class),
+            );
+            foreach ($scopeNodes as $scope) {
+                $scopeStart = $scope->getStartFilePos();
+                $scopeEnd = $scope->getEndFilePos();
+                $scopeLength = $scopeEnd - $scopeStart;
+                if ($scopeStart <= $candidate->startOffset && $scopeEnd >= $candidate->endOffset && $scopeLength > $scopeSpan) {
+                    $scopeNode = $scope;
+                    $scopeSpan = $scopeLength;
                 }
             }
-            if (count($matchingIfs) !== 1) {
-                continue;
-            }
 
-            $shape = self::canonicalExpressionValue(
-                $matchingIfs[0],
+            $shape = self::canonicalControlFlowValue(
+                $scopeNode ?? $statements,
                 spl_object_id($match['literal']),
                 $match['descriptor'],
             );
@@ -383,6 +391,56 @@ final readonly class ComparisonCandidate
         }
 
         return $fingerprints;
+    }
+
+    private static function canonicalControlFlowValue(
+        mixed $value,
+        int $literalObjectId,
+        array $descriptor,
+        ?int $exceptionMessageObjectId = null,
+    ): mixed {
+        if ($value instanceof Node) {
+            if (spl_object_id($value) === $literalObjectId) {
+                return ['literal' => $descriptor];
+            }
+            if ($exceptionMessageObjectId !== null && spl_object_id($value) === $exceptionMessageObjectId) {
+                return ['exception_message' => 'string'];
+            }
+
+            if ($value instanceof Throw_ && $value->expr instanceof New_) {
+                $firstArgument = $value->expr->args[0] ?? null;
+                if ($firstArgument instanceof Arg && $firstArgument->value instanceof String_) {
+                    $exceptionMessageObjectId = spl_object_id($firstArgument->value);
+                }
+            }
+
+            $subNodes = [];
+            foreach ($value->getSubNodeNames() as $name) {
+                $subNodes[$name] = self::canonicalControlFlowValue(
+                    $value->$name,
+                    $literalObjectId,
+                    $descriptor,
+                    $exceptionMessageObjectId,
+                );
+            }
+
+            return ['node' => $value->getType(), 'subnodes' => $subNodes];
+        }
+
+        if (is_array($value)) {
+            $items = [];
+            foreach ($value as $key => $item) {
+                $items[$key] = self::canonicalControlFlowValue($item, $literalObjectId, $descriptor, $exceptionMessageObjectId);
+            }
+
+            return $items;
+        }
+
+        if (is_string($value) && preg_match('//u', $value) !== 1) {
+            return ['binary_base64' => base64_encode($value)];
+        }
+
+        return is_scalar($value) || $value === null ? $value : get_debug_type($value);
     }
 
     public static function storedLiteralComparisonShape(
@@ -483,6 +541,10 @@ final readonly class ComparisonCandidate
             }
 
             return $items;
+        }
+
+        if (is_string($value) && preg_match('//u', $value) !== 1) {
+            return ['binary_base64' => base64_encode($value)];
         }
 
         return is_scalar($value) || $value === null ? $value : get_debug_type($value);

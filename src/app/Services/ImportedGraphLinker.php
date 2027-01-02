@@ -706,7 +706,8 @@ final readonly class ImportedGraphLinker
                 $previousExpressionFingerprint = $prevCand->getAttribute('origin_expression_fingerprint');
                 $previousScope = $prevCand->enclosing_scope;
                 $previousOriginFile = $prevCand->origin_file;
-                if (! $this->isSupportedOriginExpressionFingerprint($previousExpressionFingerprint)
+                if (($previousExpressionFingerprint !== null
+                        && ! $this->isSupportedOriginExpressionFingerprint($previousExpressionFingerprint))
                     || ! is_string($previousScope) || $previousScope === ''
                     || ! is_string($previousOriginFile) || $previousOriginFile === ''
                     || ! is_string($prevCand->origin_symbol) || $prevCand->origin_symbol === ''
@@ -727,7 +728,15 @@ final readonly class ImportedGraphLinker
                         }
                     }
 
-                    if (count($identityMatches) > 1) {
+                    $exactMatches = array_values(array_filter(
+                        $identityMatches,
+                        fn (ComparisonCandidate $candidate): bool => $this->sameExactCandidateOccurrence($prevCand, $candidate),
+                    ));
+                    if (count($exactMatches) === 1) {
+                        $matches = $exactMatches;
+                    } elseif ($previousExpressionFingerprint === null) {
+                        $classConstExpressionEvidenceUnavailable = true;
+                    } elseif (count($identityMatches) > 1) {
                         $matches = $identityMatches;
                     } elseif (count($identityMatches) === 1) {
                         $currentExpressionFingerprint = $this->originExpressionFingerprintForCandidate(
@@ -763,8 +772,9 @@ final readonly class ImportedGraphLinker
                 $newHash = hash('sha256', $newSnippet);
                 $originExpressionChanged = $prevCand->origin_kind === 'class_const'
                     && $this->originExpressionFingerprintForCandidate($m, $originExpressionFingerprintsByPath[$path] ?? [])
-                        !== $prevCand->getAttribute('origin_expression_fingerprint');
-                $changed = ($newSnippet !== $prevCand->snippet)
+                        !== $prevCand->getAttribute('origin_expression_fingerprint')
+                    && ! $this->sameExactCandidateOccurrence($prevCand, $m);
+                $changed = ($prevCand->match_kind !== 'literal_direct' && $newSnippet !== $prevCand->snippet)
                     || $m->originValue !== $prevCand->origin_value
                     || $m->startLine !== $prevCand->start_line
                     || $m->comparisonExpression !== $prevCand->comparison_expression
@@ -851,6 +861,14 @@ final readonly class ImportedGraphLinker
         array $currentContexts,
         array $currentLiteralFingerprints,
     ): array {
+        $previousCandidates = is_array($previousCandidates)
+            ? array_values($previousCandidates)
+            : iterator_to_array($previousCandidates, false);
+        $exactMatch = $this->matchUnchangedLiteralOccurrences($previousCandidate, $previousCandidates, $currentCandidates);
+        if ($exactMatch !== null) {
+            return ['matches' => [$exactMatch], 'ambiguous' => false, 'evidence_unavailable' => false];
+        }
+
         $previousSequence = [];
         $previousTargetIndex = null;
         foreach ($previousCandidates as $candidate) {
@@ -892,9 +910,12 @@ final readonly class ImportedGraphLinker
         }
 
         $currentEntries = array_map(static fn (array $item): array => $item['entry'], $currentSequence);
+        $previousShapes = array_map(static fn (array $entry): string => $entry['shape'], $previousSequence);
+        $currentShapes = array_map(static fn (array $entry): string => $entry['shape'], $currentEntries);
         if (count($previousSequence) !== count($currentEntries)
-            || json_encode($previousSequence, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)
-                !== json_encode($currentEntries, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)) {
+            || $previousShapes !== $currentShapes
+            || json_encode($previousSequence[$previousTargetIndex], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)
+                !== json_encode($currentEntries[$previousTargetIndex] ?? null, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)) {
             return ['matches' => [], 'ambiguous' => false, 'evidence_unavailable' => false];
         }
 
@@ -904,6 +925,103 @@ final readonly class ImportedGraphLinker
         }
 
         return ['matches' => [$candidate], 'ambiguous' => false, 'evidence_unavailable' => false];
+    }
+
+    /**
+     * @param  list<GraphReviewCandidate>  $previousCandidates
+     * @param  list<ComparisonCandidate>  $currentCandidates
+     */
+    private function matchUnchangedLiteralOccurrences(
+        GraphReviewCandidate $previousCandidate,
+        array $previousCandidates,
+        array $currentCandidates,
+    ): ?ComparisonCandidate {
+        $currentScope = array_values(array_filter(
+            $currentCandidates,
+            static fn (ComparisonCandidate $candidate): bool => $candidate->matchKind === 'literal_direct'
+                && $candidate->file === $previousCandidate->file_path
+                && $candidate->enclosingScope === $previousCandidate->enclosing_scope,
+        ));
+        if ($previousCandidates === [] || count($previousCandidates) !== count($currentScope)) {
+            return null;
+        }
+
+        $matchedCurrent = [];
+        $targetMatch = null;
+        foreach ($previousCandidates as $stored) {
+            $fingerprint = $stored->getAttribute('literal_guard_fingerprint');
+            if ($fingerprint !== null
+                && (! is_string($fingerprint) || preg_match('/\Aliteral_guard_v(?:1|2):[a-f0-9]{64}\z/D', $fingerprint) !== 1)) {
+                return null;
+            }
+            $comparisonExpression = $stored->getAttribute('comparison_expression');
+            $scope = $stored->getAttribute('enclosing_scope');
+            $operator = $stored->getAttribute('operator');
+            $side = $stored->getAttribute('side');
+            if (! is_string($comparisonExpression) || trim($comparisonExpression) === ''
+                || ! is_string($scope) || trim($scope) === ''
+                || ! is_string($operator) || trim($operator) === ''
+                || ! in_array($side, ['left', 'right'], true)) {
+                return null;
+            }
+
+            $exactMatches = [];
+            foreach ($currentScope as $index => $current) {
+                if (! isset($matchedCurrent[$index]) && $this->sameExactCandidateOccurrence($stored, $current)) {
+                    $exactMatches[$index] = $current;
+                }
+            }
+            if (count($exactMatches) !== 1) {
+                return null;
+            }
+            $currentIndex = array_key_first($exactMatches);
+            $matchedCurrent[$currentIndex] = true;
+            if ((int) $stored->getKey() === (int) $previousCandidate->getKey()) {
+                $targetMatch = $exactMatches[$currentIndex];
+            }
+        }
+
+        return count($matchedCurrent) === count($currentScope) ? $targetMatch : null;
+    }
+
+    private function sameExactCandidateOccurrence(GraphReviewCandidate $stored, ComparisonCandidate $current): bool
+    {
+        $storedContentSha256 = $stored->getAttribute('content_sha256');
+        if (! is_string($storedContentSha256)
+            || preg_match('/\A[a-f0-9]{64}\z/D', $storedContentSha256) !== 1
+            || ! hash_equals($storedContentSha256, $current->contentSha256)) {
+            return false;
+        }
+
+        $origin = $current->originLocation;
+        $via = $current->viaLocation;
+
+        return $stored->file_path === $current->file
+            && $stored->start_line === $current->startLine
+            && $stored->end_line === $current->endLine
+            && $stored->start_offset === $current->startOffset
+            && $stored->end_offset === $current->endOffset
+            && $stored->match_kind === $current->matchKind
+            && $stored->origin_kind === $current->originKind
+            && $stored->origin_symbol === $current->originSymbol
+            && $stored->origin_value === $current->originValue
+            && $stored->origin_status === $current->originStatus
+            && $stored->origin_file === ($origin['file'] ?? null)
+            && $stored->origin_start_line === ($origin['start_line'] ?? null)
+            && $stored->origin_end_line === ($origin['end_line'] ?? null)
+            && $stored->origin_start_offset === ($origin['start_offset'] ?? null)
+            && $stored->origin_end_offset === ($origin['end_offset'] ?? null)
+            && $stored->origin_content_sha256 === $current->originContentSha256
+            && $stored->via_variable === $current->viaVariable
+            && $stored->via_start_line === ($via['start_line'] ?? null)
+            && $stored->via_end_line === ($via['end_line'] ?? null)
+            && $stored->via_start_offset === ($via['start_offset'] ?? null)
+            && $stored->via_end_offset === ($via['end_offset'] ?? null)
+            && $stored->operator === $current->operator
+            && $stored->side === $current->side
+            && $stored->comparison_expression === $current->comparisonExpression
+            && $stored->enclosing_scope === $current->enclosingScope
+            && $stored->constant_name === $current->constantName;
     }
 
     /** @return array{shape: string, features: array<string, float>, unresolved_relations: list<string>, literal_guard_fingerprint: string}|null */
@@ -928,7 +1046,7 @@ final readonly class ImportedGraphLinker
         if (! is_array($features) || $features === [] || ! is_array($unresolved) || $unresolved !== []
             || ! is_string($canonicalForm) || trim($canonicalForm) === ''
             || ! is_string($literalGuardFingerprint)
-            || preg_match('/^literal_guard_v1:[a-f0-9]{64}$/D', $literalGuardFingerprint) !== 1
+            || preg_match('/^literal_guard_v(?:1|2):[a-f0-9]{64}$/D', $literalGuardFingerprint) !== 1
             || $shape === null) {
             return null;
         }
@@ -979,13 +1097,13 @@ final readonly class ImportedGraphLinker
             return null;
         }
 
-        return 'literal_guard_v1:'.hash('sha256', $contextCanonicalForm."\0".$literalFingerprint);
+        return 'literal_guard_v2:'.hash('sha256', $contextCanonicalForm."\0".$literalFingerprint);
     }
 
     private function isSupportedOriginExpressionFingerprint(mixed $fingerprint): bool
     {
         return is_string($fingerprint)
-            && preg_match('/\Aorigin_expression_v1:[a-f0-9]{64}\z/D', $fingerprint) === 1;
+            && preg_match('/\Aorigin_expression_v(?:1|2):[a-f0-9]{64}\z/D', $fingerprint) === 1;
     }
 
     /** @param array<string, string|null> $fingerprintsByLocation */

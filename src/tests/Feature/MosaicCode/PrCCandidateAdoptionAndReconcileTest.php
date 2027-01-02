@@ -202,7 +202,7 @@ PHP;
         self::assertSame('function:archive_allowed', $oldCandidate->enclosing_scope);
         self::assertArrayHasKey('cond_in_if', $oldCandidate->structural_features_json ?? []);
         self::assertArrayHasKey('effect_guard_return', $oldCandidate->structural_features_json ?? []);
-        self::assertMatchesRegularExpression('/^literal_guard_v1:[a-f0-9]{64}$/D', (string) $oldCandidate->literal_guard_fingerprint);
+        self::assertMatchesRegularExpression('/^literal_guard_v2:[a-f0-9]{64}$/D', (string) $oldCandidate->literal_guard_fingerprint);
 
         $canonicalCandidate = new ComparisonCandidate(
             file: $oldCandidate->file_path,
@@ -804,6 +804,298 @@ PHP;
         $kari2 = $kari2->refresh();
         self::assertSame('not_found_hold', $kari2->reconcile_status);
         self::assertSame(0, KariLocation::query()->where('import_id', $import4->id)->where('kari_id', $kari2->id)->count());
+    }
+
+    public function test_legacy_adoption_reconciles_exact_unchanged_sources_after_nullable_fingerprint_migration(): void
+    {
+        $member = User::factory()->create();
+        $project = Project::factory()->create(['created_by' => $member->id]);
+        $project->members()->attach($member->id);
+        $file = 'app/ThresholdPolicy.php';
+        $source = <<<'PHP'
+<?php
+function literal_return(int $days): bool { return $days > 14; }
+function literal_ternary(int $days): bool { return $days > 14 ? false : true; }
+function literal_while(int $days): bool { while ($days > 14) { return false; } return true; }
+function literal_match(int $days): bool { return match (true) { $days > 14 => false, default => true }; }
+function literal_elseif(string $kind, int $days): bool
+{
+    if ($kind === 'a') { return true; }
+    elseif ($days > 14) { return false; }
+    return true;
+}
+final class TimePolicy
+{
+    public const OPEN_TIME = '18:00';
+    public const SUM_LIMIT = 60 + 30;
+    public const POWER_LIMIT = 2 ** 10;
+    public const SHIFT_LIMIT = 10 << 20;
+    public const MAX_LIMIT = PHP_INT_MAX;
+
+    public function isOpen(string $value): bool { return $value === self::OPEN_TIME; }
+    public function acceptsSum(int $value): bool { return $value <= self::SUM_LIMIT; }
+    public function acceptsPower(int $value): bool { return $value <= self::POWER_LIMIT; }
+    public function acceptsShift(int $value): bool { return $value <= self::SHIFT_LIMIT; }
+    public function acceptsMax(int $value): bool { return $value <= self::MAX_LIMIT; }
+}
+PHP;
+
+        $oldImport = $this->runLiteralFixtureImport($project, $member, $file, $source, str_repeat('4', 40));
+        $literalScopes = [
+            'function:literal_return',
+            'function:literal_ternary',
+            'function:literal_while',
+            'function:literal_match',
+            'function:literal_elseif',
+        ];
+        $candidateByScope = [];
+        $constantMethods = [
+            'OPEN_TIME' => 'isOpen',
+            'SUM_LIMIT' => 'acceptsSum',
+            'POWER_LIMIT' => 'acceptsPower',
+            'SHIFT_LIMIT' => 'acceptsShift',
+            'MAX_LIMIT' => 'acceptsMax',
+        ];
+        $constantCandidates = [];
+        foreach ($constantMethods as $constantName => $methodName) {
+            $candidate = $this->classConstCandidate($oldImport, $file, $constantName, 'method:TimePolicy::'.$methodName);
+            $constantCandidates[$constantName] = $candidate;
+            self::assertTrue((bool) $candidate->g7_verified);
+        }
+        self::assertSame('18:00', $constantCandidates['OPEN_TIME']->origin_value);
+        foreach (['SUM_LIMIT', 'POWER_LIMIT', 'SHIFT_LIMIT', 'MAX_LIMIT'] as $constantName) {
+            self::assertNull($constantCandidates[$constantName]->origin_value);
+        }
+
+        $migration = require database_path('migrations/2027_01_01_000001_add_literal_guard_fingerprint_to_graph_review_candidates_table.php');
+        $migration->down();
+        self::assertFalse(Schema::hasColumn('graph_review_candidates', 'literal_guard_fingerprint'));
+        self::assertFalse(Schema::hasColumn('graph_review_candidates', 'origin_expression_fingerprint'));
+
+        $this->actingAs($member);
+        $adoptedByScope = [];
+        foreach ($literalScopes as $scope) {
+            $candidate = $this->literalCandidate($oldImport, $file, '14', null, $scope);
+            $candidateByScope[$scope] = $candidate;
+            self::assertTrue((bool) $candidate->g7_verified);
+            self::assertSame('candidate', $candidate->g7_outcome);
+            $adoptedByScope[$scope] = $this->adoptCandidate($project, $candidate, '旧指紋列追加前の採用 '.$scope);
+        }
+        $adoptedConstants = [];
+        foreach ($constantCandidates as $constantName => $candidate) {
+            $adoptedConstants[$constantName] = $this->adoptCandidate($project, $candidate, '旧指紋列追加前の定数採用 '.$constantName);
+        }
+
+        $migration->up();
+        self::assertTrue(Schema::hasColumn('graph_review_candidates', 'literal_guard_fingerprint'));
+        self::assertTrue(Schema::hasColumn('graph_review_candidates', 'origin_expression_fingerprint'));
+        foreach ($candidateByScope as $candidate) {
+            self::assertNull($candidate->fresh()->literal_guard_fingerprint);
+        }
+        foreach ($constantCandidates as $candidate) {
+            self::assertNull($candidate->fresh()->origin_expression_fingerprint);
+        }
+
+        foreach ([str_repeat('5', 40), str_repeat('6', 40)] as $commitSha) {
+            $import = $this->runLiteralFixtureImport($project, $member, $file, $source, $commitSha);
+            self::assertSame(ImportStatus::Succeeded, $import->status);
+            foreach ($literalScopes as $scope) {
+                $kari = $adoptedByScope[$scope]->fresh();
+                $currentCandidate = $this->literalCandidate($import, $file, '14', null, $scope);
+                foreach ([
+                    'content_sha256', 'file_path', 'start_line', 'end_line', 'start_offset', 'end_offset', 'match_kind',
+                    'origin_kind', 'origin_symbol', 'origin_value', 'origin_status', 'origin_file', 'origin_start_line',
+                    'origin_end_line', 'origin_start_offset', 'origin_end_offset', 'origin_content_sha256', 'via_variable',
+                    'via_start_line', 'via_end_line', 'via_start_offset', 'via_end_offset', 'operator', 'side',
+                    'comparison_expression', 'enclosing_scope', 'constant_name',
+                ] as $field) {
+                    self::assertSame($candidateByScope[$scope]->getAttribute($field), $currentCandidate->getAttribute($field), $scope.' '.$field);
+                }
+                self::assertSame('matched', $kari->reconcile_status, (string) $kari->reconcile_note);
+                self::assertSame(1, KariLocation::query()->where('import_id', $import->id)->where('kari_id', $kari->id)->count());
+                self::assertSame(
+                    $currentCandidate->id,
+                    AdoptionEvidence::candidate($kari, $import, GraphRun::latestPublished($import->id))?->id,
+                );
+                $this->assertReconciledLiteralLink($import, $kari, $file, substr($scope, strlen('function:')));
+            }
+
+            foreach ($constantMethods as $constantName => $methodName) {
+                $kari = $adoptedConstants[$constantName]->fresh();
+                self::assertSame('matched', $kari->reconcile_status, $constantName.' '.(string) $kari->reconcile_note);
+                self::assertSame(1, KariLocation::query()->where('import_id', $import->id)->where('kari_id', $kari->id)->count());
+                $currentConstant = $this->classConstCandidate($import, $file, $constantName, 'method:TimePolicy::'.$methodName);
+                self::assertSame($constantCandidates[$constantName]->origin_value, $currentConstant->origin_value);
+                self::assertSame(
+                    $currentConstant->id,
+                    AdoptionEvidence::candidate($kari, $import, GraphRun::latestPublished($import->id))?->id,
+                );
+                $this->assertReconciledLiteralLink($import, $kari, $file, 'TimePolicy::'.$methodName, 'METHOD');
+            }
+        }
+
+        self::assertSame(10, Kari::query()->where('project_id', $project->id)->count());
+        foreach ($constantCandidates as $constantName => $candidate) {
+            self::assertSame(
+                $candidate->id,
+                AdoptionEvidence::candidate($adoptedConstants[$constantName]->fresh(), $oldImport, GraphRun::latestPublished($oldImport->id))?->id,
+            );
+        }
+    }
+
+    public function test_exception_message_only_changes_reconcile_but_exception_or_return_changes_hold(): void
+    {
+        $messageBefore = <<<'PHP'
+<?php
+function archive_allowed(int $days): bool
+{
+    if ($days > 14) { throw new \RuntimeException('blocked'); }
+    return true;
+}
+PHP;
+        $returnBefore = <<<'PHP'
+<?php
+function archive_allowed(int $days): bool
+{
+    if ($days > 14) { return false; }
+    return true;
+}
+PHP;
+        $cases = [
+            'message_only' => [$messageBefore, str_replace('blocked', 'closed', $messageBefore), 'matched'],
+            'exception_class' => [$messageBefore, str_replace('RuntimeException', 'LogicException', $messageBefore), 'not_found_hold'],
+            'return_value' => [$returnBefore, str_replace('return false', 'return true', $returnBefore), 'not_found_hold'],
+        ];
+
+        foreach (array_values($cases) as $index => [$before, $after, $expectedStatus]) {
+            $member = User::factory()->create();
+            $project = Project::factory()->create(['created_by' => $member->id]);
+            $project->members()->attach($member->id);
+            $this->actingAs($member);
+            $file = 'app/ThresholdPolicy.php';
+            $oldImport = $this->runLiteralFixtureImport($project, $member, $file, $before, str_repeat((string) (7 + $index), 40));
+            $oldCandidate = $this->literalCandidate($oldImport, $file, '14');
+            $kari = $this->adoptCandidate($project, $oldCandidate, '例外処理の差分確認 '.$index);
+            $newImport = $this->runLiteralFixtureImport($project, $member, $file, $after, str_repeat((string) (1 + $index), 40));
+
+            $kari = $kari->fresh();
+            self::assertSame($expectedStatus, $kari->reconcile_status, 'case '.$index.': '.(string) $kari->reconcile_note);
+            if ($expectedStatus === 'matched') {
+                self::assertSame(1, KariLocation::query()->where('import_id', $newImport->id)->where('kari_id', $kari->id)->count());
+                $this->assertReconciledLiteralLink($newImport, $kari, $file);
+            } else {
+                self::assertSame(0, KariLocation::query()->where('import_id', $newImport->id)->where('kari_id', $kari->id)->count());
+            }
+            self::assertSame(
+                $oldCandidate->id,
+                AdoptionEvidence::candidate($kari, $oldImport, GraphRun::latestPublished($oldImport->id))?->id,
+            );
+        }
+    }
+
+    public function test_literal_reconciliation_holds_when_outer_if_or_switch_case_changes(): void
+    {
+        $outerIfBefore = <<<'PHP'
+<?php
+function archive_allowed(string $kind, int $days): bool
+{
+    if ($kind === 'a') {
+        if ($days > 14) { return false; }
+    }
+    return true;
+}
+PHP;
+        $outerIfAfter = str_replace(['$kind === \'a\'', '$days > 14'], ['$kind === \'b\'', '$days > 30'], $outerIfBefore);
+        $switchBefore = <<<'PHP'
+<?php
+function archive_allowed(string $kind, int $days): bool
+{
+    switch ($kind) {
+        case 'a':
+            if ($days > 14) { return false; }
+            break;
+        default:
+            return true;
+    }
+    return true;
+}
+PHP;
+        $switchAfter = <<<'PHP'
+<?php
+function archive_allowed(string $kind, int $days): bool
+{
+    switch ($kind) {
+        case 'a':
+            break;
+        case 'b':
+            if ($days > 30) { return false; }
+            break;
+        default:
+            return true;
+    }
+    return true;
+}
+PHP;
+        $cases = [
+            'outer_if' => [$outerIfBefore, $outerIfAfter],
+            'switch_case' => [$switchBefore, $switchAfter],
+        ];
+
+        foreach (array_values($cases) as $index => [$before, $after]) {
+            $member = User::factory()->create();
+            $project = Project::factory()->create(['created_by' => $member->id]);
+            $project->members()->attach($member->id);
+            $this->actingAs($member);
+            $file = 'app/ThresholdPolicy.php';
+            $oldImport = $this->runLiteralFixtureImport($project, $member, $file, $before, str_repeat((string) (3 + $index), 40));
+            $oldCandidate = $this->literalCandidate($oldImport, $file, '14', '$days > 14', 'function:archive_allowed');
+            $kari = $this->adoptCandidate($project, $oldCandidate, '外側分岐変更は保留 '.$index);
+            $newImport = $this->runLiteralFixtureImport($project, $member, $file, $after, str_repeat((string) (5 + $index), 40));
+
+            $kari = $kari->fresh();
+            self::assertSame('not_found_hold', $kari->reconcile_status);
+            self::assertSame(0, KariLocation::query()->where('import_id', $newImport->id)->where('kari_id', $kari->id)->count());
+            self::assertSame(
+                $oldCandidate->id,
+                AdoptionEvidence::candidate($kari, $oldImport, GraphRun::latestPublished($oldImport->id))?->id,
+            );
+        }
+    }
+
+    public function test_unknown_fingerprint_versions_hold_even_when_source_is_unchanged(): void
+    {
+        $member = User::factory()->create();
+        $project = Project::factory()->create(['created_by' => $member->id]);
+        $project->members()->attach($member->id);
+        $this->actingAs($member);
+        $file = 'app/ThresholdPolicy.php';
+        $source = <<<'PHP'
+<?php
+function archive_allowed(int $days): bool
+{
+    if ($days > 14) { return false; }
+    return true;
+}
+final class SizePolicy
+{
+    public const MAX_BYTES = 100 * 1024 * 1024;
+    public function accepts(int $size): bool { return $size <= self::MAX_BYTES; }
+}
+PHP;
+        $oldImport = $this->runLiteralFixtureImport($project, $member, $file, $source, str_repeat('8', 40));
+        $literalCandidate = $this->literalCandidate($oldImport, $file, '14');
+        $constantCandidate = $this->classConstCandidate($oldImport, $file, 'MAX_BYTES', 'method:SizePolicy::accepts');
+        $literalKari = $this->adoptCandidate($project, $literalCandidate, '未知リテラル版の保留確認');
+        $constantKari = $this->adoptCandidate($project, $constantCandidate, '未知定数版の保留確認');
+        $literalCandidate->setAttribute('literal_guard_fingerprint', 'literal_guard_v9:'.str_repeat('a', 64))->save();
+        $constantCandidate->setAttribute('origin_expression_fingerprint', 'origin_expression_v9:'.str_repeat('b', 64))->save();
+
+        $sameSourceImport = $this->runLiteralFixtureImport($project, $member, $file, $source, str_repeat('9', 40));
+        foreach ([$literalKari, $constantKari] as $kari) {
+            $kari = $kari->fresh();
+            self::assertSame('not_found_hold', $kari->reconcile_status);
+            self::assertSame(0, KariLocation::query()->where('import_id', $sameSourceImport->id)->where('kari_id', $kari->id)->count());
+        }
     }
 
     public function test_adopt_answer_modify_reimport_reconcile_and_duplicate_or_stale_guards(): void

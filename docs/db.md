@@ -238,8 +238,8 @@ erDiagram
         string status "review_candidate"
         string evidence_status "insufficient 等（PR-A）"
         string uncertainty_reason "保留理由（PR-A・空可）"
-        string literal_guard_fingerprint "リテラル再照合用の版付き SHA-256（96 文字・空可・API 非公開）"
-        string origin_expression_fingerprint "同一ファイル内の数値クラス定数式をAST正規化した版付き SHA-256（96 文字・空可・API 非公開。式の評価はしない）"
+        string literal_guard_fingerprint "外側分岐を含むリテラル再照合用 literal_guard_v2 SHA-256（空可・API 非公開）"
+        string origin_expression_fingerprint "数値式は従来の origin_expression_v1、その他の宣言式は非評価ASTの origin_expression_v2 SHA-256（空可・API 非公開）"
         boolean is_candidate_only "常に true"
         boolean confirmed_kari "常に false"
         boolean g7_verified "G7 参照検証通過"
@@ -304,7 +304,7 @@ erDiagram
 | `graph_nodes` | `unique(graph_run_id, node_key)`、`unique(graph_run_id, id)` | 後者は、辺とリンクから組で参照するため |
 | `graph_edges` | `unique(graph_run_id, edge_key)`、外部キー `(graph_run_id, source_node_id)` → `graph_nodes(graph_run_id, id)`（target も同じ） | 別の地図の点と結べない |
 | `graph_kari_links` | `unique(graph_run_id, kari_location_id, node_id)`、外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)` | 「同じ取込みの目印とだけ結ぶ」は外部キーで守れないので、G6 で確かめる。`ambiguous` は候補の点ごとに 1 行 |
-| `graph_review_candidates` | `unique(graph_run_id, file_path_sha256, start_offset, end_offset)`（`grc_run_span_unique`）、外部キー `graph_run_id` → `graph_runs(id)`（`restrictOnDelete`）、複合外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)`（`restrictOnDelete`・`node_id` は NULL 可） | 同一行・同一定数の別比較式も `start_offset` / `end_offset` で別行として保持する。`literal_guard_fingerprint` はリテラル再照合専用の版付き SHA-256 で、NULL・未知版・構造証拠不足は保留し、既存行を推測補完しない。API には公開しない。別の run のノードとは結べない。`confirmed_kari` は `false` 固定で、確定グラフには混ぜない |
+| `graph_review_candidates` | `unique(graph_run_id, file_path_sha256, start_offset, end_offset)`（`grc_run_span_unique`）、外部キー `graph_run_id` → `graph_runs(id)`（`restrictOnDelete`）、複合外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)`（`restrictOnDelete`・`node_id` は NULL 可） | 同一行・同一定数の別比較式も `start_offset` / `end_offset` で別行として保持する。`literal_guard_fingerprint` は外側分岐を含むリテラル再照合用の版付き SHA-256。NULL／既知旧版だけは同一ファイル SHA-256・同一出現・由来・scope・比較条件の一対一一致を確認できる場合に限り復旧し、未知版・証拠不足は保留する。API には公開しない。別の run のノードとは結べない。`confirmed_kari` は `false` 固定で、確定グラフには混ぜない |
 | `import_evidence_documents` | `unique(import_id, path_sha256)`、外部キー `import_id` → `imports(id)`（`cascadeOnDelete`） | 同一取込み版ごとの根拠文書を保存し、表示時のディスク再スキャンを不要にする |
 | `review_precedents` | 索引 `(match_kind, usage_shape, evidence_pattern)`・`(project_id, is_shared_pattern)`・`(value_role, usage_shape)` | `is_shared_pattern` の既定値は `false`（人の事例の無断他案件共有を防ぐ）。`role_source` で `human` と `synthetic_pretrain` を区別 |
 | `review_precedent_feedbacks` | 索引 `(review_precedent_id, verdict)`、外部キー `review_precedent_id` → `review_precedents(id)`（`cascadeOnDelete`） | 追記専用（`updated_at` なし）。3 状態や正式値と独立 |
