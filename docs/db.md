@@ -238,6 +238,8 @@ erDiagram
         string status "review_candidate"
         string evidence_status "insufficient 等（PR-A）"
         string uncertainty_reason "保留理由（PR-A・空可）"
+        string literal_guard_fingerprint "対象文と外側分岐経路を含むリテラル再照合用 literal_guard_v3 SHA-256（空可・API 非公開）"
+        string origin_expression_fingerprint "数値式は従来の origin_expression_v1、その他の宣言式は非評価ASTの origin_expression_v2 SHA-256（空可・API 非公開）"
         boolean is_candidate_only "常に true"
         boolean confirmed_kari "抽出時は false。採用した候補の行だけ true（再取込みで作り直した行は false）"
         boolean g7_verified "G7 参照検証通過"
@@ -302,7 +304,7 @@ erDiagram
 | `graph_nodes` | `unique(graph_run_id, node_key)`、`unique(graph_run_id, id)` | 後者は、辺とリンクから組で参照するため |
 | `graph_edges` | `unique(graph_run_id, edge_key)`、外部キー `(graph_run_id, source_node_id)` → `graph_nodes(graph_run_id, id)`（target も同じ） | 別の地図の点と結べない |
 | `graph_kari_links` | `unique(graph_run_id, kari_location_id, node_id)`、外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)` | 「同じ取込みの目印とだけ結ぶ」は外部キーで守れないので、G6 で確かめる。`ambiguous` は候補の点ごとに 1 行 |
-| `graph_review_candidates` | `unique(graph_run_id, file_path_sha256, start_offset, end_offset)`（`grc_run_span_unique`）、外部キー `graph_run_id` → `graph_runs(id)`（`restrictOnDelete`）、複合外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)`（`restrictOnDelete`・`node_id` は NULL 可） | 同一行・同一定数の別比較式も `start_offset` / `end_offset` で別行として保持する。別の run のノードとは結べない。`confirmed_kari` は抽出時は `false` で、開発者が仮置きに採用した行だけ `true` になる。採用しても候補の行は確定グラフには混ぜない（仮置きを作り、`node_id` があれば `graph_kari_links` でノードと結ぶ） |
+| `graph_review_candidates` | `unique(graph_run_id, file_path_sha256, start_offset, end_offset)`（`grc_run_span_unique`）、外部キー `graph_run_id` → `graph_runs(id)`（`restrictOnDelete`）、複合外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)`（`restrictOnDelete`・`node_id` は NULL 可） | 同一行・同一定数の別比較式も `start_offset` / `end_offset` で別行として保持する。`literal_guard_fingerprint` は外側分岐を含むリテラル再照合用の版付き SHA-256。NULL／既知旧版だけは同一ファイル SHA-256・同一出現・由来・scope・比較条件の一対一一致を確認できる場合に限り復旧し、未知版・証拠不足は保留する。API には公開しない。別の run のノードとは結べない。`confirmed_kari` は抽出時は `false` で、開発者が仮置きに採用した行だけ `true` になる。採用しても候補の行は確定グラフには混ぜない（仮置きを作り、`node_id` があれば `graph_kari_links` でノードと結ぶ） |
 | `import_evidence_documents` | `unique(import_id, path_sha256)`、外部キー `import_id` → `imports(id)`（`cascadeOnDelete`） | 同一取込み版ごとの根拠文書を保存し、表示時のディスク再スキャンを不要にする |
 | `review_precedents` | 索引 `(match_kind, usage_shape, evidence_pattern)`・`(project_id, is_shared_pattern)`・`(value_role, usage_shape)` | `is_shared_pattern` の既定値は `false`（人の事例の無断他案件共有を防ぐ）。`role_source` で `human` と `synthetic_pretrain` を区別 |
 | `review_precedent_feedbacks` | 索引 `(review_precedent_id, verdict)`、外部キー `review_precedent_id` → `review_precedents(id)`（`cascadeOnDelete`） | 追記専用（`updated_at` なし）。3 状態や正式値と独立 |
@@ -476,3 +478,4 @@ stateDiagram-v2
 | 2026-12-23 | PR-C（候補採用・再取込み照合）として、`karis` に由来列（`000006`: `source_type` 等）と再取込み照合状態列（`000007`: `reconcile_status` 等）を追記 |
 | 2026-12-30 | `kari_status_histories` に、状態を変えた取込みの `import_id`（空でもよい）を足した（§1・§3・§4 の 3 と 9。#282）。取込みごとの「修正済みになった仮置き」の数を、日時からの推測ではなく、この列で数える。`import_id` が空の行は埋めないので、列を足す前の取込みの数は 0 になる |
 | 2027-01-02 | #228 で入った候補採用の仮置きに、§4 の 4・§5・§6 と表の説明を合わせた。列は変えない |
+| 2027-01-02 | #313 の再照合用指紋 `literal_guard_fingerprint` と `origin_expression_fingerprint` を `graph_review_candidates` に追加（`2027_01_01_000001`）。既存の `canonical_form` は維持し、旧行は自動補完しない。式は評価せず、変更だけを照合する |
