@@ -1203,6 +1203,33 @@ function cardDimmed(card) {
     return !allIds.some((id) => id === anchor || rel.has(id));
 }
 
+function nonEmptyValue(value) {
+    if (value === null || value === undefined) {
+        return '';
+    }
+    return String(value).trim();
+}
+
+function candidateLabel(cand) {
+    const token = nonEmptyValue(cand?.token);
+    if (token !== '') {
+        return token;
+    }
+    const originSymbol = nonEmptyValue(cand?.origin_info?.symbol);
+    if (originSymbol !== '') {
+        return originSymbol;
+    }
+    const constName = nonEmptyValue(cand?.constant_name);
+    if (constName !== '') {
+        return constName;
+    }
+    const expr = nonEmptyValue(cand?.comparison?.expression);
+    if (expr !== '') {
+        return expr;
+    }
+    return '名前不明';
+}
+
 function candidateTag(cand) {
     if (cand.overlaps_kari_code) {
         return `重複:${cand.overlaps_kari_code}`;
@@ -1369,7 +1396,7 @@ function impactOutcomeLabel(outcome) {
             >
                 <div class="flex flex-wrap items-center gap-2">
                     <span class="font-bold">役割推定・参考事例</span>
-                    <span>人の事例: {{ mapData.role_classifier_meta.human_training_count }}件</span>
+                    <span>人の事例: 総数 {{ mapData.role_classifier_meta.human_total_count ?? mapData.role_classifier_meta.human_training_count }}件（役割あり {{ mapData.role_classifier_meta.human_training_count }}件 / 役割不明 {{ mapData.role_classifier_meta.human_unknown_count ?? 0 }}件）</span>
                     <span>人工教師（オプトイン）: {{ mapData.role_classifier_meta.include_pretrained ? `${mapData.role_classifier_meta.synthetic_training_count}件有効` : 'OFF' }}</span>
                 </div>
                 <button
@@ -1966,7 +1993,7 @@ function impactOutcomeLabel(outcome) {
                                             :fill="selection?.kind === 'candidate' && selection.id === cand.id ? '#fff' : (cand.counts_as_new ? '#5b21b6' : '#475569')"
                                             font-family="ui-monospace, Consolas, monospace"
                                         >
-                                            {{ truncate(`L${cand.start_line} ${cand.constant_name} ${cand.operator} @${cand.start_offset} [${candidateTag(cand)}]`, 50) }}
+                                            {{ truncate(`L${cand.start_line} ${candidateLabel(cand)} ${cand.operator} @${cand.start_offset} [${candidateTag(cand)}]`, 50) }}
                                         </text>
                                     </g>
                                 </g>
@@ -2225,7 +2252,7 @@ function impactOutcomeLabel(outcome) {
                                                 :fill="selection?.kind === 'candidate' && selection.id === cand.id ? '#fff' : '#5b21b6'"
                                                 font-family="ui-monospace, Consolas, monospace"
                                             >
-                                                {{ truncate(`L${cand.start_line} ${cand.constant_name} ${cand.operator} [${candidateTag(cand)}]`, 44) }}
+                                                {{ truncate(`L${cand.start_line} ${candidateLabel(cand)} ${cand.operator} [${candidateTag(cand)}]`, 44) }}
                                             </text>
                                         </g>
                                     </g>
@@ -2385,7 +2412,7 @@ function impactOutcomeLabel(outcome) {
                             </span>
                         </div>
                         <h2 class="font-mono text-sm font-bold text-slate-900">
-                            {{ selectedCandidate.token }} {{ selectedCandidate.operator }}
+                            {{ candidateLabel(selectedCandidate) }} {{ selectedCandidate.operator }}
                         </h2>
                     </div>
 
@@ -2772,8 +2799,9 @@ function impactOutcomeLabel(outcome) {
                                         </button>
                                         <template v-if="pr.can_edit === true">
                                             <select
-                                                v-model="roleCorrectionDrafts[pr.id]"
+                                                :value="roleCorrectionDrafts[pr.id] ?? ''"
                                                 class="rounded border border-slate-300 bg-white px-1 py-0.5 text-[10px]"
+                                                @change="roleCorrectionDrafts = { ...roleCorrectionDrafts, [pr.id]: $event.target.value }"
                                             >
                                                 <option value="">
                                                     役割を訂正…
@@ -3041,7 +3069,7 @@ function impactOutcomeLabel(outcome) {
                                 class="flex w-full items-center justify-between rounded border border-violet-300 bg-violet-50 px-2.5 py-1.5 text-left font-mono text-[11px]"
                                 @click="selectCandidate(c)"
                             >
-                                <span>{{ c.constant_name }} {{ c.operator }} @{{ c.start_offset }}</span>
+                                <span>{{ candidateLabel(c) }} {{ c.operator }} @{{ c.start_offset }}</span>
                                 <span>{{ candidateTag(c) }}</span>
                             </button>
                         </div>
@@ -3199,7 +3227,7 @@ function impactOutcomeLabel(outcome) {
                                 class="flex w-full items-center justify-between rounded border border-violet-300 bg-violet-50 px-2.5 py-1.5 text-left font-mono text-[11px] hover:bg-violet-100"
                                 @click="selectCandidate(c)"
                             >
-                                <span class="truncate text-violet-950">self::{{ c.constant_name }} {{ c.operator }} (@{{ c.start_offset }})</span>
+                                <span class="truncate text-violet-950">{{ candidateLabel(c) }} {{ c.operator }} (@{{ c.start_offset }})</span>
                                 <span class="ml-2 shrink-0 text-[10px] text-violet-800">{{ candidateTag(c) }}</span>
                             </button>
                         </div>

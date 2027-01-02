@@ -1411,6 +1411,8 @@
             "include_pretrained": false,
             "synthetic_training_count": 0,
             "human_training_count": 0,
+            "human_total_count": 0,
+            "human_unknown_count": 0,
             "comparison": {
                 "with_pretrained_known_count": 0,
                 "without_pretrained_known_count": 0,

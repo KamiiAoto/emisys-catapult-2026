@@ -329,9 +329,11 @@ final class ProjectStructureMapQuery
             $syntheticTrainingCount = $syntheticPrecedents
                 ->filter(static fn (ReviewPrecedent $p): bool => $p->value_role !== 'unknown')
                 ->count();
+            $humanTotalCount = $humanOnlyPrecedents->count();
             $humanTrainingCount = $humanOnlyPrecedents
                 ->filter(static fn (ReviewPrecedent $p): bool => $p->value_role !== 'unknown')
                 ->count();
+            $humanUnknownCount = $humanTotalCount - $humanTrainingCount;
             $withKnownCount = 0;
             $withoutKnownCount = 0;
             $pretrainedChangedCount = 0;
@@ -608,6 +610,8 @@ final class ProjectStructureMapQuery
                     'include_pretrained' => $includePretrained,
                     'synthetic_training_count' => $includePretrained ? $syntheticTrainingCount : 0,
                     'human_training_count' => $humanTrainingCount,
+                    'human_total_count' => $humanTotalCount,
+                    'human_unknown_count' => $humanUnknownCount,
                     'comparison' => [
                         'with_pretrained_known_count' => $withKnownCount,
                         'without_pretrained_known_count' => $withoutKnownCount,

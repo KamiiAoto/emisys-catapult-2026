@@ -303,9 +303,24 @@ erDiagram
 | `graph_edges` | `unique(graph_run_id, edge_key)`、外部キー `(graph_run_id, source_node_id)` → `graph_nodes(graph_run_id, id)`（target も同じ） | 別の地図の点と結べない |
 | `graph_kari_links` | `unique(graph_run_id, kari_location_id, node_id)`、外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)` | 「同じ取込みの目印とだけ結ぶ」は外部キーで守れないので、G6 で確かめる。`ambiguous` は候補の点ごとに 1 行 |
 | `graph_review_candidates` | `unique(graph_run_id, file_path_sha256, start_offset, end_offset)`（`grc_run_span_unique`）、外部キー `graph_run_id` → `graph_runs(id)`（`restrictOnDelete`）、複合外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)`（`restrictOnDelete`・`node_id` は NULL 可） | 同一行・同一定数の別比較式も `start_offset` / `end_offset` で別行として保持する。別の run のノードとは結べない。`confirmed_kari` は `false` 固定で、確定グラフには混ぜない |
-| `import_evidence_documents` | `unique(import_id, path_sha256)`、外部キー `import_id` → `imports(id)`（`cascadeOnDelete`） | 同一取込み版ごとの根拠文書を保存し、表示時のディスク再スキャンを不要にする |
+| `import_evidence_documents` | `unique(import_id, path_sha256)`、外部キー `import_id` → `imports(id)`（`restrictOnDelete`） | 同一取込み版ごとの根拠文書を保存し、表示時のディスク再スキャンを不要にする |
 | `review_precedents` | 索引 `(match_kind, usage_shape, evidence_pattern)`・`(project_id, is_shared_pattern)`・`(value_role, usage_shape)` | `is_shared_pattern` の既定値は `false`（人の事例の無断他案件共有を防ぐ）。`role_source` で `human` と `synthetic_pretrain` を区別 |
 | `review_precedent_feedbacks` | 索引 `(review_precedent_id, verdict)`、外部キー `review_precedent_id` → `review_precedents(id)`（`cascadeOnDelete`） | 追記専用（`updated_at` なし）。3 状態や正式値と独立 |
+
+### 人工初期教師データの任意投入手順（専用開発／デモ DB のみ）
+`PretrainedRoleModelSeeder`（`src/database/seeders/PretrainedRoleModelSeeder.php`）は、既定の `DatabaseSeeder` からは実行されません。必要な場合のみ、**専用の開発／デモ DB** に対して任意で実行します（本番環境への実行は対象外）。
+
+```bash
+docker compose exec app php artisan db:seed --class=PretrainedRoleModelSeeder
+```
+
+- **前提条件**：
+  - 成果物ファイル `src/dataset/role_pretrain/pretrained_model.json` が存在し、`examples` 配列が 1 件以上含まれていること（ファイル不在・空配列の場合は何も投入せず終了）。
+  - 所有先となる `projects` レコードが 1 件以上存在すること（未指定時は `projects.id` 昇順の先頭案件を所有先に使用。案件が 0 件の場合は何も投入せず終了）。
+- **投入データの扱い**：
+  - `role_source = 'synthetic_pretrain'` / `is_synthetic = true` として冪等に登録され（`updateOrCreate`）、開発者が確認した人の事例とは明確に区別される。
+  - `candidate_disposition = 'deferred'` / `spec_decision_status = 'undecided'` / `code_reflection_status = 'not_reflected'` 固定で登録され、仮置きの自動認定・除外・確定には使用しない。
+  - 役割推定・参考事例検索での利用は **既定 OFF**（`config('graph.include_pretrained_roles')` / `GRAPH_INCLUDE_PRETRAINED_ROLES=false`）。画面上のトグルまたは `?include_pretrained=1` の明示オプトイン時のみ補助として読み込まれる。
 
 ### グラフの 4 表の列と、読む側の決まり（G1 #29）
 「空可」と書いたもの以外は必須。

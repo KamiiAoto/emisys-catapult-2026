@@ -422,6 +422,7 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
   - **G8 逆方向影響可能性（`backward_impact`）**：各 `nodes[]` と `karis[]` に、既存 `App\MosaicCode\Graph\Traversal\GraphExplorer` を保存済みグラフへ適用した逆方向 `CALLS` 到達性結果を付与する。`call_direction: "caller_to_callee"`（呼出方向：呼出元 → 呼出先）と `impact_direction: "callee_to_caller"`（影響方向：被呼出側変更 → 呼出元）を明示的に分離する。
   - **`Q-004` → `Q-005`（C4 例）**：`CancellationPolicy::fee()` が `$this->canCancel()` を呼ぶため、`CALLS` 辺は `fee() → canCancel()`。`Q-004`（`canCancel()`）の `backward_impact.impacted_karis` には `Q-005`（`fee()`, `depth: 1`）が含まれる。
   - **PR-A 拡張（G3 統合候補・根拠文書照合）**：`candidates[]` に由来・経由変数・比較式・根拠状態（`db_id` / `match_kind` / `origin_info` / `via` / `comparison` / `evidence_status` / `uncertainty_reason` / `evidence_match`）を追加した。`declared_context` と `counts.candidate_by_kind`・`counts.candidate_by_assessment` も返す。設定ファイルの由来確認（`config_origin_check`）は G7 の PHP コード位置検証とは独立して扱う。既定の解析範囲は `#218` と同じく **`app/*.php`** のまま維持し、階層付き `app/**/*.php` は `GRAPH_ALLOW_NESTED_APP_PHP=true`（`config('graph.allow_nested_app_php')`）のオプトインで有効化する。
+  - **PR-B 補足（`role_classifier_meta` の人間事例件数）**：同じ閲覧可能な人間事例集合（自プロジェクト＋明示共有 `is_shared_pattern: true`、人工教師 `synthetic_pretrain` と非共有の他プロジェクト事例は除外）について、`human_training_count`（従来どおり役割あり＝`value_role !== "unknown"`）に加えて、全人間事例数 `human_total_count` と役割不明件数 `human_unknown_count`（`value_role === "unknown"`）を読取り専用で返す。
 
 ### 5-10. 候補の構造化 A1 入力　`GET /api/projects/{project}/structure-map/candidates/{candidate}/a1-input`
 

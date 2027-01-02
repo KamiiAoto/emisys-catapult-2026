@@ -10,6 +10,7 @@ use App\Models\GraphReviewCandidate;
 use App\Models\GraphRun;
 use App\Models\Import;
 use App\Models\Project;
+use App\Models\ReviewPrecedent;
 use App\Models\User;
 use App\Services\GithubRepository;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
@@ -375,5 +376,105 @@ PHP);
         self::assertIsArray($fnTarget);
         self::assertSame('found', $fnTarget['backward_impact']['outcome']);
         self::assertSame(['call_helper()'], array_column($fnTarget['backward_impact']['impacted_nodes'], 'display_name'));
+    }
+
+    public function test_role_classifier_meta_distinguishes_human_total_training_and_unknown_counts(): void
+    {
+        $member = User::factory()->create();
+        $project = Project::factory()->create(['created_by' => $member->id]);
+        $project->members()->attach($member->id);
+        $otherProject = Project::factory()->create();
+
+        $this->runImportFromDirectory(
+            Import::factory()->create(['project_id' => $project->id, 'status' => ImportStatus::Processing]),
+            base_path('samples/reservation-app/marked'),
+            str_repeat('1', 40),
+        );
+
+        $basePrecedent = [
+            'origin_kind' => 'class_const',
+            'match_kind' => 'direct',
+            'operator_family' => 'range_bound',
+            'value_kind' => 'integer',
+            'usage_shape' => 'numeric_threshold',
+            'evidence_pattern' => 'insufficient_evidence',
+            'version_relation' => 'version_unspecified',
+            'candidate_disposition' => 'deferred',
+            'spec_decision_status' => 'undecided',
+            'code_reflection_status' => 'not_reflected',
+            'effective_evidence_types' => ['仕様書'],
+            'conditions_to_verify' => ['対象版を確認する'],
+        ];
+
+        // 自案件・役割あり（1件）
+        ReviewPrecedent::query()->create([
+            ...$basePrecedent,
+            'project_id' => $project->id,
+            'title' => '自案件・役割あり',
+            'role_source' => 'human',
+            'is_synthetic' => false,
+            'is_shared_pattern' => false,
+            'value_role' => 'time_boundary',
+        ]);
+        // 自案件・役割不明（1件）
+        ReviewPrecedent::query()->create([
+            ...$basePrecedent,
+            'project_id' => $project->id,
+            'title' => '自案件・役割不明',
+            'role_source' => 'human',
+            'is_synthetic' => false,
+            'is_shared_pattern' => false,
+            'value_role' => 'unknown',
+        ]);
+        // 他案件・共有あり・役割あり（1件）
+        ReviewPrecedent::query()->create([
+            ...$basePrecedent,
+            'project_id' => $otherProject->id,
+            'title' => '他案件・共有あり',
+            'role_source' => 'human',
+            'is_synthetic' => false,
+            'is_shared_pattern' => true,
+            'value_role' => 'upper_limit',
+        ]);
+        // 他案件・非共有・役割あり（集計対象外）
+        ReviewPrecedent::query()->create([
+            ...$basePrecedent,
+            'project_id' => $otherProject->id,
+            'title' => '他案件・非共有',
+            'role_source' => 'human',
+            'is_synthetic' => false,
+            'is_shared_pattern' => false,
+            'value_role' => 'lower_limit',
+        ]);
+        // 人工教師・役割あり（人間件数には混ぜない）
+        ReviewPrecedent::query()->create([
+            ...$basePrecedent,
+            'project_id' => $otherProject->id,
+            'title' => '人工教師パターン',
+            'role_source' => 'synthetic_pretrain',
+            'is_synthetic' => true,
+            'is_shared_pattern' => true,
+            'value_role' => 'step_unit',
+        ]);
+
+        // include_pretrained=0
+        $this->actingAs($member)
+            ->getJson("/api/projects/{$project->id}/structure-map?include_pretrained=0")
+            ->assertOk()
+            ->assertJsonPath('data.role_classifier_meta.include_pretrained', false)
+            ->assertJsonPath('data.role_classifier_meta.human_total_count', 3)
+            ->assertJsonPath('data.role_classifier_meta.human_training_count', 2)
+            ->assertJsonPath('data.role_classifier_meta.human_unknown_count', 1)
+            ->assertJsonPath('data.role_classifier_meta.synthetic_training_count', 0);
+
+        // include_pretrained=1 でも人間件数に人工教師や非共有他案件が混ざらないこと
+        $this->actingAs($member)
+            ->getJson("/api/projects/{$project->id}/structure-map?include_pretrained=1")
+            ->assertOk()
+            ->assertJsonPath('data.role_classifier_meta.include_pretrained', true)
+            ->assertJsonPath('data.role_classifier_meta.human_total_count', 3)
+            ->assertJsonPath('data.role_classifier_meta.human_training_count', 2)
+            ->assertJsonPath('data.role_classifier_meta.human_unknown_count', 1)
+            ->assertJsonPath('data.role_classifier_meta.synthetic_training_count', 1);
     }
 }
