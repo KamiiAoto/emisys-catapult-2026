@@ -78,6 +78,14 @@ final class EvidenceBoundaryTest extends TestCase
 
     public static function documentStates(): iterable
     {
+        yield 'root sibling blocking state before specification' => ["# 状態\n- 状態: 承認待ち\n# 仕様\n".self::AGREEMENT, 'undecided'];
+        yield 'root past decision remains excluded' => ["# 過去の決定\n- 状態: 承認待ち\n# 仕様\n".self::AGREEMENT, 'formal_agreed'];
+        yield 'root unrelated section remains excluded' => ["# 別件\n- 状態: 承認待ち\n# 仕様\n".self::AGREEMENT, 'formal_agreed'];
+        yield 'blocking state in sibling section before specification' => ["# 貸出の決まり\n- 対象版: v2\n- 対象施設: alpha\n## 状態\n- 状態: 承認待ち\n## 仕様\n".self::AGREEMENT, 'undecided'];
+        yield 'blocking state in sibling section after specification' => ["# 貸出の決まり\n## 仕様\n".self::AGREEMENT."\n## 承認状況\nこの文書は承認待ちです。", 'undecided'];
+        yield 'past decision sibling remains excluded' => ["# LoanRule\n## 仕様\n".self::AGREEMENT."\n## 過去の決定\nこの合意は撤回しました。", 'formal_agreed'];
+        yield 'current threshold subsection' => ["# LoanRule\n".self::AGREEMENT."\n## Threshold\n- 状態: 未承認", 'undecided'];
+        yield 'comparison with old version subsection' => ["# LoanRule\n".self::AGREEMENT."\n## 旧版との比較\n- 状態: 未承認", 'undecided'];
         yield 'review pending' => [self::AGREEMENT."\n- 状態: この文書は承認待ち", 'undecided'];
         yield 'review reopened' => [self::AGREEMENT."\nこの合意は未決に戻した。", 'undecided'];
         yield 'header' => ["- 状態：承認待ち\n".self::AGREEMENT, 'undecided'];
@@ -85,6 +93,20 @@ final class EvidenceBoundaryTest extends TestCase
         yield 'outside quote' => [self::AGREEMENT.str_repeat("\n補足", 15)."\n本文書は撤回済み。", 'undecided'];
         yield 'unrelated' => [self::AGREEMENT."\n別件は承認待ち。別の合意を撤回した。返却はできない。", 'formal_agreed'];
         yield 'negated' => [self::AGREEMENT.'この文書は承認待ちではない。', 'formal_agreed'];
+        yield 'status label' => [self::AGREEMENT."\nステータス: 承認待ち", 'undecided'];
+        yield 'bold state' => [self::AGREEMENT."\n**状態**: 承認待ち", 'undecided'];
+        yield 'unapproved state' => [self::AGREEMENT."\n状態: 未承認", 'undecided'];
+        yield 'withdrawn polite' => [self::AGREEMENT."\nこの合意は撤回しました。", 'undecided'];
+        yield 'same section header' => ["# LoanRule\n- **状態**: 承認待ち\n".self::AGREEMENT, 'undecided'];
+        yield 'preamble before sections' => ["- ステータス: 承認待ち\n\n# LoanRule\n".self::AGREEMENT, 'undecided'];
+        yield 'ambiguous child section' => ["# LoanRule\n".self::AGREEMENT."\n## 補足\n状態: 未承認", 'undecided'];
+        yield 'other section control' => ["# LoanRule\n".self::AGREEMENT."\n# 別件\n- 状態: 承認待ち", 'formal_agreed'];
+        yield 'past decision sibling' => ["# 過去の決定\n- 状態: 承認待ち\n# 現行仕様\n".self::AGREEMENT, 'formal_agreed'];
+        yield 'past decision child' => ["# LoanRule\n".self::AGREEMENT."\n## 過去の決定\nこの合意は撤回しました。", 'formal_agreed'];
+        yield 'blockquote control' => [self::AGREEMENT."\n> - 状態: 承認待ち", 'formal_agreed'];
+        yield 'code fence control' => [self::AGREEMENT."\n```\n- 状態: 承認待ち\n```", 'formal_agreed'];
+        yield 'other target control' => [self::AGREEMENT."\nRoomRule::LIMIT は承認待ち。\n別件のステータス: 承認待ち", 'formal_agreed'];
+        yield 'general negation control' => [self::AGREEMENT."\n返却できない場合は未承認扱いとは限らない。", 'formal_agreed'];
     }
 
     #[DataProvider('documentStates')]
@@ -188,5 +210,82 @@ final class EvidenceBoundaryTest extends TestCase
         foreach (['LoanRule::LIMIT: 未決', 'App\LoanRule::LIMIT は未決', '\App\LoanRule::LIMIT は未決'] as $pending) {
             self::assertSame('undecided', $matcher->match($candidate, [$this->doc($pending)], '2.0', 'alpha')['assessment_status']);
         }
+    }
+
+    public function test_product_context_precedes_aux_configs_without_mixing_tiers(): void
+    {
+        $indexer = new RepoEvidenceIndexer;
+        $productSource = "<?php return ['version'=>'v2','scope'=>'alpha'];";
+        $auxSource = "<?php return ['version'=>'v9','tenant'=>'beta'];";
+
+        // 製品設定（app / product / spec）が補助設定（billing / payment）に優先され、順序で結果が変わらない
+        foreach (['config/app.php', 'config/product.php', 'config/spec.php'] as $productPath) {
+            foreach (['config/billing.php', 'config/payment.php'] as $auxPath) {
+                $expected = ['declared_version' => 'v2', 'declared_scope' => 'alpha'];
+                self::assertSame($expected, $indexer->detectConfigContext([$productPath => $productSource, $auxPath => $auxSource]));
+                self::assertSame($expected, $indexer->detectConfigContext([$auxPath => $auxSource, $productPath => $productSource]));
+            }
+        }
+
+        // 製品設定同士の矛盾は補助設定があっても不明（null）のまま
+        $conflictVersion = [
+            'config/app.php' => "<?php return ['version'=>'v2','scope'=>'alpha'];",
+            'config/product.php' => "<?php return ['version'=>'v3','scope'=>'alpha'];",
+            'config/billing.php' => $auxSource,
+        ];
+        self::assertSame(['declared_version' => null, 'declared_scope' => 'alpha'], $indexer->detectConfigContext($conflictVersion));
+        self::assertSame(['declared_version' => null, 'declared_scope' => 'alpha'], $indexer->detectConfigContext(array_reverse($conflictVersion, true)));
+
+        $conflictScope = [
+            'config/app.php' => "<?php return ['version'=>'v2','scope'=>'alpha'];",
+            'config/spec.php' => "<?php return ['version'=>'v2','scope'=>'gamma'];",
+            'config/payment.php' => $auxSource,
+        ];
+        self::assertSame(['declared_version' => 'v2', 'declared_scope' => null], $indexer->detectConfigContext($conflictScope));
+        self::assertSame(['declared_version' => 'v2', 'declared_scope' => null], $indexer->detectConfigContext(array_reverse($conflictScope, true)));
+
+        // 製品設定の不正値を補助設定で補完しない
+        $invalidProduct = [
+            'config/app.php' => '<?php return ["version"=>"\xFF","scope"=>"alpha\x00"];',
+            'config/billing.php' => $auxSource,
+        ];
+        self::assertSame(['declared_version' => null, 'declared_scope' => null], $indexer->detectConfigContext($invalidProduct));
+        self::assertSame(['declared_version' => null, 'declared_scope' => null], $indexer->detectConfigContext(array_reverse($invalidProduct, true)));
+
+        // 製品設定の部分宣言（version のみ / scope のみ）を補助設定で補完せず、別階層を混ぜない
+        $partialVersionOnly = [
+            'config/app.php' => "<?php return ['version'=>'v2'];",
+            'config/billing.php' => $auxSource,
+        ];
+        self::assertSame(['declared_version' => 'v2', 'declared_scope' => null], $indexer->detectConfigContext($partialVersionOnly));
+        self::assertSame(['declared_version' => 'v2', 'declared_scope' => null], $indexer->detectConfigContext(array_reverse($partialVersionOnly, true)));
+
+        $partialScopeOnly = [
+            'config/app.php' => "<?php return ['scope'=>'alpha'];",
+            'config/payment.php' => $auxSource,
+        ];
+        self::assertSame(['declared_version' => null, 'declared_scope' => 'alpha'], $indexer->detectConfigContext($partialScopeOnly));
+        self::assertSame(['declared_version' => null, 'declared_scope' => 'alpha'], $indexer->detectConfigContext(array_reverse($partialScopeOnly, true)));
+
+        // 製品設定に対象宣言がない場合は、既存の安全な組条件の下で補助設定を使用する
+        self::assertSame(
+            ['declared_version' => 'v9', 'declared_scope' => 'beta'],
+            $indexer->detectConfigContext([
+                'config/app.php' => "<?php return ['name'=>'Demo','env'=>'production'];",
+                'config/billing.php' => $auxSource,
+            ]),
+        );
+
+        // OAuth / services / auth・入れ子・コメントは根拠にしない
+        self::assertSame(
+            ['declared_version' => null, 'declared_scope' => null],
+            $indexer->detectConfigContext([
+                'config/app.php' => "<?php return [/* 'version'=>'v2', 'scope'=>'alpha' */ 'nested'=>['version'=>'v2','scope'=>'alpha']];",
+                'config/oauth.php' => "<?php return ['version'=>'v9','tenant'=>'beta'];",
+                'config/services.php' => "<?php return ['version'=>'v9','tenant'=>'beta'];",
+                'config/auth.php' => "<?php return ['version'=>'v9','tenant'=>'beta'];",
+                'config/billing.php' => "<?php return ['nested'=>['version'=>'v9','tenant'=>'beta']];",
+            ]),
+        );
     }
 }

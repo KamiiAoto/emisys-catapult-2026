@@ -250,4 +250,61 @@ final class EvidenceAndA1InputTest extends TestCase
             self::assertSame('mismatch', $match['excluded_evidences'][0]['version_match']);
         }
     }
+
+    public static function auxConfigFiles(): iterable
+    {
+        yield 'billing' => ['config/billing.php'];
+        yield 'payment' => ['config/payment.php'];
+    }
+
+    #[DataProvider('auxConfigFiles')]
+    public function test_import_prefers_product_context_over_aux_config_and_excludes_old_or_other_scope_docs(string $auxPath): void
+    {
+        $member = User::factory()->create();
+        $project = Project::factory()->create(['created_by' => $member->id]);
+        $project->members()->attach($member->id);
+        $import = Import::factory()->create([
+            'project_id' => $project->id,
+            'imported_by' => $member->id,
+            'status' => ImportStatus::Processing,
+        ]);
+
+        $this->mock(GithubRepository::class, function ($mock) use ($auxPath): void {
+            $mock->shouldReceive('download')->once()->andReturnUsing(function ($url, $token, $dir) use ($auxPath): array {
+                $root = $dir.'/source';
+                foreach (['app', 'config', 'docs'] as $folder) {
+                    File::ensureDirectoryExists($root.'/'.$folder);
+                }
+                File::put($root.'/app/LoanRule.php', '<?php namespace App; class LoanRule { const LIMIT = 125; public function check(int $n): bool { return $n > self::LIMIT; } }');
+                File::put($root.'/config/app.php', "<?php return ['version'=>'v2','scope'=>'alpha'];");
+                File::put($root.'/'.$auxPath, "<?php return ['version'=>'v9','tenant'=>'beta'];");
+                File::put($root.'/docs/current.md', "- 対象版: v2\n- 対象施設: alpha\nLoanRule::LIMIT は 125 で正式合意済み。");
+                File::put($root.'/docs/old-version.md', "- 対象版: v1\n- 対象施設: alpha\nLoanRule::LIMIT は未決。");
+                File::put($root.'/docs/other-version.md', "- 対象版: v9\n- 対象施設: alpha\nLoanRule::LIMIT は未決。");
+                File::put($root.'/docs/other-scope.md', "- 対象版: v2\n- 対象施設: beta\nLoanRule::LIMIT は未決。");
+
+                return ['root' => $root, 'commit_sha' => str_repeat('c', 40)];
+            });
+        });
+
+        app()->call([new RunImport($import->id), 'handle']);
+        self::assertSame(ImportStatus::Succeeded, $import->refresh()->status);
+        self::assertSame('v2', $import->declared_version);
+        self::assertSame('alpha', $import->declared_scope);
+
+        $data = $this->actingAs($member)
+            ->getJson("/api/projects/{$project->id}/structure-map")
+            ->assertOk()
+            ->assertJsonPath('data.declared_context.declared_version', 'v2')
+            ->assertJsonPath('data.declared_context.declared_scope', 'alpha')
+            ->json('data');
+
+        self::assertCount(1, $data['candidates'] ?? []);
+        $match = $data['candidates'][0]['evidence_match'];
+        self::assertSame('formal_agreed', $match['assessment_status']);
+        self::assertSame(['docs/current.md'], array_column($match['usable_evidences'], 'path'));
+        $excludedPaths = array_column($match['excluded_evidences'], 'path');
+        sort($excludedPaths);
+        self::assertSame(['docs/old-version.md', 'docs/other-scope.md', 'docs/other-version.md'], $excludedPaths);
+    }
 }
