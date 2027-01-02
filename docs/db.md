@@ -238,7 +238,7 @@ erDiagram
         string status "review_candidate"
         string evidence_status "insufficient 等（PR-A）"
         string uncertainty_reason "保留理由（PR-A・空可）"
-        string literal_guard_fingerprint "外側分岐を含むリテラル再照合用 literal_guard_v2 SHA-256（空可・API 非公開）"
+        string literal_guard_fingerprint "対象文と外側分岐経路を含むリテラル再照合用 literal_guard_v3 SHA-256（空可・API 非公開）"
         string origin_expression_fingerprint "数値式は従来の origin_expression_v1、その他の宣言式は非評価ASTの origin_expression_v2 SHA-256（空可・API 非公開）"
         boolean is_candidate_only "常に true"
         boolean confirmed_kari "常に false"

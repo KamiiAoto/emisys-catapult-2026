@@ -251,6 +251,76 @@ PHP;
         self::assertNotSame($fingerprintFor($returnBefore), $fingerprintFor($returnValueEdit));
     }
 
+    public function test_literal_control_flow_fingerprint_ignores_unrelated_sibling_statements_only(): void
+    {
+        $fingerprintFor = static function (string $source): ?string {
+            $candidates = (new UnifiedComparisonExtractor)->extractFromSource('app/ThresholdPolicy.php', $source);
+            $target = array_values(array_filter(
+                $candidates,
+                static fn (ComparisonCandidate $candidate): bool => $candidate->matchKind === 'literal_direct'
+                    && $candidate->originValue === '14'
+                    && $candidate->comparisonExpression === '$days > 14',
+            ))[0] ?? null;
+            if (! $target instanceof ComparisonCandidate) {
+                return null;
+            }
+
+            return ComparisonCandidate::literalControlFlowFingerprints($source, [$target])[0] ?? null;
+        };
+        $base = <<<'PHP'
+<?php
+function archive_allowed(int $days): bool
+{
+    if ($days > 14) {
+        return false;
+    }
+
+    return true;
+}
+PHP;
+        $withPrecedingStatement = str_replace(
+            '    if ($days > 14)',
+            implode("\n", ['    $z = 1;', '    if ($days > 14)']),
+            $base,
+        );
+        $withUnrelatedCalculation = <<<'PHP'
+<?php
+function archive_allowed(int $days, int $x): bool
+{
+    $seconds = $x / 86400;
+    if ($days > 14) {
+        return false;
+    }
+
+    return true;
+}
+PHP;
+        $withChangedSiblingIf = <<<'PHP'
+<?php
+function archive_allowed(int $days): bool
+{
+    if ($days > 14) {
+        return false;
+    }
+    if ($days > 7) {
+        return false;
+    }
+
+    return true;
+}
+PHP;
+        $baseFingerprint = $fingerprintFor($base);
+        self::assertNotNull($baseFingerprint);
+        self::assertSame($baseFingerprint, $fingerprintFor($withPrecedingStatement));
+        self::assertSame($fingerprintFor($withUnrelatedCalculation), $fingerprintFor(
+            str_replace('/ 86400', '/ 3600', $withUnrelatedCalculation),
+        ));
+        self::assertSame($fingerprintFor($withChangedSiblingIf), $fingerprintFor(
+            str_replace('$days > 7', '$days > 9', $withChangedSiblingIf),
+        ));
+        self::assertNotSame($baseFingerprint, $fingerprintFor(str_replace('return false', 'return true', $base)));
+    }
+
     public function test_direct_literal_shape_preserves_operand_structure_and_literal_type(): void
     {
         $before = ComparisonCandidate::storedLiteralComparisonShape('$days > 14', 'numeric_literal', '14', '>', 'right');

@@ -951,7 +951,7 @@ final readonly class ImportedGraphLinker
         foreach ($previousCandidates as $stored) {
             $fingerprint = $stored->getAttribute('literal_guard_fingerprint');
             if ($fingerprint !== null
-                && (! is_string($fingerprint) || preg_match('/\Aliteral_guard_v(?:1|2):[a-f0-9]{64}\z/D', $fingerprint) !== 1)) {
+                && (! is_string($fingerprint) || preg_match('/\Aliteral_guard_v(?:1|2|3):[a-f0-9]{64}\z/D', $fingerprint) !== 1)) {
                 return null;
             }
             $comparisonExpression = $stored->getAttribute('comparison_expression');
@@ -1046,7 +1046,7 @@ final readonly class ImportedGraphLinker
         if (! is_array($features) || $features === [] || ! is_array($unresolved) || $unresolved !== []
             || ! is_string($canonicalForm) || trim($canonicalForm) === ''
             || ! is_string($literalGuardFingerprint)
-            || preg_match('/^literal_guard_v(?:1|2):[a-f0-9]{64}$/D', $literalGuardFingerprint) !== 1
+            || preg_match('/^literal_guard_v(?:1|2|3):[a-f0-9]{64}$/D', $literalGuardFingerprint) !== 1
             || $shape === null) {
             return null;
         }
@@ -1097,7 +1097,7 @@ final readonly class ImportedGraphLinker
             return null;
         }
 
-        return 'literal_guard_v2:'.hash('sha256', $contextCanonicalForm."\0".$literalFingerprint);
+        return 'literal_guard_v3:'.hash('sha256', $contextCanonicalForm."\0".$literalFingerprint);
     }
 
     private function isSupportedOriginExpressionFingerprint(mixed $fingerprint): bool

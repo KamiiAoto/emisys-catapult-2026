@@ -177,6 +177,107 @@ final class PrCCandidateAdoptionAndReconcileTest extends TestCase
         self::assertSame($file, $link->node->path);
     }
 
+    #[DataProvider('unrelatedLiteralControlFlowEdits')]
+    public function test_direct_literal_reconciliation_ignores_unrelated_sibling_edits(
+        string $case,
+        string $before,
+        string $after,
+        string $firstStatus,
+    ): void {
+        $member = User::factory()->create();
+        $project = Project::factory()->create(['created_by' => $member->id]);
+        $project->members()->attach($member->id);
+        $file = 'app/ThresholdPolicy.php';
+        $import1 = $this->runLiteralFixtureImport($project, $member, $file, $before, str_repeat('6', 40));
+        $oldCandidate = $this->literalCandidate($import1, $file, '14', '$days > 14', 'function:archive_allowed');
+
+        $this->actingAs($member);
+        $kari = $this->adoptCandidate($project, $oldCandidate, '対象条件の照合');
+        $this->postJson("/api/projects/{$project->id}/structure-map/candidates/{$oldCandidate->id}/adopt", [
+            'description' => '同一候補の再採用',
+        ])->assertOk()->assertJsonPath('data.id', $kari->id);
+
+        $import2 = $this->runLiteralFixtureImport($project, $member, $file, $after, str_repeat('7', 40));
+        $kari = $kari->refresh();
+        self::assertSame($firstStatus, $kari->reconcile_status, "{$case}: unchanged target condition should reconcile");
+        self::assertSame('$days > 14', $this->literalCandidate($import2, $file, '14')->comparison_expression);
+        self::assertReconciledLiteralLink($import2, $kari, $file);
+        self::assertSame(
+            $oldCandidate->id,
+            $kari->source_candidate_id,
+            "{$case}: original adoption evidence should remain unchanged",
+        );
+
+        $import3 = $this->runLiteralFixtureImport($project, $member, $file, $after, str_repeat('8', 40));
+        $kari = $kari->refresh();
+        self::assertSame('matched', $kari->reconcile_status, "{$case}: repeated import should remain matched");
+        self::assertReconciledLiteralLink($import3, $kari, $file);
+        self::assertSame($oldCandidate->id, $kari->source_candidate_id);
+    }
+
+    /** @return array<string, array{case: string, before: string, after: string, firstStatus: string}> */
+    public static function unrelatedLiteralControlFlowEdits(): array
+    {
+        $base = <<<'PHP'
+<?php
+function archive_allowed(int $days): bool
+{
+    if ($days > 14) {
+        return false;
+    }
+
+    return true;
+}
+PHP;
+        $withCalculation = <<<'PHP'
+<?php
+function archive_allowed(int $days, int $x): bool
+{
+    $seconds = $x / 86400;
+    if ($days > 14) {
+        return false;
+    }
+
+    return true;
+}
+PHP;
+        $withSiblingIf = <<<'PHP'
+<?php
+function archive_allowed(int $days, int $other): bool
+{
+    if ($days > 14) {
+        return false;
+    }
+    if ($other > 7) {
+        return false;
+    }
+
+    return true;
+}
+PHP;
+
+        return [
+            'preceding_statement' => [
+                'case' => 'preceding_statement',
+                'before' => $base,
+                'after' => str_replace('    if ($days > 14)', '    $z = 1;'."\n".'    if ($days > 14)', $base),
+                'firstStatus' => 'changed_matched',
+            ],
+            'unrelated_calculation' => [
+                'case' => 'unrelated_calculation',
+                'before' => $withCalculation,
+                'after' => str_replace('/ 86400', '/ 3600', $withCalculation),
+                'firstStatus' => 'matched',
+            ],
+            'sibling_if_literal' => [
+                'case' => 'sibling_if_literal',
+                'before' => $withSiblingIf,
+                'after' => str_replace('$other > 7', '$other > 9', $withSiblingIf),
+                'firstStatus' => 'matched',
+            ],
+        ];
+    }
+
     public function test_direct_literal_value_change_and_same_value_reimport_reconcile_by_saved_structure(): void
     {
         $member = User::factory()->create();
@@ -202,7 +303,7 @@ PHP;
         self::assertSame('function:archive_allowed', $oldCandidate->enclosing_scope);
         self::assertArrayHasKey('cond_in_if', $oldCandidate->structural_features_json ?? []);
         self::assertArrayHasKey('effect_guard_return', $oldCandidate->structural_features_json ?? []);
-        self::assertMatchesRegularExpression('/^literal_guard_v2:[a-f0-9]{64}$/D', (string) $oldCandidate->literal_guard_fingerprint);
+        self::assertMatchesRegularExpression('/^literal_guard_v3:[a-f0-9]{64}$/D', (string) $oldCandidate->literal_guard_fingerprint);
 
         $canonicalCandidate = new ComparisonCandidate(
             file: $oldCandidate->file_path,

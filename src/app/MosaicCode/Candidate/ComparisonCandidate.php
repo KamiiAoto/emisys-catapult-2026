@@ -20,14 +20,20 @@ use PhpParser\Node\Expr\UnaryPlus;
 use PhpParser\Node\Scalar\Float_;
 use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\String_;
+use PhpParser\Node\Stmt;
+use PhpParser\Node\Stmt\Case_;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassConst;
 use PhpParser\Node\Stmt\ClassMethod;
+use PhpParser\Node\Stmt\Else_;
+use PhpParser\Node\Stmt\ElseIf_;
 use PhpParser\Node\Stmt\Enum_;
 use PhpParser\Node\Stmt\Function_;
+use PhpParser\Node\Stmt\If_;
 use PhpParser\Node\Stmt\Interface_;
 use PhpParser\Node\Stmt\Namespace_;
 use PhpParser\Node\Stmt\Return_;
+use PhpParser\Node\Stmt\Switch_;
 use PhpParser\Node\Stmt\Trait_;
 use PhpParser\NodeFinder;
 use PhpParser\NodeTraverser;
@@ -336,6 +342,29 @@ final readonly class ComparisonCandidate
             return $fingerprints;
         }
 
+        $parents = [];
+        $recordParents = static function (
+            mixed $value,
+            ?Node $parent = null,
+            ?string $field = null,
+            int|string|null $key = null,
+        ) use (&$recordParents, &$parents): void {
+            if ($value instanceof Node) {
+                $parents[spl_object_id($value)] = ['parent' => $parent, 'field' => $field, 'key' => $key];
+                foreach ($value->getSubNodeNames() as $name) {
+                    $recordParents($value->$name, $value, $name);
+                }
+
+                return;
+            }
+            if (is_array($value)) {
+                foreach ($value as $itemKey => $item) {
+                    $recordParents($item, $parent, $field, $itemKey);
+                }
+            }
+        };
+        $recordParents($statements);
+
         $finder = new NodeFinder;
         $comparisons = $finder->findInstanceOf($statements, BinaryOp::class);
         foreach ($literalCandidates as $index => $candidate) {
@@ -379,11 +408,32 @@ final readonly class ComparisonCandidate
                 }
             }
 
-            $shape = self::canonicalControlFlowValue(
-                $scopeNode ?? $statements,
-                spl_object_id($match['literal']),
-                $match['descriptor'],
-            );
+            $targetStatement = $match['comparison'];
+            while (! $targetStatement instanceof Stmt) {
+                $parent = $parents[spl_object_id($targetStatement)]['parent'] ?? null;
+                if (! $parent instanceof Node) {
+                    break;
+                }
+                $targetStatement = $parent;
+            }
+            if (! $targetStatement instanceof Stmt) {
+                continue;
+            }
+
+            $shape = [
+                'target_statement' => self::canonicalControlFlowValue(
+                    $targetStatement,
+                    spl_object_id($match['literal']),
+                    $match['descriptor'],
+                ),
+                'outer_branches' => self::literalControlFlowPath(
+                    $targetStatement,
+                    $scopeNode,
+                    $parents,
+                    spl_object_id($match['literal']),
+                    $match['descriptor'],
+                ),
+            ];
             $fingerprints[$index] = hash(
                 'sha256',
                 json_encode($shape, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
@@ -391,6 +441,77 @@ final readonly class ComparisonCandidate
         }
 
         return $fingerprints;
+    }
+
+    /**
+     * @param  array<int, array{parent: Node|null, field: string|null, key: int|string|null}>  $parents
+     * @return list<array<string, mixed>>
+     */
+    private static function literalControlFlowPath(
+        Stmt $targetStatement,
+        ?Node $scopeNode,
+        array $parents,
+        int $literalObjectId,
+        array $descriptor,
+    ): array {
+        $path = [];
+        $node = $targetStatement;
+        while (true) {
+            $parentInfo = $parents[spl_object_id($node)] ?? null;
+            $parent = $parentInfo['parent'] ?? null;
+            if (! $parent instanceof Node) {
+                break;
+            }
+            $field = $parentInfo['field'] ?? null;
+            $key = $parentInfo['key'] ?? null;
+
+            if ($parent instanceof If_) {
+                if ($field === 'stmts') {
+                    $path[] = [
+                        'kind' => 'if_branch',
+                        'condition' => self::canonicalControlFlowValue($parent->cond, $literalObjectId, $descriptor),
+                    ];
+                } elseif ($field === 'elseifs' && $node instanceof ElseIf_) {
+                    $conditions = [self::canonicalControlFlowValue($parent->cond, $literalObjectId, $descriptor)];
+                    foreach ($parent->elseifs as $elseif) {
+                        $conditions[] = self::canonicalControlFlowValue($elseif->cond, $literalObjectId, $descriptor);
+                        if ($elseif === $node) {
+                            break;
+                        }
+                    }
+                    $path[] = ['kind' => 'elseif_branch', 'conditions' => $conditions, 'index' => $key];
+                } elseif ($field === 'else' && $node instanceof Else_) {
+                    $conditions = [self::canonicalControlFlowValue($parent->cond, $literalObjectId, $descriptor)];
+                    foreach ($parent->elseifs as $elseif) {
+                        $conditions[] = self::canonicalControlFlowValue($elseif->cond, $literalObjectId, $descriptor);
+                    }
+                    $path[] = ['kind' => 'else_branch', 'conditions' => $conditions];
+                }
+            } elseif ($parent instanceof ElseIf_ && $field === 'stmts') {
+                $path[] = [
+                    'kind' => 'elseif_body',
+                    'condition' => self::canonicalControlFlowValue($parent->cond, $literalObjectId, $descriptor),
+                ];
+            } elseif ($parent instanceof Else_ && $field === 'stmts') {
+                $path[] = ['kind' => 'else_body'];
+            } elseif ($parent instanceof Switch_ && $field === 'cases' && $node instanceof Case_) {
+                $path[] = [
+                    'kind' => 'switch_case',
+                    'switch' => self::canonicalControlFlowValue($parent->cond, $literalObjectId, $descriptor),
+                    'case' => $node->cond !== null
+                        ? self::canonicalControlFlowValue($node->cond, $literalObjectId, $descriptor)
+                        : null,
+                    'index' => $key,
+                ];
+            }
+
+            $node = $parent;
+            if ($scopeNode !== null && $node === $scopeNode) {
+                break;
+            }
+        }
+
+        return array_reverse($path);
     }
 
     private static function canonicalControlFlowValue(
