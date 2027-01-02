@@ -60,7 +60,7 @@ const adoptFormOpen = ref(false);
 const pendingAdoptions = shallowReactive(new Set());
 const adoptSaving = computed(() => pendingAdoptions.has(adoptTarget.value));
 const adoptError = ref('');
-const adoptForm = ref({ description: '', reason: '' });
+const adoptForm = ref({ description: '', reason: '', confirmDistinct: false });
 let adoptSession = 0;
 
 // 同じ候補でも、閉じて再開したフォームには古い応答を反映しない。
@@ -72,21 +72,29 @@ watch(adoptFormOpen, () => {
 async function adoptCandidateAsKari() {
     const cand = selectedCandidate.value;
     const target = adoptTarget.value;
-    const { description, reason } = adoptForm.value;
+    const { description, reason, confirmDistinct } = adoptForm.value;
+    const needsDistinctConfirmation = requiresDistinctConfirmation.value;
     if (!target || loading.value || !adoptFormOpen.value || adoptSaving.value
-        || cand.adopted_kari_id || !description.trim()) {
+        || cand.adopted_kari_id || !description.trim()
+        || (needsDistinctConfirmation && (!confirmDistinct || !Number.isSafeInteger(cand.overlapping_kari_id) || !reason.trim()))) {
         return;
     }
     const session = adoptSession;
     const isCurrent = () => !unmounted && session === adoptSession && target === adoptTarget.value
-        && description === adoptForm.value.description && reason === adoptForm.value.reason;
+        && description === adoptForm.value.description && reason === adoptForm.value.reason
+        && confirmDistinct === adoptForm.value.confirmDistinct;
     pendingAdoptions.add(target);
     adoptError.value = '';
     try {
-        await api.post(`/api/projects/${projectId.value}/structure-map/candidates/${cand.db_id}/adopt`, {
+        const payload = {
             description: description.trim(),
             reason: reason.trim() || null,
-        });
+        };
+        if (needsDistinctConfirmation) {
+            payload.confirm_distinct = confirmDistinct;
+            payload.overlapping_kari_id = cand.overlapping_kari_id;
+        }
+        await api.post(`/api/projects/${projectId.value}/structure-map/candidates/${cand.db_id}/adopt`, payload);
         if (isCurrent()) {
             adoptFormOpen.value = false;
             await fetchAll({ keepSelection: true });
@@ -1108,16 +1116,31 @@ const g5Layout = computed(() => {
 const selectedNode = computed(() => (selection.value?.kind === 'node' ? nodeById.value.get(selection.value.id) ?? null : null));
 const selectedKari = computed(() => (selection.value?.kind === 'kari' ? karis.value.find((k) => String(k.location_id) === selection.value.id) ?? null : null));
 const selectedCandidate = computed(() => (selection.value?.kind === 'candidate' ? candidates.value.find((c) => c.id === selection.value.id) ?? null : null));
+const requiresDistinctConfirmation = computed(() => [
+    'same_line_kari_overlap',
+    'same_via_line_kari_overlap',
+    'same_constant_kari_overlap',
+].includes(selectedCandidate.value?.overlap_reason));
 const adoptTarget = computed(() => {
-    const id = selectedCandidate.value?.db_id;
-    return id ? JSON.stringify([projectId.value, id]) : null;
+    const candidate = selectedCandidate.value;
+    const id = candidate?.db_id;
+    return id ? JSON.stringify([
+        projectId.value,
+        id,
+        selectedImport.value,
+        mapData.value?.snapshot?.import_id ?? null,
+        mapData.value?.snapshot?.graph_run_id ?? null,
+        candidate.overlapping_kari_id ?? null,
+        candidate.overlaps_kari_code ?? null,
+        candidate.overlap_reason ?? null,
+    ]) : null;
 });
 
 // 最新版の自動更新では、表示IDが同じまま候補の保存先が変わる場合がある。
 watch([adoptTarget, selectedImport, () => mapData.value?.snapshot?.import_id, () => mapData.value?.snapshot?.graph_run_id], () => {
     adoptFormOpen.value = false;
     adoptError.value = '';
-    adoptForm.value = { description: '', reason: '' };
+    adoptForm.value = { description: '', reason: '', confirmDistinct: false };
 }, { flush: 'sync' });
 
 const precedentTarget = computed(() => {
@@ -2483,6 +2506,20 @@ function impactOutcomeLabel(outcome) {
                                 </button>
                             </div>
                             <p
+                                v-if="requiresDistinctConfirmation"
+                                class="rounded border border-orange-200 bg-white px-2 py-1 text-[11px] text-orange-950"
+                            >
+                                既存の目印付き仮置き {{ selectedCandidate.overlaps_kari_code || '（対象不明）' }} と重複しています。
+                                <RouterLink
+                                    v-if="selectedCandidate.overlapping_kari_id"
+                                    :to="{ name: 'karis.show', params: { kari: selectedCandidate.overlapping_kari_id } }"
+                                    class="font-semibold underline"
+                                >
+                                    対象を開く
+                                </RouterLink>
+                                <span v-else>同一案件の対象を特定できないため、採用は保留されます。</span>
+                            </p>
+                            <p
                                 v-if="adoptError"
                                 class="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] text-rose-900"
                             >
@@ -2500,16 +2537,30 @@ function impactOutcomeLabel(outcome) {
                                     class="w-full rounded border border-slate-300 px-2 py-1"
                                     placeholder="仮置きの説明（必須）"
                                 >
+                                <label
+                                    v-if="requiresDistinctConfirmation"
+                                    class="flex items-start gap-1.5 text-orange-950"
+                                >
+                                    <input
+                                        v-model="adoptForm.confirmDistinct"
+                                        type="checkbox"
+                                        required
+                                        class="mt-0.5"
+                                        :disabled="!selectedCandidate.overlapping_kari_id || adoptSaving"
+                                    >
+                                    <span>既存KARIとは別の未決事項であることを確認する</span>
+                                </label>
                                 <input
                                     v-model="adoptForm.reason"
                                     type="text"
+                                    :required="requiresDistinctConfirmation"
                                     class="w-full rounded border border-slate-300 px-2 py-1"
-                                    placeholder="採用理由（任意）"
+                                    :placeholder="requiresDistinctConfirmation ? '別の未決事項として扱う理由（必須）' : '採用理由（任意）'"
                                 >
                                 <button
                                     type="submit"
                                     class="rounded bg-orange-600 px-3 py-1 font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
-                                    :disabled="adoptSaving"
+                                    :disabled="adoptSaving || (requiresDistinctConfirmation && (!selectedCandidate.overlapping_kari_id || !adoptForm.confirmDistinct || !adoptForm.reason.trim()))"
                                 >
                                     {{ adoptSaving ? '採用中…' : 'C-xxx として採用' }}
                                 </button>

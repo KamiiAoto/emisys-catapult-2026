@@ -89,6 +89,8 @@ class ProjectStructureMapController extends Controller
         $data = $request->validate([
             'description' => ['required', 'string', 'max:2000'],
             'reason' => ['nullable', 'string', 'max:2000'],
+            'confirm_distinct' => ['sometimes', 'boolean'],
+            'overlapping_kari_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
         ]);
         /** @var User $user */
         $user = $request->user();
@@ -138,6 +140,42 @@ class ProjectStructureMapController extends Controller
                 }
 
                 return ['status' => 200, 'kari' => $linked];
+            }
+
+            $overlapConfirmation = null;
+            if (in_array($cand->overlap_reason, [
+                'same_line_kari_overlap',
+                'same_via_line_kari_overlap',
+                'same_constant_kari_overlap',
+            ], true)) {
+                $overlappingKari = $cand->overlaps_kari_code !== null
+                    ? $project->karis()->where('code', $cand->overlaps_kari_code)->lockForUpdate()->first()
+                    : null;
+                $hasCurrentMarker = $overlappingKari?->locations()
+                    ->where('import_id', $import->id)
+                    ->where('marker_present', true)
+                    ->exists() ?? false;
+                $confirmDistinct = in_array($data['confirm_distinct'] ?? false, [true, 1, '1'], true);
+                $confirmedKariId = isset($data['overlapping_kari_id']) ? (int) $data['overlapping_kari_id'] : null;
+                $confirmationReason = isset($data['reason']) ? trim((string) $data['reason']) : '';
+
+                if (! $hasCurrentMarker || ! $confirmDistinct
+                    || $confirmedKariId !== (int) $overlappingKari->id || $confirmationReason === '') {
+                    return [
+                        'status' => 409,
+                        'reason' => 'existing_kari_overlap',
+                        'message' => '候補は既存の目印付き仮置きと重複しています。別の未決事項として採用する場合は対象と理由を確認してください。',
+                        'overlapping_kari_id' => $overlappingKari?->id,
+                        'overlapping_kari_code' => $overlappingKari?->code,
+                        'overlap_reason' => $cand->overlap_reason,
+                    ];
+                }
+
+                $overlapConfirmation = [
+                    'id' => (int) $overlappingKari->id,
+                    'code' => (string) $overlappingKari->code,
+                    'reason' => $confirmationReason,
+                ];
             }
 
             $max = 0;
@@ -194,19 +232,35 @@ class ProjectStructureMapController extends Controller
                 'confirmed_kari' => true,
             ])->save();
 
+            $historyNote = "G7検証済み候補 #{$cand->id} から開発者が採用（目印なし）";
+            if ($overlapConfirmation !== null) {
+                $historyNote .= "。別の未決事項として {$overlapConfirmation['code']} (#{$overlapConfirmation['id']}) と区別: {$overlapConfirmation['reason']}";
+            }
             $kari->statusHistories()->create([
                 'from_status' => null,
                 'to_status' => KariStatus::Unasked,
                 'cause' => KariStatusCause::Manual,
                 'changed_by' => $user->id,
-                'note' => "G7検証済み候補 #{$cand->id} から開発者が採用（目印なし）",
+                'note' => $historyNote,
             ]);
 
             return ['status' => 201, 'kari' => $kari];
         });
 
         if ($result['status'] === 409) {
-            return response()->json(['message' => $result['message'], 'reason' => 'version_mismatch'], 409);
+            $payload = [
+                'message' => $result['message'],
+                'reason' => $result['reason'] ?? 'version_mismatch',
+            ];
+            if (($result['reason'] ?? null) === 'existing_kari_overlap') {
+                $payload += [
+                    'overlapping_kari_id' => $result['overlapping_kari_id'],
+                    'overlapping_kari_code' => $result['overlapping_kari_code'],
+                    'overlap_reason' => $result['overlap_reason'],
+                ];
+            }
+
+            return response()->json($payload, 409);
         }
 
         /** @var Kari $kari */
