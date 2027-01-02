@@ -261,7 +261,11 @@ final readonly class ImportedGraphLinker
 
                         $viaStartLine = $cand->viaLocation['start_line'] ?? null;
                         $reconciledCode = $this->findReconciledAdoptedCode($cand, $reconciledEntries, $import);
-                        if (isset($knownByFileLine[$cand->file][$cand->startLine])) {
+                        if ($g7Verified && $reconciledCode !== null) {
+                            $overlapsCode = $reconciledCode;
+                            $overlapReason = 'adopted_reconciled';
+                            $countsAsNew = false;
+                        } elseif (isset($knownByFileLine[$cand->file][$cand->startLine])) {
                             $overlapsCode = $knownByFileLine[$cand->file][$cand->startLine];
                             $overlapReason = 'same_line_kari_overlap';
                             $countsAsNew = false;

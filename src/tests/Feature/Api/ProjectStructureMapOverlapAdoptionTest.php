@@ -7,6 +7,7 @@ namespace Tests\Feature\Api;
 use App\Enums\ImportStatus;
 use App\Jobs\RunImport;
 use App\Models\GraphReviewCandidate;
+use App\Models\GraphRun;
 use App\Models\Import;
 use App\Models\Kari;
 use App\Models\Project;
@@ -21,7 +22,7 @@ final class ProjectStructureMapOverlapAdoptionTest extends TestCase
 {
     use DatabaseMigrations;
 
-    private function importFixture(Project $project, User $member, ?string $sourceDir = null): Import
+    private function importFixture(Project $project, User $member, ?string $sourceDir = null, ?string $commitSha = null): Import
     {
         $sourceDir ??= base_path('samples/reservation-app/marked');
         $import = Import::factory()->create([
@@ -30,12 +31,12 @@ final class ProjectStructureMapOverlapAdoptionTest extends TestCase
             'status' => ImportStatus::Processing,
         ]);
 
-        $this->mock(GithubRepository::class, function ($mock) use ($sourceDir): void {
-            $mock->shouldReceive('download')->once()->andReturnUsing(function ($url, $token, $dir) use ($sourceDir): array {
+        $this->mock(GithubRepository::class, function ($mock) use ($sourceDir, $commitSha): void {
+            $mock->shouldReceive('download')->once()->andReturnUsing(function ($url, $token, $dir) use ($sourceDir, $commitSha): array {
                 $root = $dir.'/source';
                 self::assertTrue(File::copyDirectory($sourceDir, $root));
 
-                return ['root' => $root, 'commit_sha' => str_repeat('a', 40)];
+                return ['root' => $root, 'commit_sha' => $commitSha ?? str_repeat('a', 40)];
             });
         });
         app()->call([new RunImport($import->id), 'handle']);
@@ -239,6 +240,116 @@ final class ProjectStructureMapOverlapAdoptionTest extends TestCase
                 ->assertJsonPath('data.code', 'C-001');
             self::assertSame(1, Kari::query()->where('project_id', $project->id)->where('source_candidate_id', $candidate['db_id'])->count());
             self::assertSame(1, Kari::query()->findOrFail($adopted['id'])->statusHistories()->count());
+        } finally {
+            File::deleteDirectory($variant);
+        }
+    }
+
+    public function test_distinct_same_constant_adoption_reconciles_across_two_reimports(): void
+    {
+        $member = User::factory()->create();
+        $project = Project::factory()->create(['created_by' => $member->id]);
+        $project->members()->attach($member->id);
+        $variant = sys_get_temp_dir().'/emisys-327-distinct-'.uniqid();
+        self::assertTrue(File::copyDirectory(base_path('samples/reservation-app/marked'), $variant));
+
+        try {
+            $rulesPath = $variant.'/app/ReservationRules.php';
+            $source = (string) File::get($rulesPath);
+            $closingBrace = strrpos($source, "\n}");
+            self::assertNotFalse($closingBrace);
+            $source = substr($source, 0, $closingBrace)
+                ."\n\n    public function isAfterOpeningBoundary(int \$hour): bool\n    {\n        return \$hour > self::OPEN_HOUR;\n    }"
+                .substr($source, $closingBrace);
+            File::put($rulesPath, $source);
+
+            $firstImport = $this->importFixture($project, $member, $variant, str_repeat('a', 40));
+            self::assertSame(ImportStatus::Succeeded, $firstImport->status);
+            $candidate = $this->openHourOverlapCandidate($project, $member, '$hour > self::OPEN_HOUR');
+            self::assertTrue($candidate['g7_verified']);
+            $overlappingKari = Kari::query()->where('project_id', $project->id)->where('code', 'Q-002')->sole();
+            $originalQ002 = $overlappingKari->getAttributes();
+            $originalQ002Location = DB::table('kari_locations')->where('import_id', $firstImport->id)
+                ->where('kari_id', $overlappingKari->id)->sole();
+            $firstRun = GraphRun::latestPublished($firstImport->id);
+            self::assertNotNull($firstRun);
+            $originalQ002Link = DB::table('graph_kari_links')->where('graph_run_id', $firstRun->id)
+                ->where('kari_location_id', $originalQ002Location->id)->sole();
+            $reason = '別の未決事項として、受付前の利用可否を独立して確認する';
+            $payload = [
+                'description' => '受付前の利用可否',
+                'reason' => $reason,
+                'confirm_distinct' => true,
+                'overlapping_kari_id' => $overlappingKari->id,
+            ];
+            $adopted = $this->actingAs($member)
+                ->postJson("/api/projects/{$project->id}/structure-map/candidates/{$candidate['db_id']}/adopt", $payload)
+                ->assertCreated()
+                ->assertJsonPath('data.code', 'C-001')
+                ->json('data');
+            $adoptedKari = Kari::query()->findOrFail((int) $adopted['id']);
+            $sourceEvidence = [
+                'source_candidate_id' => $adoptedKari->source_candidate_id,
+                'source_import_id' => $adoptedKari->source_import_id,
+                'source_commit_sha' => $adoptedKari->source_commit_sha,
+                'description' => $adoptedKari->description,
+                'reason' => $adoptedKari->reason,
+            ];
+            $kariCount = Kari::query()->where('project_id', $project->id)->count();
+
+            foreach ([str_repeat('b', 40), str_repeat('c', 40)] as $commitSha) {
+                $import = $this->importFixture($project, $member, $variant, $commitSha);
+                self::assertSame(ImportStatus::Succeeded, $import->status);
+                self::assertSame($commitSha, $import->commit_sha);
+                $adoptedKari->refresh();
+                self::assertSame('matched', $adoptedKari->reconcile_status);
+                self::assertSame($import->id, $adoptedKari->reconcile_import_id);
+                self::assertSame($commitSha, $adoptedKari->reconcile_commit_sha);
+
+                $locations = $adoptedKari->locations()->where('import_id', $import->id)->get();
+                self::assertCount(1, $locations);
+                $location = $locations->sole();
+                $run = GraphRun::latestPublished($import->id);
+                self::assertNotNull($run);
+                $links = DB::table('graph_kari_links')->where('graph_run_id', $run->id)
+                    ->where('kari_location_id', $location->id)->get();
+                self::assertCount(1, $links);
+                self::assertSame('linked', $links->sole()->status);
+
+                $map = $this->actingAs($member)->getJson("/api/projects/{$project->id}/structure-map")
+                    ->assertOk()->json('data');
+                $reconciledCandidates = array_values(array_filter(
+                    $map['candidates'],
+                    static fn (array $row): bool => $row['constant_name'] === 'OPEN_HOUR'
+                        && str_contains((string) ($row['full_line_quote'] ?? ''), '$hour > self::OPEN_HOUR'),
+                ));
+                self::assertCount(1, $reconciledCandidates);
+                self::assertSame('adopted_reconciled', $reconciledCandidates[0]['overlap_reason']);
+                self::assertSame('C-001', $reconciledCandidates[0]['overlaps_kari_code']);
+                self::assertSame((int) $adopted['id'], $reconciledCandidates[0]['adopted_kari_id']);
+
+                $this->actingAs($member)
+                    ->postJson("/api/projects/{$project->id}/structure-map/candidates/{$reconciledCandidates[0]['db_id']}/adopt", [
+                        'description' => '再取込み後の同一採用確認',
+                    ])
+                    ->assertOk()
+                    ->assertJsonPath('data.id', $adopted['id'])
+                    ->assertJsonPath('data.code', 'C-001');
+
+                self::assertSame($kariCount, Kari::query()->where('project_id', $project->id)->count());
+                self::assertSame(1, Kari::query()->where('project_id', $project->id)->where('code', 'C-001')->count());
+                self::assertSame(1, $adoptedKari->statusHistories()->count());
+                self::assertSame($sourceEvidence, [
+                    'source_candidate_id' => $adoptedKari->source_candidate_id,
+                    'source_import_id' => $adoptedKari->source_import_id,
+                    'source_commit_sha' => $adoptedKari->source_commit_sha,
+                    'description' => $adoptedKari->description,
+                    'reason' => $adoptedKari->reason,
+                ]);
+                self::assertSame($originalQ002, $overlappingKari->fresh()->getAttributes());
+                self::assertEquals($originalQ002Location, DB::table('kari_locations')->where('id', $originalQ002Location->id)->sole());
+                self::assertEquals($originalQ002Link, DB::table('graph_kari_links')->where('id', $originalQ002Link->id)->sole());
+            }
         } finally {
             File::deleteDirectory($variant);
         }
