@@ -78,6 +78,12 @@ final class EvidenceBoundaryTest extends TestCase
 
     public static function documentStates(): iterable
     {
+        yield 'root sibling blocking state before specification' => ["# 状態\n- 状態: 承認待ち\n# 仕様\n".self::AGREEMENT, 'undecided'];
+        yield 'root past decision remains excluded' => ["# 過去の決定\n- 状態: 承認待ち\n# 仕様\n".self::AGREEMENT, 'formal_agreed'];
+        yield 'root unrelated section remains excluded' => ["# 別件\n- 状態: 承認待ち\n# 仕様\n".self::AGREEMENT, 'formal_agreed'];
+        yield 'blocking state in sibling section before specification' => ["# 貸出の決まり\n- 対象版: v2\n- 対象施設: alpha\n## 状態\n- 状態: 承認待ち\n## 仕様\n".self::AGREEMENT, 'undecided'];
+        yield 'blocking state in sibling section after specification' => ["# 貸出の決まり\n## 仕様\n".self::AGREEMENT."\n## 承認状況\nこの文書は承認待ちです。", 'undecided'];
+        yield 'past decision sibling remains excluded' => ["# LoanRule\n## 仕様\n".self::AGREEMENT."\n## 過去の決定\nこの合意は撤回しました。", 'formal_agreed'];
         yield 'current threshold subsection' => ["# LoanRule\n".self::AGREEMENT."\n## Threshold\n- 状態: 未承認", 'undecided'];
         yield 'comparison with old version subsection' => ["# LoanRule\n".self::AGREEMENT."\n## 旧版との比較\n- 状態: 未承認", 'undecided'];
         yield 'review pending' => [self::AGREEMENT."\n- 状態: この文書は承認待ち", 'undecided'];

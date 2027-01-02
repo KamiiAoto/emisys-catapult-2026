@@ -528,7 +528,7 @@ final class CandidateEvidenceMatcher
         if ($hitLen < $stateLen && array_slice($statePath, 0, $hitLen) === $hitPath) {
             for ($i = $hitLen; $i < $stateLen; $i++) {
                 $title = $headingTitles[$statePath[$i]] ?? '';
-                if (preg_match('/\A(?:過去(?:の(?:決定|合意|仕様))?|変更履歴|履歴|旧版(?:の(?:決定|合意|仕様))?|参考(?:資料)?|引用|別件|アーカイブ|archive|history|legacy|old(?: decisions?| agreements?| specifications?)?)\z/iu', $title) === 1) {
+                if ($this->isExplicitlyExcludedSection($title)) {
                     return false;
                 }
             }
@@ -536,7 +536,28 @@ final class CandidateEvidenceMatcher
             return true;
         }
 
+        $commonLen = 0;
+        $commonLimit = min($stateLen, $hitLen);
+        while ($commonLen < $commonLimit && $statePath[$commonLen] === $hitPath[$commonLen]) {
+            $commonLen++;
+        }
+
+        // 同じ親節（文書ルートを含む）の兄弟節は同一案件内の状態範囲として扱う。
+        $rootSiblings = $commonLen === 0 && $stateLen === 1 && $hitLen === 1;
+        if (($commonLen > 0 || $rootSiblings) && $commonLen < $stateLen && $commonLen < $hitLen) {
+            $stateBranchTitle = $headingTitles[$statePath[$commonLen]] ?? '';
+            $hitBranchTitle = $headingTitles[$hitPath[$commonLen]] ?? '';
+            if (! $this->isExplicitlyExcludedSection($stateBranchTitle) && ! $this->isExplicitlyExcludedSection($hitBranchTitle)) {
+                return true;
+            }
+        }
+
         return false;
+    }
+
+    private function isExplicitlyExcludedSection(string $title): bool
+    {
+        return preg_match('/\A(?:過去(?:の(?:決定|合意|仕様))?|変更履歴|履歴|旧版(?:の(?:決定|合意|仕様))?|参考(?:資料)?|引用|別件|アーカイブ|archive|history|legacy|old(?: decisions?| agreements?| specifications?)?)\z/iu', $title) === 1;
     }
 
     public function classifyDocStance(string $text): string
