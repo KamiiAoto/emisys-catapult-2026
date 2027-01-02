@@ -240,6 +240,87 @@ final class PrCCandidateAdoptionAndReconcileTest extends TestCase
         self::assertSame(0, $map['role_classifier_meta']['synthetic_training_count']);
     }
 
+    public static function topLevelIndentations(): array
+    {
+        return ['without indentation' => [false], 'with indentation' => [true]];
+    }
+
+    #[DataProvider('topLevelIndentations')]
+    public function test_adopted_top_level_candidate_reimport_keeps_all_graph_links(bool $indented): void
+    {
+        $member = User::factory()->create();
+        $project = Project::factory()->create(['created_by' => $member->id]);
+        $project->members()->attach($member->id);
+        $source = sys_get_temp_dir().'/prc-top-level-'.uniqid();
+        self::assertTrue(File::copyDirectory(base_path('samples/reservation-app/marked'), $source));
+
+        try {
+            $indent = $indented ? '    ' : '';
+            File::put($source.'/app/TopLevelGate.php', "<?php\nfunction canEnter(int \$hour): bool\n{\n{$indent}if (\$hour < 9) {\n        return false;\n    }\n\n    return true;\n}\n");
+            $import1 = $this->runFixtureImport($project, $member, $source, str_repeat('6', 40));
+            self::assertSame(ImportStatus::Succeeded, $import1->status);
+
+            $map1 = $this->actingAs($member)->getJson("/api/projects/{$project->id}/structure-map")->assertOk()->json('data');
+            $candidate = null;
+            foreach ($map1['candidates'] as $row) {
+                if (($row['file'] ?? '') === 'app/TopLevelGate.php' && (string) ($row['operator'] ?? '') === '<') {
+                    $candidate = $row;
+                    break;
+                }
+            }
+            self::assertNotNull($candidate);
+            $candidateId = (int) $candidate['db_id'];
+            $adopted = $this->postJson("/api/projects/{$project->id}/structure-map/candidates/{$candidateId}/adopt", [
+                'description' => 'トップレベル条件の再取込み照合',
+                'reason' => '字下げ差分の回帰確認',
+            ])->assertCreated()->json('data');
+            $kari = Kari::query()->findOrFail((int) $adopted['id']);
+
+            $import2 = $this->runFixtureImport($project, $member, $source, str_repeat('7', 40));
+            self::assertSame(ImportStatus::Succeeded, $import2->status);
+            $run = GraphRun::latestPublished($import2->id);
+            self::assertNotNull($run);
+            self::assertSame('succeeded', $run->status);
+
+            $kari = $kari->fresh();
+            self::assertSame('matched', $kari->reconcile_status);
+            $location = $kari->locations()->where('import_id', $import2->id)->sole();
+            self::assertSame('app/TopLevelGate.php', $location->file_path);
+            self::assertSame(1, $kari->locations()->where('import_id', $import2->id)->count());
+
+            $link = DB::table('graph_kari_links')->where('graph_run_id', $run->id)
+                ->where('kari_location_id', $location->id)->sole();
+            self::assertSame('linked', $link->status);
+            self::assertSame('app/TopLevelGate.php', DB::table('graph_nodes')->where('id', $link->node_id)->value('path'));
+
+            $map2 = $this->actingAs($member)->getJson("/api/projects/{$project->id}/structure-map")->assertOk()->json('data');
+            $displayed = collect($map2['karis'])->firstWhere('location_id', $location->id);
+            self::assertNotNull($displayed);
+            self::assertSame('linked', $displayed['link_status']);
+            self::assertSame('app/TopLevelGate.php', $displayed['file']);
+            self::assertNotNull($displayed['node_id']);
+            $displayedNode = collect($map2['nodes'])->firstWhere('id', $displayed['node_id']);
+            self::assertNotNull($displayedNode);
+            self::assertSame('app/TopLevelGate.php', $displayedNode['path']);
+
+            $locationIds = DB::table('kari_locations')->where('import_id', $import2->id)->orderBy('id')->pluck('id')->all();
+            $linkedLocationIds = DB::table('graph_kari_links')->where('graph_run_id', $run->id)
+                ->orderBy('kari_location_id')->pluck('kari_location_id')->all();
+            sort($locationIds);
+            sort($linkedLocationIds);
+            self::assertSame($locationIds, $linkedLocationIds);
+
+            $markedLocationIds = DB::table('kari_locations')->join('karis', 'karis.id', '=', 'kari_locations.kari_id')
+                ->where('kari_locations.import_id', $import2->id)->where('karis.source_type', Kari::SOURCE_MARKER)
+                ->pluck('kari_locations.id')->all();
+            self::assertNotEmpty($markedLocationIds);
+            $markedLinks = DB::table('graph_kari_links')->where('graph_run_id', $run->id)->whereIn('kari_location_id', $markedLocationIds)->get();
+            self::assertCount(count($markedLocationIds), $markedLinks);
+        } finally {
+            File::deleteDirectory($source);
+        }
+    }
+
     private function setupProject(): Project
     {
         $m = User::factory()->create();
