@@ -149,17 +149,20 @@ class ProjectStructureMapController extends Controller
                 'same_constant_kari_overlap',
             ], true)) {
                 $overlappingKari = $cand->overlaps_kari_code !== null
-                    ? $project->karis()->where('code', $cand->overlaps_kari_code)->lockForUpdate()->first()
+                    ? $project->karis()
+                        ->where('source_type', Kari::SOURCE_MARKER)
+                        ->where('code', $cand->overlaps_kari_code)
+                        ->lockForUpdate()
+                        ->first()
                     : null;
-                $hasCurrentMarker = $overlappingKari?->locations()
+                $hasCurrentLocation = $overlappingKari?->locations()
                     ->where('import_id', $import->id)
-                    ->where('marker_present', true)
                     ->exists() ?? false;
                 $confirmDistinct = in_array($data['confirm_distinct'] ?? false, [true, 1, '1'], true);
                 $confirmedKariId = isset($data['overlapping_kari_id']) ? (int) $data['overlapping_kari_id'] : null;
                 $confirmationReason = isset($data['reason']) ? trim((string) $data['reason']) : '';
 
-                if (! $hasCurrentMarker || ! $confirmDistinct
+                if (! $hasCurrentLocation || ! $confirmDistinct
                     || $confirmedKariId !== (int) $overlappingKari->id || $confirmationReason === '') {
                     return [
                         'status' => 409,

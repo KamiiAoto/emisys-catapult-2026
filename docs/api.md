@@ -463,7 +463,7 @@ GitHub で許可すると、ブラウザがここに戻ってくる。画面か�
   - `200`：同一候補の再採用、または再取込み後の別 ID が同一案件・対象版で一意に `adopted_reconciled` と確認できた場合。既存の仮置きを返し、説明・履歴・採用時の証跡を変更しない
   - `403`：プロジェクトを更新できない
   - `409`（`reason: "version_mismatch"`）：最新成功取込みの公開対象グラフ以外の候補
-  - `409`（`reason: "existing_kari_overlap"`）：目印付きKARIとの重複で、別の未決事項である確認・対象ID・理由が不足または不一致、もしくは同一案件の目印付きKARIを取得できない場合。例：`{ "message": "候補は既存の目印付き仮置きと重複しています。別の未決事項として採用する場合は対象と理由を確認してください。", "reason": "existing_kari_overlap", "overlapping_kari_id": 2, "overlapping_kari_code": "Q-002", "overlap_reason": "same_constant_kari_overlap" }`。対象を取得できない場合のID・コードは `null` とし、他案件の情報は返さない
+  - `409`（`reason: "existing_kari_overlap"`）：目印付きKARIとの重複で、別の未決事項である確認・対象ID・理由が不足または不一致、もしくは同一案件の目印付きKARI（`source_type: "marker"`）と現行取込みの `kari_locations` を取得できない場合（目印コメントが消えて `marker_present: false` になっても、現行取込みの `kari_locations` が存在すれば正当な確認付き採用は `201`）。例：`{ "message": "候補は既存の目印付き仮置きと重複しています。別の未決事項として採用する場合は対象と理由を確認してください。", "reason": "existing_kari_overlap", "overlapping_kari_id": 2, "overlapping_kari_code": "Q-002", "overlap_reason": "same_constant_kari_overlap" }`。対象を取得できない場合のID・コードは `null` とし、他案件の情報は返さない
   - `422`：別プロジェクト候補、G7 未検証候補、または `adopted_reconciled` の対応証跡が不足・不一致・複数の場合
 - 6-1（`karis/index`）に `source_type`・`source_candidate_id`・`source_commit_sha`、6-2（`karis/show`）に `source_*`・`reconcile_status` / `reconcile_note` / `reconcile_import_id` / `reconcile_commit_sha`・`impact_guide`（読取り専用、`auto_code_modified: false`）を追加。
 - 5-9（`structure-map`）の各 `candidates[]` に `adopted_kari_id`（未採用は `null`）と `overlapping_kari_id`（同一案件の重複対象。取得できないときは `null`）を追加。

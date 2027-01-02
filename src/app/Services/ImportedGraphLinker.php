@@ -187,7 +187,7 @@ final readonly class ImportedGraphLinker
                     continue;
                 }
                 $knownByFileLine[$loc->file_path][$loc->line] = $code;
-                if (preg_match('/\bconst\s+([A-Za-z_][A-Za-z0-9_]*)\s*=/', (string) $loc->snippet, $cm) === 1) {
+                if (preg_match('/^\s*(?:(?:final|public|protected|private)\s+)*const\s+(?:[A-Za-z0-9_\\\\|&?()]+\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/', (string) $loc->snippet, $cm) === 1) {
                     $knownConstByFile[$loc->file_path][$cm[1]] = $code;
                 }
             }

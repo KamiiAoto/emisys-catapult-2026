@@ -391,4 +391,133 @@ final class ProjectStructureMapOverlapAdoptionTest extends TestCase
         self::assertSame(10, Kari::query()->where('project_id', $otherProject->id)->count());
         self::assertSame($otherKari->id, Kari::query()->where('project_id', $otherProject->id)->where('code', 'Q-002')->value('id'));
     }
+
+    public function test_overlap_adoption_works_when_marker_comment_is_removed_and_current_location_remains(): void
+    {
+        $member = User::factory()->create();
+        $project = Project::factory()->create(['created_by' => $member->id]);
+        $project->members()->attach($member->id);
+        $this->importFixture($project, $member, commitSha: str_repeat('a', 40));
+
+        $variant = sys_get_temp_dir().'/emisys-327-marker-removed-'.uniqid();
+        self::assertTrue(File::copyDirectory(base_path('samples/reservation-app/marked'), $variant));
+
+        try {
+            $rulesPath = $variant.'/app/ReservationRules.php';
+            $source = (string) File::get($rulesPath);
+            $markerLine = "    // KARI(Q-002): 営業時間を聞いていないので、ひとまず 9 時〜18 時にしている\n";
+            self::assertStringContainsString($markerLine, $source);
+            File::put($rulesPath, str_replace($markerLine, '', $source));
+
+            $secondImport = $this->importFixture($project, $member, $variant, str_repeat('b', 40));
+            self::assertSame(ImportStatus::Succeeded, $secondImport->status);
+
+            $overlappingKari = Kari::query()->where('project_id', $project->id)->where('code', 'Q-002')->sole();
+            $currentLocation = $overlappingKari->locations()->where('import_id', $secondImport->id)->sole();
+            self::assertFalse((bool) $currentLocation->marker_present);
+
+            $originalQ002 = $overlappingKari->getAttributes();
+            $originalLocation = DB::table('kari_locations')->where('id', $currentLocation->id)->sole();
+            $originalHistoryCount = $overlappingKari->statusHistories()->count();
+
+            $candidate = $this->openHourOverlapCandidate($project, $member);
+            self::assertSame($overlappingKari->id, $candidate['overlapping_kari_id']);
+
+            $this->actingAs($member)
+                ->postJson("/api/projects/{$project->id}/structure-map/candidates/{$candidate['db_id']}/adopt", [
+                    'description' => '目印消失後の未確認採用',
+                ])
+                ->assertConflict()
+                ->assertJsonPath('reason', 'existing_kari_overlap')
+                ->assertJsonPath('overlapping_kari_id', $overlappingKari->id)
+                ->assertJsonPath('overlapping_kari_code', 'Q-002')
+                ->assertJsonPath('overlap_reason', 'same_constant_kari_overlap');
+
+            $reason = '目印削除後も別件として独立確認する';
+            $this->actingAs($member)
+                ->postJson("/api/projects/{$project->id}/structure-map/candidates/{$candidate['db_id']}/adopt", [
+                    'description' => '目印消失後の別用途採用',
+                    'reason' => $reason,
+                    'confirm_distinct' => true,
+                    'overlapping_kari_id' => $overlappingKari->id,
+                ])
+                ->assertCreated()
+                ->assertJsonPath('data.code', 'C-001')
+                ->assertJsonPath('data.reason', $reason);
+
+            self::assertSame($originalQ002, $overlappingKari->fresh()->getAttributes());
+            self::assertEquals($originalLocation, DB::table('kari_locations')->where('id', $currentLocation->id)->sole());
+            self::assertSame($originalHistoryCount, $overlappingKari->statusHistories()->count());
+        } finally {
+            File::deleteDirectory($variant);
+        }
+    }
+
+    public function test_typed_constant_with_marker_triggers_overlap_confirmation(): void
+    {
+        $member = User::factory()->create();
+        $project = Project::factory()->create(['created_by' => $member->id]);
+        $project->members()->attach($member->id);
+        $variant = sys_get_temp_dir().'/emisys-327-typed-const-'.uniqid();
+        self::assertTrue(File::copyDirectory(base_path('samples/reservation-app/marked'), $variant));
+
+        try {
+            $rulesPath = $variant.'/app/ReservationRules.php';
+            $source = (string) File::get($rulesPath);
+            $closingBrace = strrpos($source, "\n}");
+            self::assertNotFalse($closingBrace);
+            $addition = "\n\n    // const COMMENT_ONLY = 1;\n"
+                ."    // KARI(Q-011): 保管日数が未決なので仮に 14 日にしている\n"
+                ."    public const int DAYS = 14;\n\n"
+                ."    public function isRetentionExpired(int \$days): bool\n"
+                ."    {\n"
+                .'        return $days > self::DAYS;'."\n"
+                .'    }';
+            File::put($rulesPath, substr($source, 0, $closingBrace).$addition.substr($source, $closingBrace));
+
+            $import = $this->importFixture($project, $member, $variant, str_repeat('a', 40));
+            self::assertSame(ImportStatus::Succeeded, $import->status);
+
+            $overlappingKari = Kari::query()->where('project_id', $project->id)->where('code', 'Q-011')->sole();
+            $map = $this->actingAs($member)
+                ->getJson("/api/projects/{$project->id}/structure-map")
+                ->assertOk()
+                ->json('data');
+            $matches = array_values(array_filter(
+                $map['candidates'],
+                static fn (array $row): bool => $row['constant_name'] === 'DAYS',
+            ));
+            self::assertCount(1, $matches);
+            $candidate = $matches[0];
+
+            self::assertSame('same_constant_kari_overlap', $candidate['overlap_reason']);
+            self::assertSame('Q-011', $candidate['overlaps_kari_code']);
+            self::assertSame($overlappingKari->id, $candidate['overlapping_kari_id']);
+            self::assertFalse($candidate['counts_as_new']);
+
+            $this->actingAs($member)
+                ->postJson("/api/projects/{$project->id}/structure-map/candidates/{$candidate['db_id']}/adopt", [
+                    'description' => '型付き定数の未確認採用',
+                ])
+                ->assertConflict()
+                ->assertJsonPath('reason', 'existing_kari_overlap')
+                ->assertJsonPath('overlapping_kari_id', $overlappingKari->id)
+                ->assertJsonPath('overlapping_kari_code', 'Q-011')
+                ->assertJsonPath('overlap_reason', 'same_constant_kari_overlap');
+
+            $reason = '保管期限とは別の用途として確認する';
+            $this->actingAs($member)
+                ->postJson("/api/projects/{$project->id}/structure-map/candidates/{$candidate['db_id']}/adopt", [
+                    'description' => '型付き定数の別用途採用',
+                    'reason' => $reason,
+                    'confirm_distinct' => true,
+                    'overlapping_kari_id' => $overlappingKari->id,
+                ])
+                ->assertCreated()
+                ->assertJsonPath('data.code', 'C-001')
+                ->assertJsonPath('data.reason', $reason);
+        } finally {
+            File::deleteDirectory($variant);
+        }
+    }
 }
