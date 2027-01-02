@@ -78,7 +78,7 @@ erDiagram
         bigint id PK
         bigint project_id FK
         string code "Q-001（project_id と組で一意）"
-        text description "目印の説明（最新で上書き。説明のない目印なら空）"
+        text description "目印の説明（最新で上書き。説明のない目印なら空）。候補採用は採用時に入れた説明で、取込みでは変わらない"
         text reason "理由（画面で入力。入れるまで空）"
         text alternatives "ほかの候補（画面で入力。入れるまで空）"
         string status "unasked／asked／answered／fixed"
@@ -102,8 +102,8 @@ erDiagram
         int line "拾ったコード行の行番号"
         text snippet "拾ったコード行"
         char snippet_hash "SHA-256"
-        text description "その回の目印の説明（説明のない目印なら空）"
-        boolean marker_present "false は目印だけ消えた"
+        text description "その回の目印の説明（説明のない目印なら空）。候補採用は karis.description の写し"
+        boolean marker_present "false は目印だけ消えた（候補採用はいつも false）"
     }
     kari_status_histories {
         bigint id PK
@@ -239,7 +239,7 @@ erDiagram
         string evidence_status "insufficient 等（PR-A）"
         string uncertainty_reason "保留理由（PR-A・空可）"
         boolean is_candidate_only "常に true"
-        boolean confirmed_kari "常に false"
+        boolean confirmed_kari "抽出時は false。採用した候補の行だけ true（再取込みで作り直した行は false）"
         boolean g7_verified "G7 参照検証通過"
         string g7_outcome "candidate／rejected 等"
         string g7_classification "G7 分類（空でもよい）"
@@ -273,8 +273,8 @@ erDiagram
 | `project_user` | プロジェクトのメンバー。役割は持たない。作った人も入れる | B2 #21 |
 | `projects` | お客様の案件。取り込む GitHub のリポジトリと、お客様用の回答 URL | B2 #21・#231 |
 | `imports` | 取込み 1 回ごとの記録（成功も失敗も残す） | K2 #30 |
-| `karis` | 仮置き（目印の番号 1 つにつき 1 行） | B3 #22 |
-| `kari_locations` | 取込みごとの、目印の場所・抜粋・ハッシュ | K2 #30・K3 #31 |
+| `karis` | 仮置き（目印の番号 1 つ、または採用した候補 1 つにつき 1 行） | B3 #22 |
+| `kari_locations` | 取込みごとの、目印（候補採用は、採用した候補）の場所・抜粋・ハッシュ | K2 #30・K3 #31 |
 | `kari_status_histories` | 仮置きの状態を、いつ・誰が・なぜ変えたか | B3 #22 |
 | `questions` | お客様への質問（AI の案と、送った文） | B4 #23・A2 #32 |
 | `question_options` | 質問の選択肢。下書きの間から持ち、下書きの間だけ直せる（AI の元の案は `ai_requests.response` に残す） | B4 #23 |
@@ -302,7 +302,7 @@ erDiagram
 | `graph_nodes` | `unique(graph_run_id, node_key)`、`unique(graph_run_id, id)` | 後者は、辺とリンクから組で参照するため |
 | `graph_edges` | `unique(graph_run_id, edge_key)`、外部キー `(graph_run_id, source_node_id)` → `graph_nodes(graph_run_id, id)`（target も同じ） | 別の地図の点と結べない |
 | `graph_kari_links` | `unique(graph_run_id, kari_location_id, node_id)`、外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)` | 「同じ取込みの目印とだけ結ぶ」は外部キーで守れないので、G6 で確かめる。`ambiguous` は候補の点ごとに 1 行 |
-| `graph_review_candidates` | `unique(graph_run_id, file_path_sha256, start_offset, end_offset)`（`grc_run_span_unique`）、外部キー `graph_run_id` → `graph_runs(id)`（`restrictOnDelete`）、複合外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)`（`restrictOnDelete`・`node_id` は NULL 可） | 同一行・同一定数の別比較式も `start_offset` / `end_offset` で別行として保持する。別の run のノードとは結べない。`confirmed_kari` は `false` 固定で、確定グラフには混ぜない |
+| `graph_review_candidates` | `unique(graph_run_id, file_path_sha256, start_offset, end_offset)`（`grc_run_span_unique`）、外部キー `graph_run_id` → `graph_runs(id)`（`restrictOnDelete`）、複合外部キー `(graph_run_id, node_id)` → `graph_nodes(graph_run_id, id)`（`restrictOnDelete`・`node_id` は NULL 可） | 同一行・同一定数の別比較式も `start_offset` / `end_offset` で別行として保持する。別の run のノードとは結べない。`confirmed_kari` は抽出時は `false` で、開発者が仮置きに採用した行だけ `true` になる。採用しても候補の行は確定グラフには混ぜない（仮置きを作り、`node_id` があれば `graph_kari_links` でノードと結ぶ） |
 | `import_evidence_documents` | `unique(import_id, path_sha256)`、外部キー `import_id` → `imports(id)`（`cascadeOnDelete`） | 同一取込み版ごとの根拠文書を保存し、表示時のディスク再スキャンを不要にする |
 | `review_precedents` | 索引 `(match_kind, usage_shape, evidence_pattern)`・`(project_id, is_shared_pattern)`・`(value_role, usage_shape)` | `is_shared_pattern` の既定値は `false`（人の事例の無断他案件共有を防ぐ）。`role_source` で `human` と `synthetic_pretrain` を区別 |
 | `review_precedent_feedbacks` | 索引 `(review_precedent_id, verdict)`、外部キー `review_precedent_id` → `review_precedents(id)`（`cascadeOnDelete`） | 追記専用（`updated_at` なし）。3 状態や正式値と独立 |
@@ -339,7 +339,7 @@ erDiagram
 3. K1 の `markers` にある場所は、判定に関係なく `kari_locations` に `marker_present = true` で 1 行ずつ足す（同じ番号が 2 か所なら 2 行）。DB にない番号は `karis` を作る（`first_import_id` は今回、`status = unasked`、履歴に `cause = import`・`import_id` は今回）。`karis.description` は最新で上書きする。
    - 列に入らない長さは、保存する前に切り詰める：`snippet`・`description` は 65,535 バイト（MySQL の TEXT。UTF-8 の文字の途中では切らない）、`file_path` は 1,024 字。`snippet_hash` は K1 が全文から作った物をそのまま入れるので、前回との突き合わせは全文で比べたのと同じになる（#113 のレビュー）。
    - 警告（`no_snippet`・`code` のある `invalid_format`）にしか出てこない新しい番号も、`karis` を作る（要確認を画面に出すため。`docs/marker.md` 6 章）。場所の行（`kari_locations`）は作らないので、API の `locations` は `[]` になる。
-4. 仮置きごとに、前回（その仮置きの `kari_locations` が最後に記録された取込み）と突き合わせる。**上から順に見て、最初に当てはまった判定にする。要確認は正常な突き合わせより先に見る**（`docs/marker.md` §6 の表と同じ順）。
+4. 目印の仮置きごとに（候補採用は対象外で、場所は再取込みの照合で決める。`docs/graph.md` 7.7）、前回（その仮置きの `kari_locations` が最後に記録された取込み）と突き合わせる。**上から順に見て、最初に当てはまった判定にする。要確認は正常な突き合わせより先に見る**（`docs/marker.md` §6 の表と同じ順）。
    1. 前回の場所のファイルが `unreadable_file` → **要確認**（`markers` にこの番号がなくても「消えた」にしない）。
    2. この番号の警告（`duplicate_code`・`no_snippet`・`code` のある `invalid_format`）がある → **要確認**。正常な目印が 1 か所あっても、こちらを先にする。`code` のある `unsupported_file` は、`markers` にこの番号が無いときだけ **要確認** にする（#212）。
    3. `markers` に 1 か所だけある → 変わらず／場所が移った／中身が変わった。
@@ -360,11 +360,14 @@ erDiagram
    - 限界：行を直す取込みと、目印を消す取込みを分けると、目印を消した取込みでは 4 の判定が「目印だけ消えた」になるので、「修正済み」にならない。6-4 で取り消した後に本当に直しても、取り消した時の取込み（新しい基準）に目印が無ければ、「修正済み」にならない。どちらも、開発者が 6-4 で「修正済み」にする。
 
 ## 5. この形で答えられること
+「目印」「中身が変わった」「コードが変わったか」の行は、目印の仮置き（`karis.source_type = marker`）だけの話。候補採用（`candidate_adopted`）の今の場所は「候補採用の今の場所」の行で見る。「要確認」は候補採用にも付くことがある（前回の場所のファイルが `unreadable_file` にあるときなど）。
+
 | 知りたいこと | 取り方 |
 |---|---|
 | 今の目印の場所 | 最新の成功した取込みの `kari_locations`（`marker_present = true`） |
 | 目印が消えた仮置き | 最新の成功した取込みに `marker_present = true` の行がなく、要確認でもない（§4 の 4 を順に見た結果。行がないだけでは「消えた」にしない） |
 | 目印だけ消えた | 最新の成功した取込みに `marker_present = false` の行がある |
+| 候補採用の今の場所 | 最新の成功した取込みの `kari_locations`。行が無ければ、対応を確認できていないか、まだ照合していない（`karis.reconcile_status`・`reconcile_import_id`） |
 | 要確認 | 最新の取込みの `imports.warnings` に、その番号の警告（`duplicate_code`・`no_snippet`・`invalid_format`・`removal_unclear`）がある／前回の場所のファイルが `unreadable_file` にある／最新に `marker_present = true` の行がなく、その番号の `unsupported_file` がある |
 | 中身が変わった | 前回と最新の `snippet_hash` が違う（要確認の番号は除く） |
 | 回答のあとにコードが変わったか | 回答日時より前の最後の取込みのコミットと、最新の取込みのコミットの git の差分（§4 の 9。X2）。直ったと分かったものは `fixed` になっている |
@@ -374,12 +377,12 @@ erDiagram
 | AI の案が古くなったか | `questions.ai_request_id` がさす `ai_requests.input_hash` と、今の仮置きの情報の指紋が違う（下書きだけ） |
 | AI の費用・回数（上限） | `ai_requests` のトークン数・件数を数える |
 | 仮置きがコードのどの関数にあるか | 同じ取込みの、読む側が使う `graph_runs`（§3）の `graph_kari_links` |
-| 次に使える番号 | そのプロジェクトの `karis.code` の最大＋1 |
+| 次に使える番号 | そのプロジェクトの `karis.code` の最大＋1（目印の `Q-` と候補採用の `C-` は別々に数える） |
 
 ## 6. 仮置きの状態の流れ
 ```mermaid
 stateDiagram-v2
-    [*] --> unasked: 取込みで新しい番号を見つけた
+    [*] --> unasked: 取込みで新しい番号を見つけた／候補を採用した
     unasked --> asked: 質問を送信
     asked --> unasked: 質問を取り下げ
     asked --> answered: お客様が回答
@@ -392,7 +395,7 @@ stateDiagram-v2
 - お客様の回答は、`answers` を足す・質問を `closed`・仮置きを `answered`・履歴を足す、の 4 つを 1 つのトランザクションで行う。
 - AI で作っている間に下書きが変わったときの扱い（後から返った案で上書きしない条件）は A1・A2 で決める。DB は `questions.ai_request_id` と `updated_at` で確かめられる形にしてある。
 - 回答 URL はプロジェクトに 1 つで、期限は無い。メンバーは後からいつでも見られ、作り直すと古い URL は使えなくなる（#219・#231。「送ったときの返事でだけ見せる」とした 2026-12-08 の決定を変えた）。後から見せるため、`projects.answer_token` に Laravel の `encrypted` キャストで暗号化して持つ。`APP_KEY` が変わると読めなくなるので、そのときは作り直す（ハッシュで探すので、配った URL はそのまま開ける）。
-- 履歴の `cause`：`import`（取込みで作った・取込みで直ったと分かった＝§4 の 9）／`question_sent`（送信）／`question_withdrawn`（取り下げ）／`answered`（お客様の回答）／`manual`（開発者の操作：修正済みにする・取り消す）。`import`・`answered` のときは `changed_by` が空。
+- 履歴の `cause`：`import`（取込みで作った・取込みで直ったと分かった＝§4 の 9）／`question_sent`（送信）／`question_withdrawn`（取り下げ）／`answered`（お客様の回答）／`manual`（開発者の操作：修正済みにする・取り消す・候補を採用する）。`import`・`answered` のときは `changed_by` が空。
 - AI の案を採らないときは、作り直す（新しい `ai_requests`）か、手で書く。「却下」は記録せず、「送信＝承認」とする。
 
 ## 7. GitHub でのログインと取込み（OAuth）
@@ -472,3 +475,4 @@ stateDiagram-v2
 | 2026-12-23 | PR-B（構造認識・事例学習）として、`graph_review_candidates` の構造コンテキスト列（`000009`）、`review_precedents`（`000004` / `000005` / `000008`、`is_shared_pattern` 既定 `false`）と `review_precedent_feedbacks` を追記 |
 | 2026-12-23 | PR-C（候補採用・再取込み照合）として、`karis` に由来列（`000006`: `source_type` 等）と再取込み照合状態列（`000007`: `reconcile_status` 等）を追記 |
 | 2026-12-30 | `kari_status_histories` に、状態を変えた取込みの `import_id`（空でもよい）を足した（§1・§3・§4 の 3 と 9。#282）。取込みごとの「修正済みになった仮置き」の数を、日時からの推測ではなく、この列で数える。`import_id` が空の行は埋めないので、列を足す前の取込みの数は 0 になる |
+| 2027-01-02 | #228 で入った候補採用の仮置きに、§4 の 4・§5・§6 と表の説明を合わせた。列は変えない |
