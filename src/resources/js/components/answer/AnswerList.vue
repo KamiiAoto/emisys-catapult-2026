@@ -188,6 +188,18 @@ watch(() => questions.value.filter(isDead), async (now, before) => {
     }
 });
 
+// 読み直して、開いている質問の回答が届いていたと分かったとき：閉じた「回答済み」へ移って見えなくならないように、まとまりを開いて、その行へ移る。
+// 送信中に届いた物と区別するため、変わったその場で見る（sync）
+watch([openedId, () => questions.value.some((q) => q.id === openedId.value && q.sent)], async ([id, sent], [before]) => {
+    if (!sent || id !== before || sending.value) {
+        return;
+    }
+    filter.value = 'all';
+    folded.delete('done');
+    await nextTick();
+    rowEl(id)?.focus();
+}, { flush: 'sync' });
+
 // Enter を押したままにしても、行の開け閉めや送信をくり返さない
 function stopRepeat(event) {
     if (event.repeat && event.key === 'Enter' && event.target.closest('button, summary')) {
