@@ -1,7 +1,7 @@
 <script setup>
 // 回答ページの質問 1 つ：一覧の行と、押すと下に開く回答の欄。もう答えられない質問は、理由と書いた答えだけを出す
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
-import { answerText, isUnknown, stateOf, whyText } from '../../composables/useAnswers';
+import { answerText, isUnsent, stateOf, whyText } from '../../composables/useAnswers';
 import { formatDeadline } from '../../utils/datetime';
 import StatusBadge from '../ui/StatusBadge.vue';
 import UiIcon from '../ui/UiIcon.vue';
@@ -203,7 +203,7 @@ async function clear(event) {
             <!-- もう答えられない質問。書いた答えは、控えられるように残す -->
             <div v-else-if="answerText(question)">
                 <p class="text-sm font-semibold">
-                    {{ isUnknown(question) ? '入力した内容' : '送信されていない内容' }}
+                    {{ isUnsent(question) ? '送信されていない内容' : '入力した内容' }}
                 </p>
                 <p class="mt-1 whitespace-pre-line">
                     {{ answerText(question) }}
